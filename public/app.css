@@ -12,7 +12,7 @@ a{color:inherit}
 .kopf{display:flex;align-items:center;justify-content:space-between;height:40px;flex:none}
 .marke{font:900 15px Unbounded,sans-serif}
 .pille{background:var(--ink);color:#fff;border-radius:14px;padding:5px 11px;font-size:13px;font-weight:600}
-main{flex:1;display:flex;flex-direction:column;outline:0}
+main{flex:1;display:flex;flex-direction:column;outline:0;padding-bottom:8px}
 .vor{font-size:14px;font-weight:600;margin:4px 0 0}
 .held{position:relative;min-height:140px}
 .zahl{font:900 128px/1.08 Unbounded,sans-serif;letter-spacing:-6px}
@@ -43,3 +43,25 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .nav a[aria-current]{background:var(--orange);color:var(--ink)}
 .nav svg{width:18px;height:18px}
 @media (prefers-reduced-motion:no-preference){.haken:active,.rund:active{transform:scale(.96)}}
+h1,h2{margin:0}
+.rund.voll{background:var(--ink);border:0;color:var(--orange)}
+.zeile{display:flex;align-items:center;gap:8px;margin-top:8px;background:rgba(255,255,255,.32);border-radius:24px;padding:4px 4px 4px 16px}
+.zeile input{flex:1;min-width:0;height:40px;border:0;background:transparent;font:400 15px Inter,system-ui,sans-serif;color:var(--ink)}
+.zeile input::placeholder,.leer input::placeholder{color:var(--leise)}
+.zeile .rund{width:40px;height:40px}
+.offen{display:flex;align-items:baseline;gap:12px}
+.zahl.klein{font-size:104px;letter-spacing:-4px}
+.dazu{font-size:17px;font-weight:600}
+.gruppe{background:#fff;border-radius:18px;padding:12px 12px 12px 14px;display:flex;align-items:center;gap:12px}
+.gruppe.erledigt{background:rgba(255,255,255,.32)}
+.gruppe .text{flex:1;min-width:0}
+.wer{font-size:13px;font-weight:600}
+.was{font:900 22px/1.2 Unbounded,sans-serif;letter-spacing:-.5px;margin:2px 0}
+.wort{font-size:13px;font-weight:400}
+.karte .wort{font-size:14px}
+.wort.lang{overflow-wrap:anywhere;margin-bottom:2px}
+.leer .titel{margin:0 0 8px;display:block}
+.leer input{width:100%;height:46px;border:0;border-radius:23px;background:#fff;padding:0 16px;font:400 16px Inter,system-ui,sans-serif;color:var(--ink);margin-bottom:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;border:0;background:#fff;font-size:14px;font-weight:600}
+.meldung{background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px;font-size:14px;margin:8px 0 0}

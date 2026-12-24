@@ -4,19 +4,22 @@ Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag 
 
 ## Stand
 
-Grundgerüst. Die App öffnet mit Beispieldaten im geplanten Look. Es gibt noch keine Anmeldung und nichts wird gespeichert.
+Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar, zurücknehmen, mehrere Gruppen auf der Heute-Seite. Es fehlen noch Anmeldung, Fotos, Push und der Kalender. Ohne Anmeldung zeigt die App Beispieldaten.
 
-- `src/worker.js`: die API unter `/api/` (bisher `health` und `pool`)
+- `src/worker.js`: die API unter `/api/`, Sitzung per Cookie, Schreiben nur von der eigenen Seite
+- `src/kern.js`: Gruppen, Einladungen, Challenges, Abhaken und die Heute-Seite
 - `src/tage.js`: Rechnen mit Tagen: Ziel des Tages, Serie, Rekord, Stufen für den Streak-Kalender
 - `src/pool.js`: fertige Challenges zum Aussuchen
 - `migrations/`: Datenbankschema (D1). Alles hängt an einer Gruppe, damit sich die Datenbank später aufteilen lässt
 - `public/`: die installierbare Web-App ohne Build-Schritt
+- `test/`: Tests mit `node --test` gegen eine echte SQLite-Datenbank im Speicher
 
 ## Lokal starten
 
 ```bash
 npm ci
 npm run migrate:local
+echo 'DEV_USER=Luka' > .dev.vars   # meldet lokal ohne Login an, gilt nur auf localhost
 npm run dev        # http://localhost:8787
 npm test
 ```
@@ -30,7 +33,7 @@ npm test
 ## Als Nächstes
 
 1. Anmeldung: Google, E-Mail-Code mit Passkey, Apple
-2. Gruppen mit Einladungslink, Challenge aus dem Pool starten, abhaken mit Kommentar und Foto
+2. Fotos beim Abhaken und in der Gruppe
 3. Push, Necken, Streak-Kalender
 
 Schriften: Unbounded und Inter, beide unter der SIL Open Font License (siehe `licenses/`).

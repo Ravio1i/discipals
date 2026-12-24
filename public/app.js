@@ -1,17 +1,14 @@
-// Grundgerüst: Die Heute-Seite läuft mit Beispieldaten, bis Anmeldung und Gruppen dazukommen (Schritt 3).
-// Kein Build: der Browser lädt diese Datei direkt.
-const BEISPIEL = {
-  challenge: 'Liegestütz-Dezember', tag: 24, tage: 31, ziel: 24, serie: 23,
-  leute: [
-    { name: 'Mira', farbe: '#FFD23F', zeit: '07:12', wort: 'Vor dem Kaffee.' },
-    { name: 'Jonas', farbe: '#9BE7FF', zeit: '08:40', wort: 'Die letzten vier waren hässlich.' },
-    { name: 'Tessa', farbe: '#B8F5A0', zeit: '09:05', wort: 'Tag 12 in Folge.' },
-  ],
-  fehlt: 'Ben', spruch: 'Mira fragt: Arme noch im Bett?',
-};
-const HAKEN = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10.5l4 4L16 6"/></svg>';
+// Kein Build: der Browser lädt diese Datei direkt. Ohne Anmeldung zeigt die Heute-Seite Beispieldaten.
+const BEISPIEL = { groups: [{ id: 'b', name: 'Die Jungs' }], open: 1, challenges: [{
+  id: 'beispiel', group: { id: 'b', name: 'Die Jungs' }, title: 'Liegestütz-Dezember', unit: 'Liegestütze', day: 24, days: 31, target: 24, done: false, streak: 23, needsPhoto: false,
+  members: [
+    { name: 'Mira', done: true, at: '07:12', note: 'Vor dem Kaffee.' }, { name: 'Jonas', done: true, at: '08:40', note: 'Die letzten vier waren hässlich.' },
+    { name: 'Tessa', done: true, at: '09:05', note: 'Tag 12 in Folge.' }, { name: 'Ben', done: false }, { name: 'Du', me: true, done: false },
+  ] }] };
+const FARBEN = ['#FFD23F', '#9BE7FF', '#B8F5A0', '#E8A0FF', '#FFB199'];
+const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>' };
 const seite = document.getElementById('seite'), pille = document.getElementById('tag');
-let erledigt = null;
+let stand = null, echt = false, pool = [], meldung = '';
 
 // Baut ein Element. Texte gehen immer über textContent, nie als HTML.
 function el(tag, klasse, text) {
@@ -20,45 +17,149 @@ function el(tag, klasse, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-function karte(p, klasse) {
-  const li = el('li', 'karte' + (klasse ? ' ' + klasse : ''));
-  const bild = el('div', 'bild', p.name[0]); bild.style.background = p.farbe; bild.setAttribute('aria-hidden', 'true');
+function knopf(klasse, text, bild, tun) {
+  const b = el('button', klasse);
+  if (bild) b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 20 20">${BILD[bild]}</svg>`;
+  b.append(text); b.type = 'button'; b.addEventListener('click', tun);
+  return b;
+}
+const uhr = t => typeof t === 'number' ? new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : t || '';
+
+async function ruf(methode, pfad, body) {
+  const r = await fetch(pfad, { method: methode, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const o = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status });
+  return o;
+}
+async function lade() {
+  try { stand = await ruf('GET', '/api/today'); echt = true; if (!pool.length) pool = (await ruf('GET', '/api/pool')).pool; }
+  catch (e) { if (!stand || e.status === 401) { stand = structuredClone(BEISPIEL); echt = false; } }
+}
+// Führt eine Änderung aus und zeigt danach den neuen Stand. Mit Beispieldaten ändert sich nur die Anzeige.
+async function tu(aendern, probe) {
+  meldung = '';
+  try { if (echt) { await aendern(); await lade(); } else probe?.(); }
+  catch (e) { meldung = e.message; }
+  zeige();
+}
+const hakeAb = (c, note) => tu(() => ruf('PUT', `/api/challenges/${c.id}/checkin`, note == null ? {} : { note }), () => {
+  const ich = c.members.find(p => p.me); ich.done = true; ich.at = uhr(Date.now()); ich.note = note || ''; c.done = true; c.streak++; stand.open--;
+});
+const nimmZurueck = c => tu(() => ruf('DELETE', `/api/challenges/${c.id}/checkin`), () => {
+  const ich = c.members.find(p => p.me); ich.done = false; ich.note = ''; c.done = false; c.streak--; stand.open++;
+});
+
+function karte(p, nr) {
+  const li = el('li', 'karte' + (p.me ? ' ich' : ''));
+  const bild = el('div', 'bild', p.name[0].toUpperCase()); bild.style.background = p.me ? '#fff' : FARBEN[nr % FARBEN.length]; bild.setAttribute('aria-hidden', 'true');
   const text = el('div', 'text'), name = el('div', 'name');
-  name.append(el('span', '', p.name), el('span', 'zeit', p.zeit));
-  text.append(name, el('div', 'wort', p.wort));
+  name.append(el('span', '', p.me ? 'Du' : p.name), el('span', 'zeit', uhr(p.at)));
+  text.append(name, el('div', 'wort', p.note || (p.photo ? 'Mit Foto.' : 'Abgehakt.')));
   li.append(bild, text);
   return li;
 }
-
-function heute() {
-  const d = BEISPIEL;
-  pille.textContent = `Tag ${d.tag} von ${d.tage}`;
-  const held = el('div', 'held');
-  held.append(el('div', 'zahl', String(d.ziel)), el('div', 'sticker', `${d.serie + (erledigt ? 1 : 0)} Tage Streak`),
-    el('div', 'sticker zwei', erledigt ? `abgehakt um ${erledigt}` : 'eine mehr als gestern'));
-  const tun = el('div', 'tun');
-  if (erledigt) {
-    const zurueck = el('button', 'link', 'Rückgängig');
-    zurueck.addEventListener('click', () => { erledigt = null; zeige(); });
-    tun.append(el('div', 'fertig', `Erledigt. Morgen sind es ${d.ziel + 1}.`), zurueck);
-  } else {
-    const haken = el('button', 'haken'); haken.innerHTML = HAKEN; haken.append('Abhaken');
-    haken.addEventListener('click', () => { erledigt = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); zeige(); });
-    tun.append(haken);
+function leute(c) {
+  const liste = el('ul', 'liste'), da = c.members.filter(p => p.done), fehlt = c.members.filter(p => !p.done);
+  c.members.forEach((p, i) => { if (p.done) liste.append(karte(p, i)); });
+  if (fehlt.length) {
+    const li = el('li', 'karte fehlt'), text = el('div', 'text'), namen = fehlt.map(p => p.me ? 'du' : p.name);
+    const satz = namen.length === 1 ? (fehlt[0].me ? 'Du fehlst noch' : `Es fehlt noch ${namen[0]}`) : `Es fehlen ${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}`;
+    text.append(el('div', 'name', satz)); li.append(text); liste.append(li);
   }
+  return [el('h2', 'titel', `${da.length} von ${c.members.length} haben schon`), liste];
+}
+function kommentar(c) {
+  const form = el('form', 'zeile'), feld = el('input'), ich = c.members.find(p => p.me);
+  feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu'; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || '';
+  const senden = el('button', 'rund voll'); senden.type = 'submit'; senden.setAttribute('aria-label', 'Kommentar speichern');
+  senden.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg>';
+  form.append(feld, senden);
+  form.addEventListener('submit', e => { e.preventDefault(); hakeAb(c, feld.value); });
+  return form;
+}
+function wert(c) { return c.target > 0 ? String(c.target) : '✓'; }
+
+// Eine Challenge: die große Zahl
+function gross(c) {
+  pille.textContent = `Tag ${c.day} von ${c.days}`;
+  const held = el('div', 'held');
+  held.append(el('div', 'zahl', wert(c)), el('div', 'sticker', `${c.streak} Tage Streak`));
+  if (c.done) held.append(el('div', 'sticker zwei', `abgehakt um ${uhr(c.members.find(p => p.me)?.at)}`));
+  const tun = el('div', 'tun');
+  if (c.done) tun.append(el('div', 'fertig', c.day < c.days ? 'Erledigt. Morgen geht es weiter.' : 'Erledigt. Das war der letzte Tag.'), knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
+  else if (c.needsPhoto && echt) tun.append(el('div', 'fertig', 'Diese Challenge braucht ein Foto. Fotos kommen als Nächstes.'));
+  else tun.append(knopf('haken', 'Abhaken', 'haken', () => hakeAb(c)));
+  const teile = [el('p', 'vor', `${c.title}, heute:`), held, tun];
+  if (c.done) teile.push(kommentar(c));
+  return [...teile, ...leute(c)];
+}
+// Mehrere Challenges: eine Karte pro Challenge, offene zuerst
+function viele(cs) {
+  pille.textContent = new Date().toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+  const kopf = el('div', 'offen');
+  kopf.append(el('div', 'zahl klein', String(stand.open)), el('div', 'dazu', `von ${cs.length} Challenges offen`));
   const liste = el('ul', 'liste');
-  if (erledigt) liste.append(karte({ name: 'Du', farbe: '#fff', zeit: erledigt, wort: 'Gerade abgehakt.' }, 'ich'));
-  for (const p of d.leute) liste.append(karte(p));
-  const fehlt = el('li', 'karte fehlt'), text = el('div', 'text');
-  text.append(el('div', 'name', erledigt ? `Es fehlt noch ${d.fehlt}` : `Es fehlen ${d.fehlt} und du`), el('div', 'wort', d.spruch));
-  fehlt.append(text); liste.append(fehlt);
-  const schon = d.leute.length + (erledigt ? 1 : 0);
-  seite.replaceChildren(el('p', 'vor', `${d.challenge}, heute:`), held, tun, el('h1', 'titel', `${schon} von 5 haben schon`), liste,
-    el('p', 'hinweis', 'Das sind Beispieldaten. Anmeldung, Gruppen und echtes Abhaken kommen als Nächstes.'));
+  for (const c of cs) {
+    const li = el('li', 'gruppe' + (c.done ? ' erledigt' : '')), text = el('div', 'text');
+    text.append(el('div', 'wer', `${c.group.name} · Tag ${c.day} von ${c.days}`), el('div', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title),
+      el('div', 'wort', `${c.members.filter(p => p.done).length} von ${c.members.length} haben schon · Streak ${c.streak}`));
+    li.append(text, c.done ? knopf('link', 'Rückgängig', null, () => nimmZurueck(c)) : c.needsPhoto && echt ? el('div', 'wort', 'braucht Foto') : knopf('rund voll', '', 'haken', () => hakeAb(c)));
+    if (!c.done) li.lastChild.setAttribute?.('aria-label', `${c.title} abhaken`);
+    liste.append(li);
+  }
+  return [el('p', 'vor', 'Heute noch offen:'), kopf, liste];
 }
 
+function formular(titel, platz, knopfText, senden) {
+  const form = el('form', 'leer'), feld = el('input'), id = 'f' + Math.random().toString(36).slice(2, 8);
+  const label = el('label', 'titel', titel); label.htmlFor = id; feld.id = id; feld.type = 'text'; feld.maxLength = 40; feld.placeholder = platz; feld.required = true;
+  const b = el('button', 'haken', knopfText); b.type = 'submit';
+  form.append(label, feld, b);
+  form.addEventListener('submit', e => { e.preventDefault(); senden(feld.value); });
+  return form;
+}
+function einladung(g) {
+  const link = `${location.origin}/#join=${g.inviteCode}`, kasten = el('div', 'leer');
+  kasten.append(el('div', 'titel', `Einladungslink für ${g.name}`), el('div', 'wort lang', link),
+    knopf('link', 'Link kopieren', null, async e => { await navigator.clipboard?.writeText(link).catch(() => {}); e.target.textContent = 'Kopiert'; }));
+  return kasten;
+}
+function auswahl(g) {
+  const kasten = el('div', 'leer'), liste = el('div', 'chips');
+  kasten.append(el('div', 'titel', `Challenge für ${g.name} starten`));
+  for (const p of pool) liste.append(knopf('chip', p.title, null, () => tu(() => ruf('POST', `/api/groups/${g.id}/challenges`, { template: p.id }))));
+  kasten.append(liste);
+  return kasten;
+}
+
+function heute() {
+  const cs = stand.challenges, teile = [];
+  const beitritt = location.hash.match(/^#join=([a-z0-9]{4,20})$/i)?.[1];
+  if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); }
+  if (beitritt) {
+    pille.textContent = 'Einladung';
+    const kasten = el('div', 'leer');
+    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Zum Beitreten brauchst du ein Konto. Die Anmeldung kommt als Nächstes.'));
+    if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
+    teile.push(kasten);
+  } else if (cs.length === 1) teile.push(...gross(cs[0]));
+  else if (cs.length) teile.push(...viele(cs));
+  else {
+    pille.textContent = 'Los geht es';
+    const kasten = el('div', 'leer');
+    kasten.append(el('h1', '', stand.groups.length ? 'Noch keine Challenge' : 'Noch keine Gruppe'), el('div', '', stand.groups.length ? 'Such unten eine aus dem Pool aus.' : 'Leg eine Gruppe an und lade deine Leute per Link ein.'));
+    teile.push(kasten);
+  }
+  if (echt && !beitritt) {
+    for (const g of stand.groups) if (!cs.some(c => c.group.id === g.id)) teile.push(auswahl(g));
+    for (const g of stand.groups) teile.push(einladung(g));
+    teile.push(formular('Neue Gruppe', 'Name der Gruppe', 'Gruppe anlegen', name => tu(() => ruf('POST', '/api/groups', { name }))));
+  }
+  if (!echt) teile.push(el('p', 'hinweis', 'Das sind Beispieldaten. Die Anmeldung kommt als Nächstes.'));
+  seite.replaceChildren(...teile);
+}
 function platzhalter(titel, text) {
-  pille.textContent = 'Grundgerüst';
+  pille.textContent = 'Kommt noch';
   const kasten = el('div', 'leer');
   kasten.append(el('h1', '', titel), el('div', '', text));
   seite.replaceChildren(kasten);
@@ -66,7 +167,7 @@ function platzhalter(titel, text) {
 
 const SEITEN = {
   heute,
-  gruppen: () => platzhalter('Gruppen', 'Hier legst du Gruppen an, lädst per Link ein und suchst die nächste Challenge aus dem Pool aus.'),
+  gruppen: () => platzhalter('Gruppen', 'Hier kommen Verlauf, Fotos und Kalender jeder Gruppe hin.'),
   profil: () => platzhalter('Profil', 'Hier kommen Anmeldung, Passkey und dein Streak-Kalender hin.'),
 };
 function zeige() {
@@ -75,5 +176,5 @@ function zeige() {
   SEITEN[name]();
 }
 addEventListener('hashchange', zeige);
-zeige();
+lade().then(zeige);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
