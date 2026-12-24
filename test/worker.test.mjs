@@ -157,3 +157,12 @@ test('ein Fremder kann kein Foto in eine Challenge laden', async () => {
   assert.deepEqual(await code(await foto('f')), [404, 'challenge_not_found']);
   assert.equal(lager.size, 0);
 });
+
+test('ohne Fotospeicher antworten die Foto-Adressen mit 503, der Rest läuft', async () => {
+  const { ruf, c } = await mitFoto();
+  const ohne = { env: { FOTOS: undefined } };
+  assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}/photo`, { body: JPEG, typ: 'image/jpeg', ...ohne })), [503, 'photos_unavailable']);
+  assert.deepEqual(await code(await ruf('GET', '/api/photos/g/a/b/2026-12-24/c', ohne)), [503, 'photos_unavailable']);
+  assert.equal((await ruf('GET', '/api/today', ohne)).status, 200);
+  assert.equal((await ruf('DELETE', `/api/challenges/${c.id}/checkin`, ohne)).status, 200);
+});
