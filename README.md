@@ -4,9 +4,10 @@ Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag 
 
 ## Stand
 
-Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe und der Streak-Kalender im Profil. Es fehlen noch Anmeldung und Push. Ohne Anmeldung zeigt die App Beispieldaten.
+Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe, der Streak-Kalender im Profil und die Anmeldung per E-Mail-Code. Es fehlen noch der echte Mailversand, Google, Apple, Passkey und Push. Ohne Anmeldung zeigt die App Beispieldaten.
 
 - `src/worker.js`: die API unter `/api/`, Sitzung per Cookie, Schreiben nur von der eigenen Seite
+- `src/anmeldung.js`: Anmeldung per E-Mail-Code (sechs Ziffern, zehn Minuten, fünf Versuche, Grenzen je Adresse und IP) und Sitzungen
 - `src/kern.js`: Gruppen, Einladungen, Challenges, Abhaken und die Heute-Seite
 - `src/tage.js`: Rechnen mit Tagen: Ziel des Tages, Serie, Rekord, Stufen für den Streak-Kalender
 - `src/pool.js`: fertige Challenges zum Aussuchen
@@ -19,7 +20,7 @@ Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Poo
 ```bash
 npm ci
 npm run migrate:local
-echo 'DEV_USER=Luka' > .dev.vars   # meldet lokal ohne Login an, gilt nur auf localhost
+printf 'MAIL_MODE=log\nAUTH_SECRET=%s\n' "$(openssl rand -hex 32)" > .dev.vars   # lokal steht der Anmeldecode gleich im Formular
 npm run dev        # http://localhost:8787
 npm test
 ```
@@ -29,11 +30,12 @@ npm test
 Die Datenbank `discipals` gibt es schon, mit EU-Vorgabe im Cloudflare-Konto "discipals".
 
 1. R2 im Konto einschalten und den Fotospeicher mit EU-Vorgabe anlegen (geht nur beim Anlegen): `npx wrangler r2 bucket create discipals-fotos --jurisdiction eu`, dann in `wrangler.jsonc` beim Speicher `"jurisdiction": "eu"` ergänzen
-2. `npx wrangler d1 migrations apply discipals --remote`, dann `npm run deploy`
+2. Geheimnis für die Anmeldung hinterlegen: `openssl rand -hex 32 | npx wrangler secret put AUTH_SECRET`
+3. `npx wrangler d1 migrations apply discipals --remote`, dann `npm run deploy`
 
 ## Als Nächstes
 
-1. Anmeldung: Google, E-Mail-Code mit Passkey, Apple
+1. Mailversand über Scaleway, dann Google, Passkey und Apple
 2. Push und Necken
 3. Kalender pro Gruppe, Challenge mit eigenen Angaben anlegen
 

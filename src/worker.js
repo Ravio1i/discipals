@@ -1,10 +1,11 @@
 import { POOL } from './pool.js';
+import { hash, starte, pruefe, abmelden, KEIN_KEKS } from './anmeldung.js';
 import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, fotoPlatz, darfFoto, fotos } from './kern.js';
 
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
-const te = new TextEncoder(), FOTO_MAX = 1024 * 1024;
-export const hash = async s => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(s))))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const FOTO_MAX = 1024 * 1024, LOKAL = ['localhost', '127.0.0.1'];
+export { hash };
 const keks = req => (req.headers.get('cookie') || '').match(/(?:^|;\s*)__Host-s=([\w-]+)/)?.[1];
 
 // Kennung der angemeldeten Person oder null. In der Datenbank liegt nur der Hash der Sitzung.
@@ -15,7 +16,7 @@ export async function angemeldet(req, env, jetzt = Date.now()) {
     const id = await env.DB.prepare('SELECT user_id FROM sessions WHERE id=? AND expires_at>?').bind(await hash(s), jetzt).first('user_id');
     if (id) return id;
   }
-  if (env.DEV_USER && ['localhost', '127.0.0.1'].includes(new URL(req.url).hostname)) {
+  if (env.DEV_USER && LOKAL.includes(new URL(req.url).hostname)) {
     const id = 'dev-' + env.DEV_USER.toLowerCase().replace(/[^a-z0-9]/g, '');
     await env.DB.prepare('INSERT OR IGNORE INTO users(id, name, created_at) VALUES(?,?,?)').bind(id, env.DEV_USER, jetzt).run();
     return id;
@@ -41,10 +42,22 @@ export async function api(req, env) {
 
   // Schreiben nur von der eigenen Seite aus
   if (m !== 'GET' && req.headers.get('origin') !== url.origin) return fehler(403, 'origin_forbidden', 'Das geht nur aus der App.');
-  const ich = await angemeldet(req, env);
-  if (!ich) return fehler(401, 'login_required', 'Bitte melde dich an.');
   const db = env.DB;
   let t;
+  if (pathname === '/api/auth/email/start' && m === 'POST') return json(await starte(env, await koerper(req), { ip: req.headers.get('cf-connecting-ip') || '', lokal: LOKAL.includes(url.hostname) }));
+  if (pathname === '/api/auth/email/verify' && m === 'POST') {
+    const r = await pruefe(env, await koerper(req));
+    return json({ in: true, new: r.neu }, 200, { 'set-cookie': r.keks });
+  }
+  if (pathname === '/api/auth/logout' && m === 'POST') { await abmelden(db, keks(req)); return json({ in: false }, 200, { 'set-cookie': KEIN_KEKS }); }
+  const ich = await angemeldet(req, env);
+  if (!ich) return fehler(401, 'login_required', 'Bitte melde dich an.');
+  if (pathname === '/api/me' && m === 'PUT') {
+    const name = typeof (t = (await koerper(req)).name) === 'string' ? t.trim().replace(/\s+/g, ' ') : '';
+    if (!name || name.length > 40) throw new Fehler(422, 'field_invalid', 'Der Name passt nicht.');
+    await db.prepare('UPDATE users SET name=? WHERE id=?').bind(name, ich).run();
+    return json({ id: ich, name });
+  }
   if (pathname === '/api/me' && m === 'GET') return json({ id: ich, name: await db.prepare('SELECT name FROM users WHERE id=?').bind(ich).first('name') });
   if (pathname === '/api/today' && m === 'GET') return json(await heuteFuer(db, ich));
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));

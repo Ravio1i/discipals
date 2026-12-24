@@ -80,3 +80,6 @@ h1,h2{margin:0}
 .f{aspect-ratio:1;border-radius:4px;background:rgba(20,17,15,.08)}
 .legende .f{width:14px}
 .f.s1{background:#FFC4AB}.f.s2{background:#FF5B2E}.f.s3{background:#8F2408}
+.haken.schmal{align-self:flex-start;text-decoration:none;margin-top:10px;padding:0 20px}
+.leer .meldung{margin:10px 0 0}
+button:disabled{opacity:.6}

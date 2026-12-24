@@ -8,7 +8,7 @@ const BEISPIEL = { groups: [{ id: 'b', name: 'Die Jungs' }], open: 1, challenges
 const FARBEN = ['#FFD23F', '#9BE7FF', '#B8F5A0', '#E8A0FF', '#FFB199'];
 const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>' };
 const seite = document.getElementById('seite'), pille = document.getElementById('tag');
-let stand = null, echt = false, pool = [], meldung = '';
+let stand = null, echt = false, pool = [], meldung = '', vorgang = null;
 
 // Baut ein Element. Texte gehen immer über textContent, nie als HTML.
 function el(tag, klasse, text) {
@@ -168,7 +168,7 @@ function heute() {
   if (beitritt) {
     pille.textContent = 'Einladung';
     const kasten = el('div', 'leer');
-    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Zum Beitreten brauchst du ein Konto. Die Anmeldung kommt als Nächstes.'));
+    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Melde dich unter Profil an, dann öffne den Link noch einmal.'));
     if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     teile.push(kasten);
   } else if (cs.length === 1) teile.push(...gross(cs[0]));
@@ -184,7 +184,7 @@ function heute() {
     for (const g of stand.groups) teile.push(einladung(g));
     teile.push(formular('Neue Gruppe', 'Name der Gruppe', 'Gruppe anlegen', name => tu(() => ruf('POST', '/api/groups', { name }))));
   }
-  if (!echt) teile.push(el('p', 'hinweis', 'Das sind Beispieldaten. Die Anmeldung kommt als Nächstes.'));
+  if (!echt) { const a = el('a', 'haken schmal', 'Anmelden'); a.href = '#profil'; teile.push(el('p', 'hinweis', 'Das sind Beispieldaten. Melde dich an, um mit deinen Leuten loszulegen.'), a); }
   seite.replaceChildren(...teile);
 }
 function platzhalter(titel, text) {
@@ -199,7 +199,7 @@ const tagText = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { wee
 // Gruppen: die Fotos jeder Gruppe nach Tagen
 async function gruppen() {
   pille.textContent = 'Gruppen';
-  if (!echt) return platzhalter('Gruppen', 'Hier siehst du die Fotos deiner Gruppen. Dafür brauchst du ein Konto, die Anmeldung kommt als Nächstes.');
+  if (!echt) return platzhalter('Gruppen', 'Hier siehst du die Fotos deiner Gruppen. Melde dich dafür unter Profil an.');
   if (!stand.groups.length) return platzhalter('Gruppen', 'Du bist noch in keiner Gruppe. Leg unter Heute eine an.');
   const teile = [];
   for (const g of stand.groups) {
@@ -223,6 +223,29 @@ function beispielKalender() {
   for (let i = 0; i < 102; i++) days.push({ day: '', count: 0, level: i < 17 ? 0 : i < 48 ? (i * 7) % 5 ? 1 : 0 : i < 78 ? 1 + (i * 3) % 2 : i < 101 ? 3 : 1 });
   return { days, streak: 23, record: 31, total: 142 };
 }
+// Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail
+function anmeldung() {
+  const form = el('form', 'leer'), feld = el('input'), label = el('label', 'titel'), b = el('button', 'haken'), fehler = el('p', 'meldung');
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true; feld.id = 'anmelden'; label.htmlFor = 'anmelden'; feld.required = true; b.type = 'submit';
+  if (vorgang) {
+    label.textContent = `Code aus der Mail an ${vorgang.email}`; b.textContent = 'Anmelden';
+    feld.type = 'text'; feld.inputMode = 'numeric'; feld.autocomplete = 'one-time-code'; feld.maxLength = 6; feld.pattern = '[0-9]{6}'; feld.placeholder = '6 Ziffern'; feld.value = vorgang.devCode || '';
+  } else {
+    label.textContent = 'Anmelden mit deiner E-Mail-Adresse'; b.textContent = 'Code schicken';
+    feld.type = 'email'; feld.autocomplete = 'email'; feld.placeholder = 'du@beispiel.de';
+  }
+  form.append(label, feld, b, fehler);
+  if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; zeige(); }));
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); b.disabled = true;
+    try {
+      if (vorgang) { await ruf('POST', '/api/auth/email/verify', { challenge: vorgang.challenge, code: feld.value }); vorgang = null; stand = null; await lade(); location.hash = '#heute'; }
+      else vorgang = { email: feld.value.trim(), ...await ruf('POST', '/api/auth/email/start', { email: feld.value }) };
+      zeige();
+    } catch (x) { fehler.textContent = x.message; fehler.hidden = false; b.disabled = false; }
+  });
+  return form;
+}
 async function profil() {
   pille.textContent = 'Streak';
   const k = echt ? await ruf('GET', '/api/calendar').catch(() => null) : beispielKalender();
@@ -242,7 +265,13 @@ async function profil() {
   feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
   kasten.append(kopf, feld, el('p', 'wort', `Insgesamt ${k.total} Mal abgehakt. Eine Spalte ist eine Woche, oben steht der Montag.`));
   const teile = [el('p', 'vor', 'Tage in Folge:'), held, kasten];
-  if (!echt) teile.push(el('p', 'hinweis', 'Das sind Beispieldaten. Die Anmeldung kommt als Nächstes.'));
+  if (!echt) teile.unshift(anmeldung());
+  else {
+    const ich = await ruf('GET', '/api/me').catch(() => null), zeile = el('div', 'tun');
+    zeile.append(el('div', 'fertig', ich ? `Angemeldet als ${ich.name}` : ''), knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; await lade(); zeige(); }));
+    teile.push(zeile);
+  }
+  if (!echt) teile.push(el('p', 'hinweis', 'Der Kalender zeigt Beispieldaten, bis du angemeldet bist.'));
   if (location.hash === '#profil') seite.replaceChildren(...teile);
 }
 
