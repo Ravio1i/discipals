@@ -223,6 +223,22 @@ function beispielKalender() {
   for (let i = 0; i < 102; i++) days.push({ day: '', count: 0, level: i < 17 ? 0 : i < 48 ? (i * 7) % 5 ? 1 : 0 : i < 78 ? 1 + (i * 3) % 2 : i < 101 ? 3 : 1 });
   return { days, streak: 23, record: 31, total: 142 };
 }
+// Passkey: Fingerabdruck oder Gesicht statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
+const b64 = p => btoa(String.fromCharCode(...new Uint8Array(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const kannPasskey = () => !!window.PublicKeyCredential;
+async function passkeyAnmelden() {
+  const { challenge } = await ruf('POST', '/api/auth/passkey/challenge', {});
+  const c = await navigator.credentials.get({ publicKey: { challenge: unb64(challenge), userVerification: 'required', rpId: location.hostname } });
+  await ruf('POST', '/api/auth/passkey/login', { id: c.id, client: b64(c.response.clientDataJSON), auth: b64(c.response.authenticatorData), sig: b64(c.response.signature) });
+}
+async function passkeyAnlegen(ich) {
+  const { challenge } = await ruf('POST', '/api/auth/passkey/challenge', {});
+  const c = await navigator.credentials.create({ publicKey: {
+    challenge: unb64(challenge), rp: { name: 'Discipals', id: location.hostname }, user: { id: new TextEncoder().encode(ich.id), name: ich.name, displayName: ich.name },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', userVerification: 'required' } } });
+  await ruf('POST', '/api/passkeys', { id: c.id, client: b64(c.response.clientDataJSON), spki: b64(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm() });
+}
 // Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail
 function anmeldung() {
   const form = el('form', 'leer'), feld = el('input'), label = el('label', 'titel'), b = el('button', 'haken'), fehler = el('p', 'meldung');
@@ -236,6 +252,10 @@ function anmeldung() {
   }
   form.append(label, feld, b, fehler);
   if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; zeige(); }));
+  else if (kannPasskey()) form.append(knopf('link', 'Mit Passkey anmelden', null, async () => {
+    try { await passkeyAnmelden(); stand = null; await lade(); location.hash = '#heute'; zeige(); }
+    catch (x) { fehler.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; fehler.hidden = false; }
+  }));
   form.addEventListener('submit', async e => {
     e.preventDefault(); b.disabled = true;
     try {
@@ -270,6 +290,17 @@ async function profil() {
     const ich = await ruf('GET', '/api/me').catch(() => null), zeile = el('div', 'tun');
     zeile.append(el('div', 'fertig', ich ? `Angemeldet als ${ich.name}` : ''), knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; await lade(); zeige(); }));
     teile.push(zeile);
+    if (ich && kannPasskey()) {
+      const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 })), kasten = el('div', 'leer'), hin = el('p', 'wort');
+      kasten.append(el('div', 'titel', passkeys ? mz(passkeys, 'Passkey eingerichtet', 'Passkeys eingerichtet') : 'Schneller anmelden'),
+        el('div', 'wort lang', 'Mit einem Passkey reicht beim nächsten Mal dein Fingerabdruck oder dein Gesicht.'),
+        knopf('haken schmal', passkeys ? 'Weiteren Passkey einrichten' : 'Passkey einrichten', null, async () => {
+          try { await passkeyAnlegen(ich); zeige(); } catch (x) { hin.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; }
+        }), hin);
+      hin.setAttribute('role', 'status');
+      if (passkeys) kasten.append(knopf('link', 'Alle Passkeys löschen', null, async () => { await ruf('DELETE', '/api/passkeys').catch(() => {}); zeige(); }));
+      teile.push(kasten);
+    }
   }
   if (!echt) teile.push(el('p', 'hinweis', 'Der Kalender zeigt Beispieldaten, bis du angemeldet bist.'));
   if (location.hash === '#profil') seite.replaceChildren(...teile);

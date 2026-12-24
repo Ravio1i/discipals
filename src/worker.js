@@ -1,5 +1,6 @@
 import { POOL } from './pool.js';
-import { hash, starte, pruefe, abmelden, KEIN_KEKS } from './anmeldung.js';
+import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeldung.js';
+import * as passkey from './passkey.js';
 import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
@@ -49,6 +50,11 @@ export async function api(req, env) {
     const r = await pruefe(env, await koerper(req));
     return json({ in: true, new: r.neu }, 200, { 'set-cookie': r.keks });
   }
+  if (pathname === '/api/auth/passkey/challenge' && m === 'POST') return json(await passkey.neueFrage(db));
+  if (pathname === '/api/auth/passkey/login' && m === 'POST') {
+    const sitzung = await neueSitzung(db, await passkey.pruefe(db, await koerper(req), url));
+    return json({ in: true }, 200, { 'set-cookie': sitzung.keks });
+  }
   if (pathname === '/api/auth/logout' && m === 'POST') { await abmelden(db, keks(req)); return json({ in: false }, 200, { 'set-cookie': KEIN_KEKS }); }
   const ich = await angemeldet(req, env);
   if (!ich) return fehler(401, 'login_required', 'Bitte melde dich an.');
@@ -59,6 +65,11 @@ export async function api(req, env) {
     return json({ id: ich, name });
   }
   if (pathname === '/api/me' && m === 'GET') return json({ id: ich, name: await db.prepare('SELECT name FROM users WHERE id=?').bind(ich).first('name') });
+  if (pathname === '/api/passkeys') {
+    if (m === 'GET') return json(await passkey.anzahl(db, ich));
+    if (m === 'POST') return json(await passkey.lege(db, ich, await koerper(req), url.origin), 201);
+    if (m === 'DELETE') return json(await passkey.loesche(db, ich));
+  }
   if (pathname === '/api/today' && m === 'GET') return json(await heuteFuer(db, ich));
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
@@ -69,10 +80,12 @@ export async function api(req, env) {
     if (m === 'PUT') { const { note } = await koerper(req); return json(await hakeAb(db, ich, t[1], { note })); }
     if (m === 'DELETE') {
       const r = await nimmZurueck(db, ich, t[1]);
-      if (r.photoKey) await env.FOTOS.delete(r.photoKey);
+      if (r.photoKey) await env.FOTOS?.delete(r.photoKey);
       return json({ day: r.day, removed: r.removed });
     }
   }
+  // Solange der Fotospeicher in einer Umgebung fehlt, gibt es dort keine Fotos
+  if (!env.FOTOS && /^\/api\/(challenges\/[\w-]+\/photo|photos\/.+)$/.test(pathname)) throw new Fehler(503, 'photos_unavailable', 'Fotos gehen hier noch nicht.');
   // Foto hochladen hakt zugleich ab. Das Gerät verkleinert vorher und schickt ein JPEG.
   if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/photo$/)) && m === 'PUT') {
     if (req.headers.get('content-type') !== 'image/jpeg') throw new Fehler(415, 'jpeg_required', 'Bitte ein JPEG senden.');
