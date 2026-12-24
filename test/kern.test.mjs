@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { neueDb, person } from './d1.mjs';
+import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender } from '../src/kern.js';
+
+const am = (tag, uhr = '10:00') => Date.parse(`${tag}T${uhr}:00+01:00`);
+const code = c => ({ status: c.status, code: c.code });
+async function gruppe() {
+  const db = neueDb();
+  await person(db, 'luka', 'Luka'); await person(db, 'mira', 'Mira'); await person(db, 'fremd', 'Fremd');
+  const g = await neueGruppe(db, 'luka', { name: '  Die   Jungs ' });
+  await beitreten(db, 'mira', { code: g.inviteCode.toUpperCase() });
+  return { db, g };
+}
+const dez = { template: 'liegestuetze', title: 'Liegestütz-Dezember', startDay: '2026-12-01' };
+
+test('eine Gruppe bekommt einen Einladungscode und ihren Gründer als Mitglied', async () => {
+  const { db, g } = await gruppe();
+  assert.equal(g.name, 'Die Jungs');
+  assert.match(g.inviteCode, /^[a-km-np-z2-9]{10}$/);
+  const h = await heuteFuer(db, 'mira', am('2026-12-24'));
+  assert.deepEqual(h.groups.map(x => x.name), ['Die Jungs']);
+});
+
+test('zweimal beitreten macht kein zweites Mitglied, ein falscher Code gilt nicht', async () => {
+  const { db, g } = await gruppe();
+  await beitreten(db, 'mira', { code: g.inviteCode });
+  assert.equal(db.roh.prepare('SELECT COUNT(*) n FROM members').get().n, 2);
+  await assert.rejects(beitreten(db, 'fremd', { code: 'gibtsnicht' }), e => e.code === 'invite_not_found');
+});
+
+test('Namen werden geprüft', async () => {
+  const { db } = await gruppe();
+  await assert.rejects(neueGruppe(db, 'luka', { name: '   ' }), e => e.code === 'field_required');
+  await assert.rejects(neueGruppe(db, 'luka', { name: 'x'.repeat(41) }), e => e.code === 'field_too_long');
+});
+
+test('eine Challenge aus dem Pool übernimmt die Vorgaben, eigene Angaben gehen vor', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, { ...dez, needsPhoto: true });
+  assert.deepEqual([c.unit, c.days, c.startAmount, c.step, c.needsPhoto], ['Liegestütze', 31, 1, 1, true]);
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { template: 'unsinn' }), e => e.code === 'template_unknown');
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { ...dez, days: 0 }), e => e.code === 'field_invalid');
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { ...dez, startDay: '24.12.2026' }), e => e.code === 'field_invalid');
+});
+
+test('wer nicht in der Gruppe ist, sieht und ändert nichts', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, dez);
+  await assert.rejects(starteChallenge(db, 'fremd', g.id, dez), e => code(e).status === 404 && e.code === 'group_not_found');
+  await assert.rejects(hakeAb(db, 'fremd', c.id, {}, am('2026-12-24')), e => e.code === 'challenge_not_found');
+  await assert.rejects(nimmZurueck(db, 'fremd', c.id, am('2026-12-24')), e => e.code === 'challenge_not_found');
+  assert.deepEqual((await heuteFuer(db, 'fremd', am('2026-12-24'))).challenges, []);
+});
+
+test('abhaken zählt für heute, zeigt das Ziel des Tages und wer fehlt', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, dez);
+  for (const tag of ['2026-12-21', '2026-12-22', '2026-12-23']) await hakeAb(db, 'luka', c.id, {}, am(tag));
+  let h = (await heuteFuer(db, 'luka', am('2026-12-24'))).challenges[0];
+  assert.deepEqual([h.day, h.days, h.target, h.done, h.streak], [24, 31, 24, false, 3]);
+  const r = await hakeAb(db, 'luka', c.id, { note: ' Vor dem   Kaffee. ' }, am('2026-12-24'));
+  assert.deepEqual(r, { day: '2026-12-24', note: 'Vor dem Kaffee.', first: true, replaced: null });
+  const alles = await heuteFuer(db, 'luka', am('2026-12-24'));
+  h = alles.challenges[0];
+  assert.deepEqual([h.done, h.streak, alles.open], [true, 4, 0]);
+  assert.deepEqual(h.members.map(p => [p.name, p.me, p.done]), [['Luka', true, true], ['Mira', false, false]]);
+  assert.equal((await heuteFuer(db, 'mira', am('2026-12-24'))).open, 1);
+});
+
+test('nochmal abhaken ändert nur den Kommentar, zurücknehmen löscht den Tag', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, dez);
+  await hakeAb(db, 'luka', c.id, { note: 'eins' }, am('2026-12-24'));
+  assert.equal((await hakeAb(db, 'luka', c.id, { note: 'zwei' }, am('2026-12-24', '11:00'))).first, false);
+  assert.equal(db.roh.prepare('SELECT note FROM checkins').get().note, 'zwei');
+  assert.equal((await nimmZurueck(db, 'luka', c.id, am('2026-12-24'))).removed, true);
+  assert.equal((await nimmZurueck(db, 'luka', c.id, am('2026-12-24'))).removed, false);
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges[0].done, false);
+});
+
+test('der Tag wechselt um Mitternacht in der Zeitzone der Gruppe', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, dez);
+  // 23:30 UTC am 24. ist in Berlin schon der 25.
+  assert.equal((await hakeAb(db, 'luka', c.id, {}, Date.parse('2026-12-24T23:30:00Z'))).day, '2026-12-25');
+});
+
+test('vor dem Start und nach dem Ende lässt sich nichts abhaken', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, { ...dez, startDay: '2027-01-01' });
+  await assert.rejects(hakeAb(db, 'luka', c.id, {}, am('2026-12-24')), e => e.status === 409 && e.code === 'challenge_not_running');
+  await assert.rejects(hakeAb(db, 'luka', c.id, {}, am('2027-02-01')), e => e.code === 'challenge_not_running');
+  assert.deepEqual((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges, []);
+});
+
+test('eine Challenge mit Foto-Pflicht lässt sich nur mit Foto abhaken', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'luka', g.id, { template: 'lesen', startDay: '2026-12-01' });
+  await assert.rejects(hakeAb(db, 'luka', c.id, { note: 'ohne' }, am('2026-12-24')), e => e.status === 422 && e.code === 'photo_required');
+  await hakeAb(db, 'luka', c.id, { photoKey: 'g/abc/1' }, am('2026-12-24'));
+  // Der Kommentar lässt sich danach ändern, das Foto bleibt
+  await hakeAb(db, 'luka', c.id, { note: 'Kapitel 9' }, am('2026-12-24', '12:00'));
+  assert.deepEqual({ ...db.roh.prepare('SELECT note, photo_key FROM checkins').get() }, { note: 'Kapitel 9', photo_key: 'g/abc/1' });
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges[0].members[0].photo, 'g/abc/1');
+});
+
+test('mehrere Gruppen: offene Challenges stehen vor erledigten', async () => {
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez);
+  const g2 = await neueGruppe(db, 'luka', { name: 'Familie' });
+  await starteChallenge(db, 'luka', g2.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  await hakeAb(db, 'luka', a.id, {}, am('2026-12-24'));
+  const h = await heuteFuer(db, 'luka', am('2026-12-24'));
+  assert.deepEqual(h.challenges.map(c => [c.group.name, c.done, c.target]), [['Familie', false, 0], ['Die Jungs', true, 24]]);
+  assert.equal(h.open, 1);
+});
+
+test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challenges', async () => {
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez);
+  const b = await starteChallenge(db, 'luka', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  for (const tag of ['2026-12-10', '2026-12-22', '2026-12-23']) await hakeAb(db, 'luka', a.id, {}, am(tag));
+  await hakeAb(db, 'luka', b.id, {}, am('2026-12-23'));
+  await hakeAb(db, 'mira', a.id, {}, am('2026-12-24'));
+  const k = await kalender(db, 'luka', am('2026-12-24'), 2);
+  // Der 24.12.2026 ist ein Donnerstag, zwei Wochen beginnen also am Montag, 14.12.
+  assert.deepEqual([k.from, k.today, k.days.length], ['2026-12-14', '2026-12-24', 11]);
+  assert.deepEqual(k.days.slice(-3).map(t => t.level), [1, 2, 0]);
+  assert.deepEqual([k.streak, k.record, k.total], [2, 2, 4]);
+});

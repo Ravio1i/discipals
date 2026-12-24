@@ -1,0 +1,10 @@
+{
+  "name": "Discipals",
+  "short_name": "Discipals",
+  "lang": "de",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FF5B2E",
+  "theme_color": "#FF5B2E",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
