@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "discipals",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // Die Datenbank gibt es noch nicht. Anlegen mit EU-Vorgabe (geht nur beim Anlegen):
+  //   npx wrangler d1 create discipals --jurisdiction eu
+  // und die ausgegebene database_id hier eintragen. Lokal (wrangler dev) läuft es auch mit dem Platzhalter.
+  "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  // Fotos (R2) und Push-Warteschlange (Queues) kommen mit den Schritten 3 und 4 dazu, beide mit EU-Vorgabe.
+  "observability": { "enabled": true }
+}
