@@ -1,17 +1,34 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "discipals",
+  // Diese Ebene ist nur zum lokalen Entwickeln (npm run dev). Deployt wird immer mit --env dev oder --env prod,
+  // und zwar aus GitHub, siehe README. D1, R2 und vars erbt eine Umgebung nicht: Neues gehört in beide.
+  "name": "discipals-lokal",
   // Cloudflare-Konto "discipals", dort liegt auch die Domain discipals.app
   "account_id": "0adfb6e81b40aaf48c30d505ca74e231",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  // Liegt mit EU-Vorgabe im Cloudflare-Konto "discipals"
-  "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "18fcc7f1-662f-40d5-9ec1-eb335fdb4888", "jurisdiction": "eu", "migrations_dir": "migrations" }],
-  // Fotos. Den Speicher gibt es noch nicht: R2 muss im Konto erst eingeschaltet werden. Danach mit EU-Vorgabe anlegen (geht nur beim Anlegen):
-  //   npx wrangler r2 bucket create discipals-fotos --jurisdiction eu
-  // und hier "jurisdiction": "eu" ergänzen. Lokal (wrangler dev) liegt er auf der Platte.
-  "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-fotos" }],
-  // Die Push-Warteschlange (Queues) kommt mit Schritt 4 dazu, ebenfalls mit EU-Vorgabe.
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Öffentlich sind nur die Domains unten, keine Adressen unter workers.dev
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "discipals-lokal", "database_id": "lokal", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-fotos-lokal" }],
+  // Fotos in dev und prod: R2 muss im Konto erst eingeschaltet werden, vorher scheitert jeder Deploy mit dem Speicher.
+  // Danach mit EU-Vorgabe anlegen (geht nur beim Anlegen) und je Umgebung eintragen:
+  //   npx wrangler r2 bucket create discipals-dev-fotos --jurisdiction eu      (prod: discipals-fotos)
+  //   "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-dev-fotos", "jurisdiction": "eu" }]
+  // Die Push-Warteschlange (Queues) kommt mit Schritt 4 dazu, ebenfalls mit EU-Vorgabe und je Umgebung.
+  "env": {
+    "dev": {
+      "name": "discipals-dev",
+      "routes": [{ "pattern": "dev.discipals.app", "custom_domain": true }],
+      "d1_databases": [{ "binding": "DB", "database_name": "discipals-dev", "database_id": "8327762f-35a4-4d8a-adf3-fe2885229780", "jurisdiction": "eu", "migrations_dir": "migrations" }]
+    },
+    "prod": {
+      "name": "discipals",
+      "routes": [{ "pattern": "discipals.app", "custom_domain": true }],
+      "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "18fcc7f1-662f-40d5-9ec1-eb335fdb4888", "jurisdiction": "eu", "migrations_dir": "migrations" }]
+    }
+  }
 }

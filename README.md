@@ -25,13 +25,26 @@ npm run dev        # http://localhost:8787
 npm test
 ```
 
-## Vor dem ersten Deploy
+## Versionen und Deployments
 
-Die Datenbank `discipals` gibt es schon, mit EU-Vorgabe im Cloudflare-Konto "discipals".
+| Umgebung | Adresse | Was dort läuft |
+|---|---|---|
+| dev | https://dev.discipals.app | jeder Merge auf `main`, sofort |
+| prod | https://discipals.app | nur Versionen `vX.Y.Z` |
 
-1. R2 im Konto einschalten und den Fotospeicher mit EU-Vorgabe anlegen (geht nur beim Anlegen): `npx wrangler r2 bucket create discipals-fotos --jurisdiction eu`, dann in `wrangler.jsonc` beim Speicher `"jurisdiction": "eu"` ergänzen
-2. Geheimnis für die Anmeldung hinterlegen: `openssl rand -hex 32 | npx wrangler secret put AUTH_SECRET`
-3. `npx wrangler d1 migrations apply discipals --remote`, dann `npm run deploy`
+- Gearbeitet wird auf Branches, nach `main` geht es per Pull Request mit Squash-Merge. Der Titel ist ein Conventional Commit, daraus entsteht die Version: `feat:` hebt die mittlere Stelle an, `fix:` die letzte, `docs:`, `chore:`, `infra:` und die übrigen keine. Bis 1.0 hebt auch ein Bruch (`feat!:`) nur die mittlere an.
+- Release: Actions > `release` > Run workflow. Das setzt den Tag und schreibt die Release-Notizen. Mit `dry_run` zeigt es nur die nächste Version.
+- Auf Produktion geht ein Release erst, wenn die Repo-Variable `PROD_ENABLED` auf `true` steht.
+- Zurückrollen: Actions > `deploy` > `prod` mit einer älteren Version. Die Datenbank geht dabei nicht zurück, Migrationen dürfen deshalb nur ergänzen.
+- Welche Version läuft, steht unter `/version.json`.
+
+### Einrichtung
+
+Dev und Produktion haben eigene Worker, Datenbanken und Geheimnisse, alles mit EU-Vorgabe im Cloudflare-Konto "discipals".
+
+1. Repo-Secret `CLOUDFLARE_API_TOKEN`: ein Token nur für dieses Konto mit den Rechten Workers Scripts (Edit) und D1 (Edit) sowie für die Zone discipals.app Workers Routes (Edit)
+2. `AUTH_SECRET` je Umgebung. In dev ist es gesetzt, für prod vor dem ersten Release: `openssl rand -hex 32 | npx wrangler secret put AUTH_SECRET --env prod`
+3. Fotos: R2 im Konto einschalten, dann die Speicher anlegen und eintragen, wie in `wrangler.jsonc` beschrieben
 
 ## Als Nächstes
 
