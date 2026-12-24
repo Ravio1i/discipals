@@ -4,7 +4,7 @@ Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag 
 
 ## Stand
 
-Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe, der Streak-Kalender im Profil, die Anmeldung (E-Mail-Code, Passkey, Google, Apple) und Erinnerungen per Web Push mit Necken. Google, Apple und der Mailversand sind nur gegen nachgebaute Anbieter getestet, noch nie gegen die echten. Ohne Anmeldung zeigt die App Beispieldaten.
+Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe, der Streak-Kalender im Profil, der Monatskalender jeder Gruppe (ich oder alle), Challenges mit eigenen Angaben, die Anmeldung (E-Mail-Code, Passkey, Google, Apple) und Erinnerungen per Web Push mit Necken. Google, Apple und der Mailversand sind nur gegen nachgebaute Anbieter getestet, noch nie gegen die echten. Ohne Anmeldung zeigt die App Beispieldaten.
 
 - `src/worker.js`: die API unter `/api/`, Sitzung per Cookie, Schreiben nur von der eigenen Seite
 - `src/anmeldung.js`: Anmeldung per E-Mail-Code (sechs Ziffern, zehn Minuten, fünf Versuche, Grenzen je Adresse und IP) und Sitzungen
@@ -51,8 +51,7 @@ Dev und Produktion haben eigene Worker, Datenbanken und Geheimnisse, alles mit E
 
 ## Als Nächstes
 
-1. Kalender pro Gruppe, Challenge mit eigenen Angaben anlegen
-2. Erinnerung am Abend für alle, die noch fehlen (braucht einen Cron)
+1. Erinnerung am Abend für alle, die noch fehlen (braucht einen Cron)
 
 ## Secrets je Umgebung
 

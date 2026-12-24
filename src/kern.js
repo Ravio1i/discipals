@@ -64,7 +64,8 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
     needsPhoto: !!(eingabe.needsPhoto ?? vorlage?.needsPhoto ?? false),
     teasing: eingabe.teasing !== false,
   };
-  if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay))) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
+  const jetztTag = heute(g.timezone, new Date(jetzt));
+  if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
   await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt).run();
   return c;
@@ -132,6 +133,30 @@ export async function kalender(db, userId, jetzt = Date.now(), wochen = 15) {
   const alle = (await db.prepare('SELECT day FROM checkins WHERE user_id=?').bind(userId).all()).results;
   const tage = alle.map(e => e.day);
   return { today: tag, from: von, days: stufen(alle.filter(e => e.day >= von), von, tag), streak: serie(tage, tag), record: rekord(tage), total: alle.length };
+}
+
+// Kalender einer Gruppe für einen Monat: pro Tag, wie viel von dem, was anstand, abgehakt ist (ich und alle), dazu wer mit was.
+// Stufe 0 bis 3: nichts, weniger als die Hälfte, mehr, alles.
+const stufe = (n, von) => !n || !von ? 0 : n >= von ? 3 : n * 2 >= von ? 2 : 1;
+export async function gruppenKalender(db, userId, groupId, monat, jetzt = Date.now()) {
+  const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt));
+  const m = monat == null ? tag.slice(0, 7) : String(monat);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || m < '2020-01' || m > plus(tag, 400).slice(0, 7)) throw new Fehler(422, 'field_invalid', 'Der Monat passt nicht.');
+  const von = m + '-01', bis = plus(plus(von, 31).slice(0, 7) + '-01', -1);
+  const leute = (await db.prepare('SELECT u.id, u.name FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
+  const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day, created_at').bind(groupId).all()).results.map(lies);
+  const da = (await db.prepare('SELECT k.challenge_id, k.user_id, k.day, k.note, k.photo_key, k.created_at FROM checkins k WHERE k.group_id=? AND k.day>=? AND k.day<=? ORDER BY k.created_at').bind(groupId, von, bis).all()).results;
+  const name = new Map(leute.map(p => [p.id, p.name])), titel = new Map(cs.map(c => [c.id, c.title]));
+  const days = [];
+  for (let t = von; t <= bis; t = plus(t, 1)) {
+    const laufen = cs.filter(c => tagNr(c, t) !== null).length;
+    const heuteDa = da.filter(e => e.day === t && name.has(e.user_id)), meine = heuteDa.filter(e => e.user_id === userId).length;
+    days.push({
+      day: t, open: laufen, mine: meine, mineLevel: stufe(meine, laufen), done: heuteDa.length, possible: laufen * leute.length, groupLevel: stufe(heuteDa.length, laufen * leute.length),
+      entries: heuteDa.map(e => ({ name: name.get(e.user_id), me: e.user_id === userId, challenge: titel.get(e.challenge_id) ?? '', note: e.note, photo: e.photo_key, at: e.created_at })),
+    });
+  }
+  return { group: { id: g.id, name: g.name }, month: m, today: tag, offset: wochentag(von), members: leute.length, days };
 }
 
 // Wohin das Foto von heute gehört. Der Schlüssel beginnt mit der Gruppe, daran hängt später, wer es sehen darf.
