@@ -26,9 +26,10 @@ npm test
 
 ## Vor dem ersten Deploy
 
-1. Datenbank und Fotospeicher mit EU-Vorgabe anlegen (geht nur beim Anlegen): `npx wrangler d1 create discipals --jurisdiction eu` und `npx wrangler r2 bucket create discipals-fotos --jurisdiction eu`
-2. Die ausgegebene `database_id` in `wrangler.jsonc` eintragen, dort auch `"jurisdiction": "eu"` ergänzen
-3. `npx wrangler d1 migrations apply discipals --remote`, dann `npm run deploy`
+Die Datenbank `discipals` gibt es schon, mit EU-Vorgabe im Cloudflare-Konto "discipals".
+
+1. R2 im Konto einschalten und den Fotospeicher mit EU-Vorgabe anlegen (geht nur beim Anlegen): `npx wrangler r2 bucket create discipals-fotos --jurisdiction eu`, dann in `wrangler.jsonc` beim Speicher `"jurisdiction": "eu"` ergänzen
+2. `npx wrangler d1 migrations apply discipals --remote`, dann `npm run deploy`
 
 ## Als Nächstes
 

@@ -1,14 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "discipals",
+  // Cloudflare-Konto "discipals", dort liegt auch die Domain discipals.app
+  "account_id": "0adfb6e81b40aaf48c30d505ca74e231",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  // Die Datenbank gibt es noch nicht. Anlegen mit EU-Vorgabe (geht nur beim Anlegen):
-  //   npx wrangler d1 create discipals --jurisdiction eu
-  // und die ausgegebene database_id hier eintragen. Lokal (wrangler dev) läuft es auch mit dem Platzhalter.
-  "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
-  // Fotos. Den Speicher gibt es noch nicht. Anlegen mit EU-Vorgabe (geht nur beim Anlegen):
+  // Liegt mit EU-Vorgabe im Cloudflare-Konto "discipals"
+  "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "18fcc7f1-662f-40d5-9ec1-eb335fdb4888", "jurisdiction": "eu", "migrations_dir": "migrations" }],
+  // Fotos. Den Speicher gibt es noch nicht: R2 muss im Konto erst eingeschaltet werden. Danach mit EU-Vorgabe anlegen (geht nur beim Anlegen):
   //   npx wrangler r2 bucket create discipals-fotos --jurisdiction eu
   // und hier "jurisdiction": "eu" ergänzen. Lokal (wrangler dev) liegt er auf der Platte.
   "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-fotos" }],
