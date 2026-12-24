@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
+import { hash } from '../src/anmeldung.js';
+import { SPRUECHE, STUPSER } from '../src/push.js';
+import { neueDb, person } from './d1.mjs';
+
+const ORT = 'https://dev.discipals.app', GERAET = n => `https://fcm.googleapis.com/fcm/send/${n}`;
+async function aufbau() {
+  const db = neueDb(), gesendet = [], antwort = { status: 201 };
+  const env = { DB: db, HOLE: async (adresse, opt) => { gesendet.push({ adresse, opt }); return new Response(null, { status: antwort.status }); } };
+  for (const [id, name] of [['luka', 'Luka'], ['mira', 'Mira'], ['ben', 'Ben'], ['fremd', 'Fremd']]) {
+    await person(db, id, name);
+    await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash(id), id, Date.now() + 6e4).run();
+  }
+  const ruf = (wer, methode, pfad, body) => worker.fetch(new Request(ORT + pfad, { method: methode, body: body && JSON.stringify(body), headers: { origin: ORT, cookie: '__Host-s=' + wer, ...(body ? { 'content-type': 'application/json' } : {}) } }), env);
+  const g = await (await ruf('luka', 'POST', '/api/groups', { name: 'Die Jungs' })).json();
+  for (const w of ['mira', 'ben']) await ruf(w, 'POST', '/api/join', { code: g.inviteCode });
+  const c = await (await ruf('luka', 'POST', `/api/groups/${g.id}/challenges`, { template: 'liegestuetze', startAmount: 24, step: 0 })).json();
+  for (const w of ['luka', 'mira', 'ben']) await ruf(w, 'POST', '/api/push/subscribe', { endpoint: GERAET(w) });
+  return { db, env, ruf, g, c, gesendet, antwort };
+}
+const code = async r => [r.status, (await r.json()).error?.code];
+const texte = async (ruf, wer) => (await (await ruf(wer, 'GET', '/api/push/next')).json()).all.map(m => [m.title, m.body]);
+const passt = (liste, text, wer) => liste.some(s => s.replace('{wer}', wer).replace('{was}', '24 Liegestütze') === text);
+
+test('abhaken weckt alle, die heute noch fehlen, mit einem Spruch', async () => {
+  const { ruf, c, gesendet } = await aufbau();
+  await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  assert.deepEqual(gesendet.map(s => s.adresse).sort(), [GERAET('ben'), GERAET('luka')]);
+  assert.deepEqual(await texte(ruf, 'mira'), []);
+  const [[titel, text]] = await texte(ruf, 'luka');
+  assert.equal(titel, 'Die Jungs');
+  assert.ok(passt(SPRUECHE, text, 'Mira'), text);
+  // Ben hakt ab: nur noch Luka fehlt. Den Kommentar zu ändern weckt niemanden.
+  gesendet.length = 0;
+  await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, { note: 'geschafft' });
+  assert.deepEqual(gesendet.map(s => s.adresse), [GERAET('luka')]);
+});
+
+test('der Push hat keinen Inhalt und ist für den Push-Dienst signiert', async () => {
+  const { ruf, c, gesendet } = await aufbau();
+  await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, { note: 'geheim' });
+  const { opt } = gesendet[0], { key } = await (await ruf('luka', 'GET', '/api/push/key')).json();
+  assert.equal(opt.body, undefined);
+  assert.equal(opt.headers['Content-Length'], '0');
+  const [, t, k] = opt.headers.Authorization.match(/^vapid t=([\w.-]+), k=([\w-]+)$/);
+  assert.equal(k, key);
+  const [kopf, inhalt, sig] = t.split('.'), claims = JSON.parse(Buffer.from(inhalt, 'base64url'));
+  assert.deepEqual([claims.aud, claims.sub], ['https://fcm.googleapis.com', ORT]);
+  const pub = await crypto.subtle.importKey('raw', Buffer.from(key, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.equal(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, Buffer.from(sig, 'base64url'), new TextEncoder().encode(`${kopf}.${inhalt}`)), true);
+  assert.equal(JSON.stringify(gesendet).includes('geheim'), false);
+});
+
+test('ohne Necken in der Challenge bleibt es still', async () => {
+  const { ruf, g, gesendet } = await aufbau();
+  const leise = await (await ruf('luka', 'POST', `/api/groups/${g.id}/challenges`, { template: 'kalt-duschen', teasing: false })).json();
+  await ruf('mira', 'PUT', `/api/challenges/${leise.id}/checkin`, {});
+  assert.equal(gesendet.length, 0);
+  assert.deepEqual(await code(await ruf('mira', 'POST', `/api/challenges/${leise.id}/tease`, { userId: 'ben' })), [409, 'teasing_off']);
+});
+
+test('anstupsen geht einmal am Tag und nur bei Leuten der Gruppe, die noch fehlen', async () => {
+  const { ruf, c, gesendet } = await aufbau();
+  await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  gesendet.length = 0;
+  const r = await (await ruf('mira', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'ben' })).json();
+  assert.deepEqual([r.teased, r.devices], [true, 1]);
+  assert.ok(passt(STUPSER, r.text, 'Mira'), r.text);
+  assert.deepEqual(gesendet.map(s => s.adresse), [GERAET('ben')]);
+  assert.equal((await texte(ruf, 'ben'))[0][1], r.text);
+  assert.deepEqual(await code(await ruf('mira', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'ben' })), [429, 'already_teased']);
+  assert.deepEqual(await code(await ruf('luka', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'mira' })), [409, 'already_done']);
+  assert.deepEqual(await code(await ruf('luka', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'luka' })), [404, 'member_not_found']);
+  assert.deepEqual(await code(await ruf('luka', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'fremd' })), [404, 'member_not_found']);
+  assert.deepEqual(await code(await ruf('fremd', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'ben' })), [404, 'challenge_not_found']);
+});
+
+test('ein Gerät, das es nicht mehr gibt, wird vergessen; ein Fehler beim Push stört das Abhaken nicht', async () => {
+  const { db, env, ruf, c, antwort } = await aufbau();
+  antwort.status = 410;
+  assert.equal((await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {})).status, 200);
+  assert.deepEqual(db.roh.prepare('SELECT user_id FROM push_subscriptions').all().map(z => z.user_id), ['mira']);
+  env.HOLE = async () => { throw new Error('Netz weg'); };
+  await ruf('luka', 'POST', '/api/push/subscribe', { endpoint: GERAET('luka') });
+  assert.equal((await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, {})).status, 200);
+});
+
+test('nur echte Push-Dienste werden als Ziel angenommen, kündigen entfernt das Gerät', async () => {
+  const { db, ruf } = await aufbau();
+  for (const endpoint of ['https://boese.test/x', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.boese.test/x', 'kein-link', undefined])
+    assert.deepEqual(await code(await ruf('luka', 'POST', '/api/push/subscribe', { endpoint })), [422, 'push_endpoint_invalid']);
+  assert.equal((await ruf('luka', 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/abc' })).status, 200);
+  await ruf('mira', 'DELETE', '/api/push/subscribe', { endpoint: GERAET('luka') });
+  assert.equal(db.roh.prepare("SELECT COUNT(*) n FROM push_subscriptions WHERE user_id='luka'").get().n, 2);
+  await ruf('luka', 'DELETE', '/api/push/subscribe', { endpoint: GERAET('luka') });
+  assert.equal(db.roh.prepare("SELECT COUNT(*) n FROM push_subscriptions WHERE user_id='luka'").get().n, 1);
+});
+
+test('kein Spruch enthält einen Gedankenstrich', () => {
+  for (const s of [...SPRUECHE, ...STUPSER]) assert.equal(/[—–]/.test(s), false, s);
+});

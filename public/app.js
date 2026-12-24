@@ -1,9 +1,9 @@
 // Kein Build: der Browser lädt diese Datei direkt. Ohne Anmeldung zeigt die Heute-Seite Beispieldaten.
 const BEISPIEL = { groups: [{ id: 'b', name: 'Die Jungs' }], open: 1, challenges: [{
-  id: 'beispiel', group: { id: 'b', name: 'Die Jungs' }, title: 'Liegestütz-Dezember', unit: 'Liegestütze', day: 24, days: 31, target: 24, done: false, streak: 23, needsPhoto: false,
+  id: 'beispiel', group: { id: 'b', name: 'Die Jungs' }, title: 'Liegestütz-Dezember', unit: 'Liegestütze', day: 24, days: 31, target: 24, done: false, streak: 23, needsPhoto: false, teasing: true,
   members: [
     { name: 'Mira', done: true, at: '07:12', note: 'Vor dem Kaffee.' }, { name: 'Jonas', done: true, at: '08:40', note: 'Die letzten vier waren hässlich.' },
-    { name: 'Tessa', done: true, at: '09:05', note: 'Tag 12 in Folge.' }, { name: 'Ben', done: false }, { name: 'Du', me: true, done: false },
+    { name: 'Tessa', done: true, at: '09:05', note: 'Tag 12 in Folge.' }, { id: 'ben', name: 'Ben', done: false }, { name: 'Du', me: true, done: false },
   ] }] };
 const FARBEN = ['#FFD23F', '#9BE7FF', '#B8F5A0', '#E8A0FF', '#FFB199'];
 const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>' };
@@ -77,6 +77,7 @@ const nimmZurueck = c => tu(() => ruf('DELETE', `/api/challenges/${c.id}/checkin
   const ich = c.members.find(p => p.me); ich.done = false; ich.note = ''; c.done = false; c.streak--; stand.open++;
 });
 
+const gestupst = new Set();
 function karte(p, nr) {
   const li = el('li', 'karte' + (p.me ? ' ich' : ''));
   const bild = el('div', 'bild', p.name[0].toUpperCase()); bild.style.background = p.me ? '#fff' : FARBEN[nr % FARBEN.length]; bild.setAttribute('aria-hidden', 'true');
@@ -94,6 +95,22 @@ function leute(c) {
     const li = el('li', 'karte fehlt'), text = el('div', 'text'), namen = fehlt.map(p => p.me ? 'du' : p.name);
     const satz = namen.length === 1 ? (fehlt[0].me ? 'Du fehlst noch' : `Es fehlt noch ${namen[0]}`) : `Es fehlen ${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}`;
     text.append(el('div', 'name', satz)); li.append(text); liste.append(li);
+    // Wer selbst durch ist, darf die anderen anstupsen: einmal pro Person und Tag
+    const andere = fehlt.filter(p => !p.me);
+    if (c.teasing && c.done && andere.length) {
+      const reihe = el('div', 'stups');
+      for (const p of andere) {
+        const b = knopf('klein', gestupst.has(c.id + p.id) ? `${p.name} ist angestupst` : `${p.name} anstupsen`, null, async () => {
+          b.disabled = true;
+          try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id }); }
+          catch (x) { if (x.status !== 429) { b.disabled = false; meldung = x.message; return zeige(); } }
+          gestupst.add(c.id + p.id); b.textContent = `${p.name} ist angestupst`;
+        });
+        b.disabled = gestupst.has(c.id + p.id);
+        reihe.append(b);
+      }
+      text.append(reihe);
+    }
   }
   return [el('h2', 'titel', `${da.length} von ${c.members.length} haben schon`), liste];
 }
@@ -271,6 +288,34 @@ function anmeldung() {
   });
   return form;
 }
+// Erinnerungen: Web Push. Auf dem iPhone geht das nur, wenn die App auf dem Home-Bildschirm liegt.
+const kannPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushAbo = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
+async function pushAn() {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Mitteilungen sind für Discipals gesperrt. Erlaube sie in den Einstellungen deines Geräts.');
+  const { key } = await ruf('GET', '/api/push/key'), reg = await navigator.serviceWorker.ready;
+  const abo = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await ruf('POST', '/api/push/subscribe', { endpoint: abo.endpoint });
+}
+async function pushAus() {
+  const abo = await pushAbo();
+  if (abo) { await ruf('DELETE', '/api/push/subscribe', { endpoint: abo.endpoint }).catch(() => {}); await abo.unsubscribe(); }
+}
+async function erinnerungen() {
+  const kasten = el('div', 'leer'), hin = el('p', 'wort');
+  hin.setAttribute('role', 'status');
+  kasten.append(el('div', 'titel', 'Erinnerungen'));
+  if (!kannPush()) {
+    kasten.append(el('div', 'wort lang', 'Dieses Gerät kann hier keine Mitteilungen bekommen. Auf dem iPhone klappt es, sobald du Discipals über „Teilen“ zum Home-Bildschirm hinzufügst.'));
+    return kasten;
+  }
+  const an = Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
+  kasten.append(el('div', 'wort lang', an ? 'Du bekommst eine Mitteilung, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.' : 'Lass dich anstupsen, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.'),
+    knopf(an ? 'link' : 'haken schmal', an ? 'Erinnerungen ausschalten' : 'Erinnerungen einschalten', null, async () => {
+      try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { hin.textContent = x.message; }
+    }), hin);
+  return kasten;
+}
 async function profil() {
   pille.textContent = 'Streak';
   if (!echt && !wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
@@ -296,6 +341,7 @@ async function profil() {
     const ich = await ruf('GET', '/api/me').catch(() => null), zeile = el('div', 'tun');
     zeile.append(el('div', 'fertig', ich ? `Angemeldet als ${ich.name}` : ''), knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; await lade(); zeige(); }));
     teile.push(zeile);
+    if (ich) teile.push(await erinnerungen());
     if (ich && kannPasskey()) {
       const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 })), kasten = el('div', 'leer'), hin = el('p', 'wort');
       kasten.append(el('div', 'titel', passkeys ? mz(passkeys, 'Passkey eingerichtet', 'Passkeys eingerichtet') : 'Schneller anmelden'),

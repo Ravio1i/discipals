@@ -108,3 +108,23 @@ test('über die API: anmelden, Namen ändern, abmelden', async () => {
   assert.equal((await ruf('GET', '/api/me', null, keks)).status, 401);
   assert.equal((await ruf('POST', '/api/auth/email/verify', { challenge: 'x'.repeat(20), code: '123456' })).status, 401);
 });
+
+test('der Code geht über Scaleway raus, ohne dass Adresse oder Code im Protokoll landen', async () => {
+  const rufe = [], protokoll = [], alt = console.error;
+  const { env } = umgebung({ MAIL_MODE: '', SCW_SECRET_KEY: 'schluessel', SCW_PROJECT_ID: 'projekt', MAIL_FROM: 'login@discipals.app', HOLE: async (adresse, opt) => { rufe.push({ adresse, opt }); return new Response('{}', { status: rufe.length === 1 ? 200 : 403 }); } });
+  const r = await starte(env, { email: 'a@example.com' }, { lokal: true });
+  assert.equal(r.devCode, undefined);
+  const { adresse, opt } = rufe[0], mail = JSON.parse(opt.body);
+  assert.equal(adresse, 'https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails');
+  assert.equal(opt.headers['X-Auth-Token'], 'schluessel');
+  assert.deepEqual([mail.from.email, mail.to, mail.project_id], ['login@discipals.app', [{ email: 'a@example.com' }], 'projekt']);
+  const code = mail.text.match(/\b\d{6}\b/)[0];
+  assert.ok(mail.subject.startsWith(code));
+  assert.equal(/[—–]/.test(mail.text + mail.subject), false);
+  // Lehnt Scaleway ab, gibt es keinen gültigen Code und nur den Status im Protokoll
+  console.error = (...a) => protokoll.push(a.join(' '));
+  try { await assert.rejects(starte(env, { email: 'b@example.com' }), e => e.status === 503 && e.code === 'mail_failed'); }
+  finally { console.error = alt; }
+  assert.deepEqual(protokoll, ['Mailversand: 403']);
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM login_codes WHERE email='b@example.com'").first('n'), 0);
+});

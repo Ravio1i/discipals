@@ -2,6 +2,7 @@ import { POOL } from './pool.js';
 import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeldung.js';
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
+import * as push from './push.js';
 import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
@@ -33,8 +34,11 @@ async function koerper(req) {
 }
 
 // Alles unter /api/ läuft hier, die App-Dateien liefert Cloudflare direkt aus public/.
-export async function api(req, env) {
+export async function api(req, env, ctx) {
   const url = new URL(req.url), { pathname } = url, m = req.method;
+  // Push läuft nach der Antwort weiter, damit Abhaken nicht darauf wartet
+  const pushOpt = { hole: env.HOLE || fetch, absender: url.origin };
+  const danach = arbeit => { const p = arbeit().catch(e => console.error('Push:', e.message)); return ctx?.waitUntil ? ctx.waitUntil(p) : p; };
   if (pathname === '/api/health' && m === 'GET') {
     let db = false;
     try { db = (await env.DB.prepare('SELECT 1 AS ok').first('ok')) === 1; } catch (_) {}
@@ -80,6 +84,13 @@ export async function api(req, env) {
     if (m === 'POST') return json(await passkey.lege(db, ich, await koerper(req), url.origin), 201);
     if (m === 'DELETE') return json(await passkey.loesche(db, ich));
   }
+  if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/tease$/)) && m === 'POST') return json(await push.stupse(db, ich, t[1], await koerper(req), pushOpt));
+  if (pathname === '/api/push/key' && m === 'GET') return json(await push.oeffentlich(db));
+  if (pathname === '/api/push/next' && m === 'GET') return json(await push.abholen(db, ich));
+  if (pathname === '/api/push/subscribe') {
+    if (m === 'POST') return json(await push.abonniere(db, ich, await koerper(req)));
+    if (m === 'DELETE') return json(await push.kuendige(db, ich, await koerper(req)));
+  }
   if (pathname === '/api/today' && m === 'GET') return json(await heuteFuer(db, ich));
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
@@ -87,7 +98,11 @@ export async function api(req, env) {
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
     // Fotos kommen nur über /photo dazu, nie als Schlüssel vom Gerät
-    if (m === 'PUT') { const { note } = await koerper(req); return json(await hakeAb(db, ich, t[1], { note })); }
+    if (m === 'PUT') {
+      const { note } = await koerper(req), r = await hakeAb(db, ich, t[1], { note });
+      if (r.first) await danach(() => push.nachAbhaken(db, ich, t[1], pushOpt));
+      return json(r);
+    }
     if (m === 'DELETE') {
       const r = await nimmZurueck(db, ich, t[1]);
       if (r.photoKey) await env.FOTOS?.delete(r.photoKey);
@@ -108,6 +123,7 @@ export async function api(req, env) {
     let r;
     try { r = await hakeAb(db, ich, t[1], { photoKey: key }); } catch (e) { await env.FOTOS.delete(key); throw e; }
     if (r.replaced) await env.FOTOS.delete(r.replaced);
+    if (r.first) await danach(() => push.nachAbhaken(db, ich, t[1], pushOpt));
     return json({ day: r.day, first: r.first, photo: key });
   }
   if ((t = pathname.match(/^\/api\/photos\/(.{1,200})$/)) && m === 'GET') {
@@ -120,8 +136,8 @@ export async function api(req, env) {
 }
 
 export default {
-  async fetch(req, env) {
-    try { return await api(req, env); }
+  async fetch(req, env, ctx) {
+    try { return await api(req, env, ctx); }
     catch (e) {
       if (e instanceof Fehler) return fehler(e.status, e.code, e.message);
       console.error(e); return fehler(500, 'internal', 'Da ist etwas schiefgegangen.');

@@ -117,7 +117,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
       challenges.push({
         id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, day: nr, days: c.days, target: ziel(c, tag),
         needsPhoto: c.needsPhoto, teasing: c.teasing, done: wer.has(userId), streak: serie(meineTage, tag),
-        members: leute.map(p => ({ name: p.name, me: p.id === userId, done: wer.has(p.id), at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null })),
+        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null })),
       });
     }
   }
