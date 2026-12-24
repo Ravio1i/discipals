@@ -83,3 +83,4 @@ h1,h2{margin:0}
 .haken.schmal{align-self:flex-start;text-decoration:none;margin-top:10px;padding:0 20px}
 .leer .meldung{margin:10px 0 0}
 button:disabled{opacity:.6}
+.haken.hell{background:#fff;color:var(--ink);text-decoration:none;margin-top:8px;align-self:flex-start;width:fit-content}

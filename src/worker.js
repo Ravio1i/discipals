@@ -1,6 +1,7 @@
 import { POOL } from './pool.js';
 import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeldung.js';
 import * as passkey from './passkey.js';
+import * as oidc from './oidc.js';
 import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
@@ -41,6 +42,15 @@ export async function api(req, env) {
   }
   if (pathname === '/api/pool' && m === 'GET') return json({ pool: POOL });
 
+  // Anmeldung über Google und Apple. Der Rückruf von Apple ist ein POST von dessen Seite, ihn schützt der Zustands-Keks.
+  let o;
+  if (o = pathname.match(/^\/api\/auth\/(google|apple)\/(start|callback)$/)) {
+    const form = oidc.ANBIETER[o[1]].form;
+    if (o[2] === 'start' && m === 'GET') return oidc.weiter(env, o[1], url);
+    if (o[2] === 'callback' && m === (form ? 'POST' : 'GET')) return oidc.rueckruf(env, o[1], req, url, { hole: env.HOLE || fetch });
+    return fehler(404, 'not_found', 'Diese Adresse gibt es nicht.');
+  }
+  if (pathname === '/api/auth/providers' && m === 'GET') return json({ email: !!env.MAIL_MODE, passkey: true, ...oidc.verfuegbar(env) });
   // Schreiben nur von der eigenen Seite aus
   if (m !== 'GET' && req.headers.get('origin') !== url.origin) return fehler(403, 'origin_forbidden', 'Das geht nur aus der App.');
   const db = env.DB;
