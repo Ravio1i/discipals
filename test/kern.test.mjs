@@ -129,3 +129,42 @@ test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challeng
   assert.deepEqual(k.days.slice(-3).map(t => t.level), [1, 2, 0]);
   assert.deepEqual([k.streak, k.record, k.total], [2, 2, 4]);
 });
+
+test('der Gruppenkalender zeigt pro Tag, wie viel ich und wie viel alle geschafft haben', async () => {
+  const { gruppenKalender } = await import('../src/kern.js');
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  const b = await starteChallenge(db, 'luka', g.id, { title: 'Kalt duschen', startDay: '2026-12-10', days: 5 }, am('2026-12-01'));
+  await hakeAb(db, 'luka', a.id, { note: 'früh' }, am('2026-12-09'));
+  await hakeAb(db, 'luka', a.id, {}, am('2026-12-10'));
+  await hakeAb(db, 'mira', a.id, {}, am('2026-12-10'));
+  await hakeAb(db, 'mira', b.id, {}, am('2026-12-10'));
+  await hakeAb(db, 'luka', b.id, {}, am('2026-12-11'));
+  await hakeAb(db, 'luka', a.id, {}, am('2026-12-11'));
+  const k = await gruppenKalender(db, 'luka', g.id, '2026-12', am('2026-12-24'));
+  assert.deepEqual([k.month, k.days.length, k.offset, k.members], ['2026-12', 31, 1, 2]);
+  const tag = n => k.days[n - 1], kurz = t => [t.open, t.mine, t.mineLevel, t.done, t.possible, t.groupLevel];
+  assert.deepEqual(kurz(tag(8)), [1, 0, 0, 0, 2, 0]);
+  assert.deepEqual(kurz(tag(9)), [1, 1, 3, 1, 2, 2]);
+  assert.deepEqual(kurz(tag(10)), [2, 1, 2, 3, 4, 2]);
+  assert.deepEqual(kurz(tag(11)), [2, 2, 3, 2, 4, 2]);
+  assert.deepEqual(kurz(tag(15)), [1, 0, 0, 0, 2, 0]);
+  assert.deepEqual(tag(9).entries.map(e => [e.name, e.me, e.challenge, e.note]), [['Luka', true, 'Liegestütz-Dezember', 'früh']]);
+  // Ohne Monat gilt der laufende; ein Monat ohne Challenge ist leer; Fremde sehen nichts
+  assert.equal((await gruppenKalender(db, 'mira', g.id, null, am('2026-12-24'))).month, '2026-12');
+  const feb = await gruppenKalender(db, 'luka', g.id, '2027-02', am('2026-12-24'));
+  assert.deepEqual([feb.days.length, feb.days.every(t => t.open === 0)], [28, true]);
+  await assert.rejects(gruppenKalender(db, 'fremd', g.id, '2026-12', am('2026-12-24')), e => e.code === 'group_not_found');
+  for (const m of ['2026-13', 'x', '1999-01', '2030-01']) await assert.rejects(gruppenKalender(db, 'luka', g.id, m, am('2026-12-24')), e => e.code === 'field_invalid');
+});
+
+test('eine eigene Challenge nimmt Titel, Dauer, Zahl, Foto und Necken an und prüft die Angaben', async () => {
+  const { db, g } = await gruppe();
+  const c = await starteChallenge(db, 'mira', g.id, { title: ' Treppen  steigen ', unit: 'Stockwerke', days: 14, startAmount: 5, step: 2, needsPhoto: true, teasing: false, startDay: '2026-12-25' }, am('2026-12-24'));
+  assert.deepEqual([c.title, c.unit, c.days, c.startAmount, c.step, c.needsPhoto, c.teasing, c.startDay], ['Treppen steigen', 'Stockwerke', 14, 5, 2, true, false, '2026-12-25']);
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges.length, 0);
+  const morgen = (await heuteFuer(db, 'luka', am('2026-12-26'))).challenges[0];
+  assert.deepEqual([morgen.title, morgen.target, morgen.needsPhoto, morgen.teasing], ['Treppen steigen', 7, true, false]);
+  for (const falsch of [{ title: '' }, { title: 'x', days: 0 }, { title: 'x', days: 400 }, { title: 'x', startAmount: -1 }, { title: 'x', startDay: '2028-06-01' }, { title: 'x', startDay: '2026-01-01' }, { title: 'x', startDay: 'morgen' }])
+    await assert.rejects(starteChallenge(db, 'mira', g.id, falsch, am('2026-12-24')), e => e.status === 422, JSON.stringify(falsch));
+});

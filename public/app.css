@@ -88,3 +88,33 @@ button:disabled{opacity:.6}
 .stups{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .klein{height:36px;padding:0 14px;border:0;border-radius:18px;background:#fff;color:var(--ink);font-size:13px;font-weight:600}
 .klein:disabled{background:transparent;color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5)}
+.klein.hell{background:rgba(20,17,15,.08)}
+.klein.hell[aria-pressed=true]{background:var(--ink);color:#fff}
+.wahl{display:flex;gap:6px}
+.wahl.breit{margin:8px 0 2px}
+.wahl.breit .klein.hell{background:rgba(255,255,255,.32)}
+.wahl.breit .klein.hell[aria-pressed=true]{background:var(--ink)}
+.tun.eng{margin:0;min-height:0;gap:4px}
+.tun.eng h2{font-size:15px;font-weight:700;margin:0;min-width:128px;text-align:center}
+.kalender .kkopf{flex-wrap:wrap;gap:8px}
+.monat{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:12px 0 10px}
+.wt{font-size:12px;font-weight:600;color:var(--leise);text-align:center}
+.t{aspect-ratio:1;border:0;border-radius:10px;background:rgba(20,17,15,.08);color:var(--ink);font:600 13px Inter,system-ui,sans-serif;padding:0}
+.t.s1{background:#FFC4AB}.t.s2{background:#FF5B2E}.t.s3{background:#8F2408;color:#fff}
+.t.heute{box-shadow:inset 0 0 0 2px var(--ink)}
+.t.auf{outline:3px solid var(--ink);outline-offset:1px}
+.t:disabled{background:transparent;color:var(--leise)}
+.kalender .liste{margin:6px 0 0;padding:0}
+.kalender .karte{background:rgba(20,17,15,.06)}
+.kalender .karte.ich{background:var(--gelb)}
+.marke{display:block;font-size:13px;font-weight:600;margin:0 0 4px 4px}
+.paar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.paar>div{min-width:0}
+.schalter{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+.leer .schalter input{appearance:none;flex:none;width:46px;height:28px;border-radius:14px;background:rgba(20,17,15,.25);margin:0;padding:0;position:relative}
+.leer .schalter input::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+.leer .schalter input:checked{background:var(--ink)}
+.leer .schalter input:checked::after{transform:translateX(18px)}
+.chip.dunkel{background:var(--ink);color:#fff;display:flex;align-items:center;gap:6px}
+.chip.dunkel svg{width:16px;height:16px;stroke:var(--orange);fill:none;stroke-width:2;stroke-linecap:round}
+@media (prefers-reduced-motion:reduce){.leer .schalter input::after{transition:none}}

@@ -213,23 +213,113 @@ function platzhalter(titel, text) {
 
 const mz = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 const tagText = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-// Gruppen: die Fotos jeder Gruppe nach Tagen
+// Eigene Challenge: Name, Dauer, Zahl pro Tag, ob sie ein Foto braucht und ob geneckt wird
+function schalter(text, an) {
+  const l = el('label', 'schalter'), k = el('input'); k.type = 'checkbox'; k.checked = an;
+  l.append(k, el('span', '', text));
+  return [l, k];
+}
+function feld(form, text, typ, wert, mehr = {}) {
+  const id = 'f' + Math.random().toString(36).slice(2, 8), l = el('label', 'marke', text), i = el('input');
+  l.htmlFor = id; Object.assign(i, { id, type: typ, value: wert, ...mehr });
+  form.append(l, i);
+  return i;
+}
+function eigene(g, z) {
+  const form = el('form', 'leer eigen'), fehler = el('p', 'meldung');
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+  form.append(el('div', 'titel', 'Eigene Challenge'));
+  const titel = feld(form, 'Name', 'text', '', { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
+  const paar = el('div', 'paar'), links = el('div'), rechts = el('div');
+  const tage = feld(links, 'Tage', 'number', 31, { min: 1, max: 366, required: true, inputMode: 'numeric' });
+  const start = feld(rechts, 'Start', 'date', new Date().toLocaleDateString('en-CA'), { required: true });
+  paar.append(links, rechts); form.append(paar);
+  const paar2 = el('div', 'paar'), l2 = el('div'), r2 = el('div');
+  const menge = feld(l2, 'Zahl am ersten Tag', 'number', '', { min: 0, max: 1000000, inputMode: 'numeric', placeholder: 'leer: nur abhaken' });
+  const mehr = feld(r2, 'Jeden Tag mehr', 'number', '', { min: 0, max: 100000, inputMode: 'numeric', placeholder: '0' });
+  paar2.append(l2, r2); form.append(paar2);
+  const einheit = feld(form, 'Einheit', 'text', '', { maxLength: 20, placeholder: 'z. B. Stockwerke' });
+  const [fl, foto] = schalter('Braucht ein Foto', false), [nl, necken] = schalter('Necken erlaubt', true);
+  const b = el('button', 'haken', 'Challenge starten'); b.type = 'submit';
+  const reihe = el('div', 'tun'); reihe.append(b, knopf('link', 'Abbrechen', null, () => { z.neu = false; zeige(); }));
+  form.append(fl, nl, reihe, fehler);
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); b.disabled = true;
+    try {
+      await ruf('POST', `/api/groups/${g.id}/challenges`, { title: titel.value, unit: einheit.value, days: +tage.value, startDay: start.value, startAmount: +menge.value || 0, step: +mehr.value || 0, needsPhoto: foto.checked, teasing: necken.checked });
+      z.neu = false; await lade(); zeige();
+    } catch (x) { fehler.textContent = x.message; fehler.hidden = false; b.disabled = false; }
+  });
+  return form;
+}
+// Monatskalender der Gruppe: Umschalter Ich oder Gruppe, ein Tipp auf einen Tag zeigt, wer was abgehakt hat
+const WOCHE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const monatText = m => new Date(m + '-15T12:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+const monatPlus = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+async function monat(g, z) {
+  const k = await ruf('GET', `/api/groups/${g.id}/calendar${z.monat ? '?month=' + z.monat : ''}`).catch(() => null), kasten = el('div', 'kalender');
+  if (!k) { kasten.append(el('p', 'wort', 'Der Kalender lässt sich gerade nicht laden.')); return kasten; }
+  z.monat = k.month;
+  const kopf = el('div', 'kkopf'), blatt = el('div', 'tun eng'), wahl = el('div', 'wahl'), raster = el('div', 'monat');
+  const zurueck = knopf('klein hell', '‹', null, () => { z.monat = monatPlus(k.month, -1); z.tag = null; zeige(); }), vor = knopf('klein hell', '›', null, () => { z.monat = monatPlus(k.month, 1); z.tag = null; zeige(); });
+  zurueck.setAttribute('aria-label', 'Monat davor'); vor.setAttribute('aria-label', 'Monat danach');
+  blatt.append(zurueck, el('h2', '', monatText(k.month)), vor);
+  for (const [wer, text] of [['ich', 'Ich'], ['gruppe', 'Gruppe']]) {
+    const b = knopf('klein hell', text, null, () => { z.wer = wer; zeige(); });
+    b.setAttribute('aria-pressed', String(z.wer === wer)); wahl.append(b);
+  }
+  kopf.append(blatt, wahl);
+  for (const w of WOCHE) raster.append(el('span', 'wt', w));
+  for (let i = 0; i < k.offset; i++) raster.append(el('span'));
+  for (const t of k.days) {
+    const stufe = z.wer === 'ich' ? t.mineLevel : t.groupLevel, b = knopf('t s' + stufe + (t.day === k.today ? ' heute' : '') + (t.day === z.tag ? ' auf' : ''), String(+t.day.slice(8)), null, () => { z.tag = z.tag === t.day ? null : t.day; zeige(); });
+    b.setAttribute('aria-label', `${tagText(t.day)}: ${z.wer === 'ich' ? `${t.mine} von ${t.open}` : `${t.done} von ${t.possible}`} abgehakt`);
+    b.disabled = t.day > k.today || !t.open;
+    raster.append(b);
+  }
+  kasten.append(kopf, raster);
+  const t = k.days.find(x => x.day === z.tag);
+  if (t) {
+    const liste = el('ul', 'liste');
+    t.entries.forEach((e, i) => liste.append(karte({ name: e.name, me: e.me, at: e.at, note: `${e.challenge}${e.note ? ': ' + e.note : ''}`, photo: e.photo }, i)));
+    kasten.append(el('h3', 'titel', `${tagText(t.day)}: ${t.done} von ${t.possible} abgehakt`), t.entries.length ? liste : el('p', 'wort', 'An dem Tag hat niemand abgehakt.'));
+  } else kasten.append(el('p', 'wort', z.wer === 'ich' ? 'Dunkel heißt: Du hast an dem Tag alles abgehakt. Tipp auf einen Tag für die Einzelheiten.' : 'Dunkel heißt: Alle haben an dem Tag alles abgehakt. Tipp auf einen Tag für die Einzelheiten.'));
+  return kasten;
+}
+async function fotoWand(g) {
+  const { photos } = await ruf('GET', `/api/groups/${g.id}/photos`).catch(() => ({ photos: [] })), teile = [];
+  teile.push(el('p', 'wort', photos.length ? mz(photos.length, 'Foto', 'Fotos') : 'Noch keine Fotos. Sie erscheinen hier, sobald jemand mit Bild abhakt.'));
+  for (const tag of [...new Set(photos.map(f => f.day))]) {
+    const raster = el('div', 'raster');
+    for (const f of photos.filter(x => x.day === tag)) {
+      const kachel = el('figure', 'kachel');
+      kachel.append(foto(f.photo, f.me ? 'dir' : f.name, ''), el('figcaption', '', f.note ? `${f.me ? 'Du' : f.name}: ${f.note}` : f.me ? 'Du' : f.name));
+      raster.append(kachel);
+    }
+    teile.push(el('h2', 'titel', tagText(tag)), raster);
+  }
+  return teile;
+}
+// Gruppen: je Gruppe Kalender oder Fotos, dazu eine neue Challenge aus dem Pool oder mit eigenen Angaben
+const zustand = {};
 async function gruppen() {
   pille.textContent = 'Gruppen';
-  if (!echt) return platzhalter('Gruppen', 'Hier siehst du die Fotos deiner Gruppen. Melde dich dafür unter Profil an.');
+  if (!echt) return platzhalter('Gruppen', 'Hier siehst du Kalender und Fotos deiner Gruppen. Melde dich dafür unter Profil an.');
   if (!stand.groups.length) return platzhalter('Gruppen', 'Du bist noch in keiner Gruppe. Leg unter Heute eine an.');
   const teile = [];
   for (const g of stand.groups) {
-    const { photos } = await ruf('GET', `/api/groups/${g.id}/photos`).catch(() => ({ photos: [] }));
-    teile.push(el('h1', 'gross', g.name), el('p', 'wort', photos.length ? mz(photos.length, 'Foto', 'Fotos') : 'Noch keine Fotos. Sie erscheinen hier, sobald jemand mit Bild abhakt.'));
-    for (const tag of [...new Set(photos.map(f => f.day))]) {
-      const raster = el('div', 'raster');
-      for (const f of photos.filter(x => x.day === tag)) {
-        const kachel = el('figure', 'kachel');
-        kachel.append(foto(f.photo, f.me ? 'dir' : f.name, ''), el('figcaption', '', f.note ? `${f.me ? 'Du' : f.name}: ${f.note}` : f.me ? 'Du' : f.name));
-        raster.append(kachel);
-      }
-      teile.push(el('h2', 'titel', tagText(tag)), raster);
+    const z = zustand[g.id] ||= { tab: 'kalender', wer: 'ich', monat: null, tag: null, neu: false }, reiter = el('div', 'wahl breit');
+    for (const [tab, text] of [['kalender', 'Kalender'], ['fotos', 'Fotos']]) {
+      const b = knopf('klein hell', text, null, () => { z.tab = tab; zeige(); });
+      b.setAttribute('aria-pressed', String(z.tab === tab)); reiter.append(b);
+    }
+    teile.push(el('h1', 'gross', g.name), reiter);
+    if (z.tab === 'kalender') teile.push(await monat(g, z)); else teile.push(...await fotoWand(g));
+    if (z.neu) teile.push(eigene(g, z));
+    else {
+      const kasten = auswahl(g);
+      kasten.querySelector('.chips').append(knopf('chip dunkel', 'Eigene', 'plus', () => { z.neu = true; zeige(); }));
+      teile.push(kasten);
     }
   }
   if (location.hash === '#gruppen') seite.replaceChildren(...teile);

@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, fotoPlatz, darfFoto, fotos } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -95,6 +95,7 @@ export async function api(req, env, ctx) {
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
   if (pathname === '/api/join' && m === 'POST') return json(await beitreten(db, ich, await koerper(req)));
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/calendar$/)) && m === 'GET') return json(await gruppenKalender(db, ich, t[1], url.searchParams.get('month')));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
     // Fotos kommen nur über /photo dazu, nie als Schlüssel vom Gerät
