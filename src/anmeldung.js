@@ -32,10 +32,22 @@ export function adresse(wert) {
   return a;
 }
 
-// Verschickt den Code. MAIL_MODE=log (nur lokal) schreibt ihn stattdessen ins Protokoll.
+// Verschickt den Code über Scaleway Transactional Email (REST, Region fr-par). MAIL_MODE=log (nur lokal) schreibt ihn stattdessen ins Protokoll.
+// Nötig: SCW_SECRET_KEY (API-Schlüssel, darf nur Mails senden), SCW_PROJECT_ID und MAIL_FROM, eine Adresse der bei Scaleway geprüften Domain.
+const SCALEWAY = 'https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails';
 async function sende(env, an, code) {
   if (env.MAIL_MODE === 'log') { console.log(`Anmeldecode für ${an}: ${code}`); return; }
-  throw new Fehler(503, 'mail_unconfigured', 'Der Mailversand ist noch nicht eingerichtet.');
+  if (!env.SCW_SECRET_KEY || !env.SCW_PROJECT_ID || !env.MAIL_FROM) throw new Fehler(503, 'mail_unconfigured', 'Der Mailversand ist noch nicht eingerichtet.');
+  const text = `Dein Code für Discipals: ${code}\n\nEr gilt ${CODE_MINUTEN} Minuten. Wenn du dich nicht anmelden wolltest, kannst du diese Mail ignorieren.`;
+  let r;
+  try {
+    r = await (env.HOLE || fetch)(SCALEWAY, {
+      method: 'POST', headers: { 'X-Auth-Token': env.SCW_SECRET_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: { email: env.MAIL_FROM, name: 'Discipals' }, to: [{ email: an }], subject: `${code} ist dein Code für Discipals`, text, project_id: env.SCW_PROJECT_ID }),
+    });
+  } catch (_) {}
+  // Weder Adresse noch Code kommen ins Protokoll, nur der Status
+  if (!r?.ok) { console.error('Mailversand:', r?.status ?? 'nicht erreichbar'); throw new Fehler(503, 'mail_failed', 'Die Mail ließ sich gerade nicht verschicken. Versuch es gleich nochmal.'); }
 }
 
 export async function starte(env, eingabe, { ip = '', lokal = false, jetzt = Date.now() } = {}) {

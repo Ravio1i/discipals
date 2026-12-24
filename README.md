@@ -4,10 +4,12 @@ Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag 
 
 ## Stand
 
-Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe, der Streak-Kalender im Profil und die Anmeldung per E-Mail-Code. Es fehlen noch der echte Mailversand, Google, Apple, Passkey und Push. Ohne Anmeldung zeigt die App Beispieldaten.
+Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe, der Streak-Kalender im Profil, die Anmeldung (E-Mail-Code, Passkey, Google, Apple) und Erinnerungen per Web Push mit Necken. Google, Apple und der Mailversand sind nur gegen nachgebaute Anbieter getestet, noch nie gegen die echten. Ohne Anmeldung zeigt die App Beispieldaten.
 
 - `src/worker.js`: die API unter `/api/`, Sitzung per Cookie, Schreiben nur von der eigenen Seite
 - `src/anmeldung.js`: Anmeldung per E-Mail-Code (sechs Ziffern, zehn Minuten, fünf Versuche, Grenzen je Adresse und IP) und Sitzungen
+- `src/passkey.js`, `src/oidc.js`: Passkey sowie Google und Apple
+- `src/push.js`: Web Push. Hakt jemand ab, bekommen alle, die noch fehlen, einen Spruch; dazu Anstupsen einmal pro Person und Tag. Der Push ist leer, den Text holt sich das Gerät selbst ab
 - `src/kern.js`: Gruppen, Einladungen, Challenges, Abhaken und die Heute-Seite
 - `src/tage.js`: Rechnen mit Tagen: Ziel des Tages, Serie, Rekord, Stufen für den Streak-Kalender
 - `src/pool.js`: fertige Challenges zum Aussuchen
@@ -49,8 +51,18 @@ Dev und Produktion haben eigene Worker, Datenbanken und Geheimnisse, alles mit E
 
 ## Als Nächstes
 
-1. Mailversand über Scaleway, dann Google, Passkey und Apple
-2. Push und Necken
-3. Kalender pro Gruppe, Challenge mit eigenen Angaben anlegen
+1. Kalender pro Gruppe, Challenge mit eigenen Angaben anlegen
+2. Erinnerung am Abend für alle, die noch fehlen (braucht einen Cron)
+
+## Secrets je Umgebung
+
+Mit `npx wrangler secret put <NAME> --env dev` (oder `prod`). Fehlt eine Gruppe, ist nur dieser Weg aus.
+
+- `AUTH_SECRET`: mindestens 32 Zeichen
+- Mailversand (Scaleway Transactional Email): `SCW_SECRET_KEY`, `SCW_PROJECT_ID`, `MAIL_FROM` (Adresse einer bei Scaleway geprüften Domain, z. B. `login@discipals.app`)
+- Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+- Apple: `APPLE_SERVICES_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`
+
+Das Schlüsselpaar für Web Push legt die App beim ersten Gebrauch selbst in der Datenbank an.
 
 Schriften: Unbounded und Inter, beide unter der SIL Open Font License (siehe `licenses/`).
