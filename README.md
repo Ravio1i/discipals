@@ -4,7 +4,7 @@ Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag 
 
 ## Stand
 
-Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar, zurücknehmen, mehrere Gruppen auf der Heute-Seite. Es fehlen noch Anmeldung, Fotos, Push und der Kalender. Ohne Anmeldung zeigt die App Beispieldaten.
+Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe und der Streak-Kalender im Profil. Es fehlen noch Anmeldung und Push. Ohne Anmeldung zeigt die App Beispieldaten.
 
 - `src/worker.js`: die API unter `/api/`, Sitzung per Cookie, Schreiben nur von der eigenen Seite
 - `src/kern.js`: Gruppen, Einladungen, Challenges, Abhaken und die Heute-Seite
@@ -26,14 +26,14 @@ npm test
 
 ## Vor dem ersten Deploy
 
-1. Datenbank mit EU-Vorgabe anlegen (geht nur beim Anlegen): `npx wrangler d1 create discipals --jurisdiction eu`
+1. Datenbank und Fotospeicher mit EU-Vorgabe anlegen (geht nur beim Anlegen): `npx wrangler d1 create discipals --jurisdiction eu` und `npx wrangler r2 bucket create discipals-fotos --jurisdiction eu`
 2. Die ausgegebene `database_id` in `wrangler.jsonc` eintragen, dort auch `"jurisdiction": "eu"` ergänzen
 3. `npx wrangler d1 migrations apply discipals --remote`, dann `npm run deploy`
 
 ## Als Nächstes
 
 1. Anmeldung: Google, E-Mail-Code mit Passkey, Apple
-2. Fotos beim Abhaken und in der Gruppe
-3. Push, Necken, Streak-Kalender
+2. Push und Necken
+3. Kalender pro Gruppe, Challenge mit eigenen Angaben anlegen
 
 Schriften: Unbounded und Inter, beide unter der SIL Open Font License (siehe `licenses/`).

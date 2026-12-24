@@ -65,3 +65,18 @@ h1,h2{margin:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{min-height:44px;padding:0 14px;border-radius:22px;border:0;background:#fff;font-size:14px;font-weight:600}
 .meldung{background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px;font-size:14px;margin:8px 0 0}
+.huelle{display:contents}
+.mini{width:40px;height:40px;flex:none;border-radius:10px;object-fit:cover}
+.gross{font:900 34px/1.15 Unbounded,sans-serif;letter-spacing:-1.5px;margin-top:10px}
+.raster{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.kachel{margin:0;position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.32)}
+.kachel img{width:100%;height:100%;object-fit:cover;display:block}
+.kachel figcaption{position:absolute;left:6px;right:6px;bottom:6px;background:rgba(255,255,255,.92);border-radius:8px;padding:2px 6px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kalender{background:#fff;border-radius:18px;padding:12px 14px;margin-top:10px}
+.kkopf{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.kkopf h2{font-size:15px;font-weight:700}
+.legende{display:flex;align-items:center;gap:4px;font-size:13px}
+.felder{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;margin-bottom:10px}
+.f{aspect-ratio:1;border-radius:4px;background:rgba(20,17,15,.08)}
+.legende .f{width:14px}
+.f.s1{background:#FFC4AB}.f.s2{background:#FF5B2E}.f.s3{background:#8F2408}

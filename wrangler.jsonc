@@ -8,6 +8,10 @@
   //   npx wrangler d1 create discipals --jurisdiction eu
   // und die ausgegebene database_id hier eintragen. Lokal (wrangler dev) läuft es auch mit dem Platzhalter.
   "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
-  // Fotos (R2) und Push-Warteschlange (Queues) kommen mit den Schritten 3 und 4 dazu, beide mit EU-Vorgabe.
+  // Fotos. Den Speicher gibt es noch nicht. Anlegen mit EU-Vorgabe (geht nur beim Anlegen):
+  //   npx wrangler r2 bucket create discipals-fotos --jurisdiction eu
+  // und hier "jurisdiction": "eu" ergänzen. Lokal (wrangler dev) liegt er auf der Platte.
+  "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-fotos" }],
+  // Die Push-Warteschlange (Queues) kommt mit Schritt 4 dazu, ebenfalls mit EU-Vorgabe.
   "observability": { "enabled": true }
 }

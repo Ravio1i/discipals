@@ -1,9 +1,9 @@
 import { POOL } from './pool.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
-const te = new TextEncoder();
+const te = new TextEncoder(), FOTO_MAX = 1024 * 1024;
 export const hash = async s => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(s))))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const keks = req => (req.headers.get('cookie') || '').match(/(?:^|;\s*)__Host-s=([\w-]+)/)?.[1];
 
@@ -47,13 +47,39 @@ export async function api(req, env) {
   let t;
   if (pathname === '/api/me' && m === 'GET') return json({ id: ich, name: await db.prepare('SELECT name FROM users WHERE id=?').bind(ich).first('name') });
   if (pathname === '/api/today' && m === 'GET') return json(await heuteFuer(db, ich));
+  if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
   if (pathname === '/api/join' && m === 'POST') return json(await beitreten(db, ich, await koerper(req)));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
-    if (m === 'PUT') return json(await hakeAb(db, ich, t[1], await koerper(req)));
-    if (m === 'DELETE') return json(await nimmZurueck(db, ich, t[1]));
+    // Fotos kommen nur über /photo dazu, nie als Schlüssel vom Gerät
+    if (m === 'PUT') { const { note } = await koerper(req); return json(await hakeAb(db, ich, t[1], { note })); }
+    if (m === 'DELETE') {
+      const r = await nimmZurueck(db, ich, t[1]);
+      if (r.photoKey) await env.FOTOS.delete(r.photoKey);
+      return json({ day: r.day, removed: r.removed });
+    }
   }
+  // Foto hochladen hakt zugleich ab. Das Gerät verkleinert vorher und schickt ein JPEG.
+  if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/photo$/)) && m === 'PUT') {
+    if (req.headers.get('content-type') !== 'image/jpeg') throw new Fehler(415, 'jpeg_required', 'Bitte ein JPEG senden.');
+    if (+req.headers.get('content-length') > FOTO_MAX) throw new Fehler(413, 'photo_too_large', 'Das Foto ist zu groß.');
+    const bild = new Uint8Array(await req.arrayBuffer());
+    if (bild.length > FOTO_MAX) throw new Fehler(413, 'photo_too_large', 'Das Foto ist zu groß.');
+    if (bild.length < 4 || bild[0] !== 0xff || bild[1] !== 0xd8 || bild[2] !== 0xff) throw new Fehler(422, 'photo_invalid', 'Das ist kein JPEG.');
+    const key = await fotoPlatz(db, ich, t[1]);
+    await env.FOTOS.put(key, bild, { httpMetadata: { contentType: 'image/jpeg' } });
+    let r;
+    try { r = await hakeAb(db, ich, t[1], { photoKey: key }); } catch (e) { await env.FOTOS.delete(key); throw e; }
+    if (r.replaced) await env.FOTOS.delete(r.replaced);
+    return json({ day: r.day, first: r.first, photo: key });
+  }
+  if ((t = pathname.match(/^\/api\/photos\/(.{1,200})$/)) && m === 'GET') {
+    const o = await env.FOTOS.get(await darfFoto(db, ich, decodeURIComponent(t[1])));
+    if (!o) throw new Fehler(404, 'photo_not_found', 'Dieses Foto gibt es nicht.');
+    return new Response(o.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+  }
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/photos$/)) && m === 'GET') return json(await fotos(db, ich, t[1]));
   return fehler(404, 'not_found', 'Diese Adresse gibt es nicht.');
 }
 

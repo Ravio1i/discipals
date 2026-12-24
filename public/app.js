@@ -6,7 +6,7 @@ const BEISPIEL = { groups: [{ id: 'b', name: 'Die Jungs' }], open: 1, challenges
     { name: 'Tessa', done: true, at: '09:05', note: 'Tag 12 in Folge.' }, { name: 'Ben', done: false }, { name: 'Du', me: true, done: false },
   ] }] };
 const FARBEN = ['#FFD23F', '#9BE7FF', '#B8F5A0', '#E8A0FF', '#FFB199'];
-const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>' };
+const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>' };
 const seite = document.getElementById('seite'), pille = document.getElementById('tag');
 let stand = null, echt = false, pool = [], meldung = '';
 
@@ -45,6 +45,34 @@ async function tu(aendern, probe) {
 const hakeAb = (c, note) => tu(() => ruf('PUT', `/api/challenges/${c.id}/checkin`, note == null ? {} : { note }), () => {
   const ich = c.members.find(p => p.me); ich.done = true; ich.at = uhr(Date.now()); ich.note = note || ''; c.done = true; c.streak++; stand.open--;
 });
+// Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
+async function verkleinere(datei) {
+  const bild = await createImageBitmap(datei, { imageOrientation: 'from-image' });
+  const f = Math.min(1, 1280 / Math.max(bild.width, bild.height)), c = document.createElement('canvas');
+  c.width = Math.round(bild.width * f); c.height = Math.round(bild.height * f);
+  c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height);
+  for (const q of [.8, .6, .4]) {
+    const blob = await new Promise(fertig => c.toBlob(fertig, 'image/jpeg', q));
+    if (blob && blob.size <= 1024 * 1024) return blob;
+  }
+  throw new Error('Das Foto ist zu groß.');
+}
+// Öffnet Kamera oder Galerie und hakt mit dem Foto ab
+function fotoKnopf(c, klasse, text) {
+  const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.capture = 'environment'; wahl.hidden = true;
+  wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
+    const r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: await verkleinere(wahl.files[0]) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Foto kam nicht an.');
+  }, () => { meldung = 'Fotos gehen erst mit Anmeldung.'; }));
+  const b = knopf(klasse, text, 'foto', () => wahl.click());
+  if (!text) b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
+  const huelle = el('span', 'huelle'); huelle.append(b, wahl);
+  return huelle;
+}
+function foto(key, name, klasse = 'mini') {
+  const i = el('img', klasse); i.src = '/api/photos/' + key; i.alt = `Foto von ${name}`; i.loading = 'lazy';
+  return i;
+}
 const nimmZurueck = c => tu(() => ruf('DELETE', `/api/challenges/${c.id}/checkin`), () => {
   const ich = c.members.find(p => p.me); ich.done = false; ich.note = ''; c.done = false; c.streak--; stand.open++;
 });
@@ -56,6 +84,7 @@ function karte(p, nr) {
   name.append(el('span', '', p.me ? 'Du' : p.name), el('span', 'zeit', uhr(p.at)));
   text.append(name, el('div', 'wort', p.note || (p.photo ? 'Mit Foto.' : 'Abgehakt.')));
   li.append(bild, text);
+  if (p.photo) li.append(foto(p.photo, p.me ? 'dir' : p.name));
   return li;
 }
 function leute(c) {
@@ -73,7 +102,7 @@ function kommentar(c) {
   feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu'; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || '';
   const senden = el('button', 'rund voll'); senden.type = 'submit'; senden.setAttribute('aria-label', 'Kommentar speichern');
   senden.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg>';
-  form.append(feld, senden);
+  form.append(feld, fotoKnopf(c, 'rund', ''), senden);
   form.addEventListener('submit', e => { e.preventDefault(); hakeAb(c, feld.value); });
   return form;
 }
@@ -83,12 +112,12 @@ function wert(c) { return c.target > 0 ? String(c.target) : '✓'; }
 function gross(c) {
   pille.textContent = `Tag ${c.day} von ${c.days}`;
   const held = el('div', 'held');
-  held.append(el('div', 'zahl', wert(c)), el('div', 'sticker', `${c.streak} Tage Streak`));
+  held.append(el('div', 'zahl', wert(c)), el('div', 'sticker', `${c.streak} ${c.streak === 1 ? 'Tag' : 'Tage'} Streak`));
   if (c.done) held.append(el('div', 'sticker zwei', `abgehakt um ${uhr(c.members.find(p => p.me)?.at)}`));
   const tun = el('div', 'tun');
   if (c.done) tun.append(el('div', 'fertig', c.day < c.days ? 'Erledigt. Morgen geht es weiter.' : 'Erledigt. Das war der letzte Tag.'), knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
-  else if (c.needsPhoto && echt) tun.append(el('div', 'fertig', 'Diese Challenge braucht ein Foto. Fotos kommen als Nächstes.'));
-  else tun.append(knopf('haken', 'Abhaken', 'haken', () => hakeAb(c)));
+  else if (c.needsPhoto) tun.append(fotoKnopf(c, 'haken', 'Foto und abhaken'));
+  else tun.append(knopf('haken', 'Abhaken', 'haken', () => hakeAb(c)), fotoKnopf(c, 'rund', ''));
   const teile = [el('p', 'vor', `${c.title}, heute:`), held, tun];
   if (c.done) teile.push(kommentar(c));
   return [...teile, ...leute(c)];
@@ -103,8 +132,8 @@ function viele(cs) {
     const li = el('li', 'gruppe' + (c.done ? ' erledigt' : '')), text = el('div', 'text');
     text.append(el('div', 'wer', `${c.group.name} · Tag ${c.day} von ${c.days}`), el('div', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title),
       el('div', 'wort', `${c.members.filter(p => p.done).length} von ${c.members.length} haben schon · Streak ${c.streak}`));
-    li.append(text, c.done ? knopf('link', 'Rückgängig', null, () => nimmZurueck(c)) : c.needsPhoto && echt ? el('div', 'wort', 'braucht Foto') : knopf('rund voll', '', 'haken', () => hakeAb(c)));
-    if (!c.done) li.lastChild.setAttribute?.('aria-label', `${c.title} abhaken`);
+    li.append(text, c.done ? knopf('link', 'Rückgängig', null, () => nimmZurueck(c)) : c.needsPhoto ? fotoKnopf(c, 'rund voll', '') : knopf('rund voll', '', 'haken', () => hakeAb(c)));
+    if (!c.done && !c.needsPhoto) li.lastChild.setAttribute('aria-label', `${c.title} abhaken`);
     liste.append(li);
   }
   return [el('p', 'vor', 'Heute noch offen:'), kopf, liste];
@@ -165,11 +194,59 @@ function platzhalter(titel, text) {
   seite.replaceChildren(kasten);
 }
 
-const SEITEN = {
-  heute,
-  gruppen: () => platzhalter('Gruppen', 'Hier kommen Verlauf, Fotos und Kalender jeder Gruppe hin.'),
-  profil: () => platzhalter('Profil', 'Hier kommen Anmeldung, Passkey und dein Streak-Kalender hin.'),
-};
+const mz = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+const tagText = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+// Gruppen: die Fotos jeder Gruppe nach Tagen
+async function gruppen() {
+  pille.textContent = 'Gruppen';
+  if (!echt) return platzhalter('Gruppen', 'Hier siehst du die Fotos deiner Gruppen. Dafür brauchst du ein Konto, die Anmeldung kommt als Nächstes.');
+  if (!stand.groups.length) return platzhalter('Gruppen', 'Du bist noch in keiner Gruppe. Leg unter Heute eine an.');
+  const teile = [];
+  for (const g of stand.groups) {
+    const { photos } = await ruf('GET', `/api/groups/${g.id}/photos`).catch(() => ({ photos: [] }));
+    teile.push(el('h1', 'gross', g.name), el('p', 'wort', photos.length ? mz(photos.length, 'Foto', 'Fotos') : 'Noch keine Fotos. Sie erscheinen hier, sobald jemand mit Bild abhakt.'));
+    for (const tag of [...new Set(photos.map(f => f.day))]) {
+      const raster = el('div', 'raster');
+      for (const f of photos.filter(x => x.day === tag)) {
+        const kachel = el('figure', 'kachel');
+        kachel.append(foto(f.photo, f.me ? 'dir' : f.name, ''), el('figcaption', '', f.note ? `${f.me ? 'Du' : f.name}: ${f.note}` : f.me ? 'Du' : f.name));
+        raster.append(kachel);
+      }
+      teile.push(el('h2', 'titel', tagText(tag)), raster);
+    }
+  }
+  if (location.hash === '#gruppen') seite.replaceChildren(...teile);
+}
+// Profil: der Streak-Kalender. Je mehr an einem Tag abgehakt wurde, desto dunkler das Feld.
+function beispielKalender() {
+  const days = [];
+  for (let i = 0; i < 102; i++) days.push({ day: '', count: 0, level: i < 17 ? 0 : i < 48 ? (i * 7) % 5 ? 1 : 0 : i < 78 ? 1 + (i * 3) % 2 : i < 101 ? 3 : 1 });
+  return { days, streak: 23, record: 31, total: 142 };
+}
+async function profil() {
+  pille.textContent = 'Streak';
+  const k = echt ? await ruf('GET', '/api/calendar').catch(() => null) : beispielKalender();
+  if (!k) return platzhalter('Profil', 'Der Kalender lässt sich gerade nicht laden.');
+  const held = el('div', 'held');
+  held.append(el('div', 'zahl', String(k.streak)), el('div', 'sticker', `Rekord: ${mz(k.record, 'Tag', 'Tage')}`));
+  const kasten = el('div', 'kalender'), kopf = el('div', 'kkopf'), legende = el('div', 'legende'), feld = el('div', 'felder');
+  legende.append(el('span', '', 'weniger'));
+  for (const n of [0, 1, 2, 3]) legende.append(el('span', 'f s' + n));
+  legende.append(el('span', '', 'mehr'));
+  kopf.append(el('h2', '', 'Alle Challenges'), legende);
+  for (const t of k.days) {
+    const f = el('span', 'f s' + t.level);
+    if (t.day) f.title = `${tagText(t.day)}: ${t.count}`;
+    feld.append(f);
+  }
+  feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
+  kasten.append(kopf, feld, el('p', 'wort', `Insgesamt ${k.total} Mal abgehakt. Eine Spalte ist eine Woche, oben steht der Montag.`));
+  const teile = [el('p', 'vor', 'Tage in Folge:'), held, kasten];
+  if (!echt) teile.push(el('p', 'hinweis', 'Das sind Beispieldaten. Die Anmeldung kommt als Nächstes.'));
+  if (location.hash === '#profil') seite.replaceChildren(...teile);
+}
+
+const SEITEN = { heute, gruppen, profil };
 function zeige() {
   const name = SEITEN[location.hash.slice(1)] ? location.hash.slice(1) : 'heute';
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');

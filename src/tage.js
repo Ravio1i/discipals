@@ -6,6 +6,9 @@ const text = ms => new Date(ms).toISOString().slice(0, 10);
 export const plus = (tag, n) => text(zahl(tag) + n * MS);
 export const abstand = (von, bis) => Math.round((zahl(bis) - zahl(von)) / MS);
 
+// Wochentag, Montag = 0
+export const wochentag = tag => (new Date(zahl(tag)).getUTCDay() + 6) % 7;
+
 // Der Kalendertag in einer Zeitzone, z. B. heute('Europe/Berlin')
 export function heute(zone, jetzt = new Date()) {
   const t = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(jetzt).map(p => [p.type, p.value]));

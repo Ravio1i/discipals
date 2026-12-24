@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plus, abstand, heute, tagNr, ziel, serie, rekord, stufen } from '../src/tage.js';
+import { wochentag, plus, abstand, heute, tagNr, ziel, serie, rekord, stufen } from '../src/tage.js';
 
 const dez = { startDay: '2026-12-01', days: 31, startAmount: 1, step: 1 };
 
@@ -50,4 +50,8 @@ test('der Streak-Kalender wird dunkler, je mehr Challenges am Tag abgehakt sind'
   const e = [{ day: '2026-12-22' }, { day: '2026-12-23' }, { day: '2026-12-23' }, ...Array(4).fill({ day: '2026-12-24' })];
   assert.deepEqual(stufen(e, '2026-12-21', '2026-12-24').map(t => t.level), [0, 1, 2, 3]);
   assert.equal(stufen(e, '2026-12-24', '2026-12-24')[0].count, 4);
+});
+
+test('der Wochentag zählt ab Montag', () => {
+  assert.deepEqual(['2026-12-21', '2026-12-24', '2026-12-27'].map(wochentag), [0, 3, 6]);
 });

@@ -11,10 +11,14 @@ async function app() {
   await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('geheim'), 'luka', Date.now() + 6e4).run();
   await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('alt'), 'luka', Date.now() - 1).run();
   const ruf = (methode, pfad, { body, keks = 'geheim', origin = URSPRUNG, typ = 'application/json', env = {} } = {}) => worker.fetch(new Request(URSPRUNG + pfad, {
-    method: methode, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    method: methode, body: body === undefined ? undefined : typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body),
     headers: { ...(keks ? { cookie: `a=1; __Host-s=${keks}` } : {}), ...(origin ? { origin } : {}), ...(body === undefined ? {} : { 'content-type': typ }) },
-  }), { DB: db, ...env });
-  return { db, ruf };
+  }), { DB: db, FOTOS: fotos, ...env });
+  const lager = new Map(), fotos = {
+    async put(k, v) { lager.set(k, v); }, async delete(k) { lager.delete(k); },
+    async get(k) { return lager.has(k) ? { body: lager.get(k) } : null; },
+  };
+  return { db, ruf, lager };
 }
 const code = async r => [r.status, (await r.json()).error?.code];
 
@@ -85,4 +89,71 @@ test('ein Fehler im Worker wird zu 500 und verrät nichts', async () => {
   console.error = still;
   assert.equal(r.status, 500);
   assert.equal(JSON.stringify(await r.json()).includes('geheim'), false);
+});
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+async function mitFoto() {
+  const a = await app();
+  await person(a.db, 'mira', 'Mira'); await person(a.db, 'fremd', 'Fremd');
+  for (const [k, wer] of [['m', 'mira'], ['f', 'fremd']]) await a.db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash(k), wer, Date.now() + 6e4).run();
+  const g = await (await a.ruf('POST', '/api/groups', { body: { name: 'Familie' } })).json();
+  await a.ruf('POST', '/api/join', { body: { code: g.inviteCode }, keks: 'm' });
+  const c = await (await a.ruf('POST', `/api/groups/${g.id}/challenges`, { body: { template: 'lesen' } })).json();
+  return { ...a, g, c, foto: (keks, body = JPEG, typ = 'image/jpeg') => a.ruf('PUT', `/api/challenges/${c.id}/photo`, { body, typ, keks }) };
+}
+
+test('ein Foto hakt die Challenge ab und nur die Gruppe sieht es', async () => {
+  const { ruf, lager, g, c, foto } = await mitFoto();
+  assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: {} })), [422, 'photo_required']);
+  const r = await (await foto('geheim')).json();
+  assert.equal(r.first, true);
+  assert.ok(r.photo.startsWith(`g/${g.id}/${c.id}/`) && lager.has(r.photo));
+  const bild = await ruf('GET', '/api/photos/' + r.photo, { keks: 'm' });
+  assert.deepEqual([bild.status, bild.headers.get('content-type'), bild.headers.get('cache-control')], [200, 'image/jpeg', 'private, max-age=86400']);
+  assert.deepEqual(new Uint8Array(await bild.arrayBuffer()), JPEG);
+  assert.deepEqual(await code(await ruf('GET', '/api/photos/' + r.photo, { keks: 'f' })), [404, 'photo_not_found']);
+  assert.deepEqual(await code(await ruf('GET', '/api/photos/' + r.photo, { keks: null })), [401, 'login_required']);
+  assert.deepEqual(await code(await ruf('GET', `/api/groups/${g.id}/photos`, { keks: 'f' })), [404, 'group_not_found']);
+  const liste = await (await ruf('GET', `/api/groups/${g.id}/photos`, { keks: 'm' })).json();
+  assert.deepEqual(liste.photos.map(f => [f.name, f.me, f.photo]), [['Luka', false, r.photo]]);
+});
+
+test('ein Schlüssel vom Gerät wird nie als Foto angenommen', async () => {
+  const { ruf, db, c, foto } = await mitFoto();
+  const fremdes = (await (await foto('m')).json()).photo;
+  await foto('geheim');
+  await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'meins', photoKey: fremdes } });
+  const meins = db.roh.prepare("SELECT photo_key, note FROM checkins WHERE user_id='luka'").get();
+  assert.notEqual(meins.photo_key, fremdes);
+  assert.equal(meins.note, 'meins');
+  assert.deepEqual(await code(await ruf('GET', '/api/photos/g/x/y/2026-12-24/z')), [404, 'photo_not_found']);
+  assert.deepEqual(await code(await ruf('GET', '/api/photos/..%2Fgeheim')), [404, 'photo_not_found']);
+});
+
+test('nur kleine JPEGs werden angenommen', async () => {
+  const { lager, foto } = await mitFoto();
+  assert.deepEqual(await code(await foto('geheim', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]))), [422, 'photo_invalid']);
+  assert.deepEqual(await code(await foto('geheim', JPEG, 'image/png')), [415, 'jpeg_required']);
+  const gross = new Uint8Array(1024 * 1024 + 1); gross.set([0xff, 0xd8, 0xff]);
+  assert.deepEqual(await code(await foto('geheim', gross)), [413, 'photo_too_large']);
+  assert.equal(lager.size, 0);
+});
+
+test('ein neues Foto ersetzt das alte, zurücknehmen löscht es, der Kommentar bleibt beim Ersetzen', async () => {
+  const { ruf, db, lager, c, foto } = await mitFoto();
+  const eins = (await (await foto('geheim')).json()).photo;
+  await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'Kapitel 9' } });
+  const zweiAntwort = await (await foto('geheim')).json();
+  assert.equal(zweiAntwort.first, false);
+  assert.deepEqual([...lager.keys()], [zweiAntwort.photo]);
+  assert.notEqual(eins, zweiAntwort.photo);
+  assert.equal(db.roh.prepare('SELECT note FROM checkins').get().note, 'Kapitel 9');
+  await ruf('DELETE', `/api/challenges/${c.id}/checkin`);
+  assert.equal(lager.size, 0);
+});
+
+test('ein Fremder kann kein Foto in eine Challenge laden', async () => {
+  const { lager, foto } = await mitFoto();
+  assert.deepEqual(await code(await foto('f')), [404, 'challenge_not_found']);
+  assert.equal(lager.size, 0);
 });

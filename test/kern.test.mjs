@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { neueDb, person } from './d1.mjs';
-import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer } from '../src/kern.js';
+import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender } from '../src/kern.js';
 
 const am = (tag, uhr = '10:00') => Date.parse(`${tag}T${uhr}:00+01:00`);
 const code = c => ({ status: c.status, code: c.code });
@@ -60,7 +60,7 @@ test('abhaken zählt für heute, zeigt das Ziel des Tages und wer fehlt', async 
   let h = (await heuteFuer(db, 'luka', am('2026-12-24'))).challenges[0];
   assert.deepEqual([h.day, h.days, h.target, h.done, h.streak], [24, 31, 24, false, 3]);
   const r = await hakeAb(db, 'luka', c.id, { note: ' Vor dem   Kaffee. ' }, am('2026-12-24'));
-  assert.deepEqual(r, { day: '2026-12-24', note: 'Vor dem Kaffee.', first: true });
+  assert.deepEqual(r, { day: '2026-12-24', note: 'Vor dem Kaffee.', first: true, replaced: null });
   const alles = await heuteFuer(db, 'luka', am('2026-12-24'));
   h = alles.challenges[0];
   assert.deepEqual([h.done, h.streak, alles.open], [true, 4, 0]);
@@ -98,12 +98,11 @@ test('eine Challenge mit Foto-Pflicht lässt sich nur mit Foto abhaken', async (
   const { db, g } = await gruppe();
   const c = await starteChallenge(db, 'luka', g.id, { template: 'lesen', startDay: '2026-12-01' });
   await assert.rejects(hakeAb(db, 'luka', c.id, { note: 'ohne' }, am('2026-12-24')), e => e.status === 422 && e.code === 'photo_required');
-  await assert.rejects(hakeAb(db, 'luka', c.id, { photoKey: '../geheim' }, am('2026-12-24')), e => e.code === 'field_invalid');
   await hakeAb(db, 'luka', c.id, { photoKey: 'g/abc/1' }, am('2026-12-24'));
   // Der Kommentar lässt sich danach ändern, das Foto bleibt
   await hakeAb(db, 'luka', c.id, { note: 'Kapitel 9' }, am('2026-12-24', '12:00'));
   assert.deepEqual({ ...db.roh.prepare('SELECT note, photo_key FROM checkins').get() }, { note: 'Kapitel 9', photo_key: 'g/abc/1' });
-  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges[0].members[0].photo, true);
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges[0].members[0].photo, 'g/abc/1');
 });
 
 test('mehrere Gruppen: offene Challenges stehen vor erledigten', async () => {
@@ -115,4 +114,18 @@ test('mehrere Gruppen: offene Challenges stehen vor erledigten', async () => {
   const h = await heuteFuer(db, 'luka', am('2026-12-24'));
   assert.deepEqual(h.challenges.map(c => [c.group.name, c.done, c.target]), [['Familie', false, 0], ['Die Jungs', true, 24]]);
   assert.equal(h.open, 1);
+});
+
+test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challenges', async () => {
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez);
+  const b = await starteChallenge(db, 'luka', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  for (const tag of ['2026-12-10', '2026-12-22', '2026-12-23']) await hakeAb(db, 'luka', a.id, {}, am(tag));
+  await hakeAb(db, 'luka', b.id, {}, am('2026-12-23'));
+  await hakeAb(db, 'mira', a.id, {}, am('2026-12-24'));
+  const k = await kalender(db, 'luka', am('2026-12-24'), 2);
+  // Der 24.12.2026 ist ein Donnerstag, zwei Wochen beginnen also am Montag, 14.12.
+  assert.deepEqual([k.from, k.today, k.days.length], ['2026-12-14', '2026-12-24', 11]);
+  assert.deepEqual(k.days.slice(-3).map(t => t.level), [1, 2, 0]);
+  assert.deepEqual([k.streak, k.record, k.total], [2, 2, 4]);
 });
