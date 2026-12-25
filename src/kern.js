@@ -62,9 +62,12 @@ export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
   const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at, m.role, (SELECT COUNT(*) FROM checkins k WHERE k.group_id=m.group_id AND k.user_id=u.id) AS n FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
   const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day DESC, created_at DESC').bind(groupId).all()).results.map(lies);
   const zustand = c => c.startDay > tag ? 'upcoming' : tagNr(c, tag) === null ? 'done' : 'running';
+  // Wer erst in eine laufende Challenge eingestiegen ist: an welchem Tag von welcher (die am längsten läuft).
+  const laeuft = cs.filter(c => zustand(c) === 'running').at(-1);
+  const seit = p => { const n = laeuft && tagNr(laeuft, heute(g.timezone, new Date(p.joined_at))); return n > 1 ? { day: n, title: laeuft.title } : null; };
   return {
     id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
-    members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n })),
+    members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n, since: seit(p) })),
     challenges: cs.map(c => ({ id: c.id, title: c.title, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
       .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
   };
@@ -248,16 +251,23 @@ export async function gruppenKalender(db, userId, groupId, monat, jetzt = Date.n
   const m = monat == null ? tag.slice(0, 7) : String(monat);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || m < '2020-01' || m > plus(tag, 400).slice(0, 7)) throw new Fehler(422, 'field_invalid', 'Der Monat passt nicht.');
   const von = m + '-01', bis = plus(plus(von, 31).slice(0, 7) + '-01', -1);
-  const leute = (await db.prepare('SELECT u.id, u.name FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
+  const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
+  for (const p of leute) p.ab = heute(g.timezone, new Date(p.joined_at));
   const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day, created_at').bind(groupId).all()).results.map(lies);
   const da = (await db.prepare('SELECT k.challenge_id, k.user_id, k.day, k.note, k.photo_key, k.created_at FROM checkins k WHERE k.group_id=? AND k.day>=? AND k.day<=? ORDER BY k.created_at').bind(groupId, von, bis).all()).results;
   const name = new Map(leute.map(p => [p.id, p.name])), titel = new Map(cs.map(c => [c.id, c.title]));
+  // Einträge bleiben, auch wenn jemand gegangen ist: Die Namen dazu kommen aus den Konten.
+  const weg = [...new Set(da.map(e => e.user_id).filter(id => !name.has(id)))];
+  for (const id of weg) name.set(id, (await db.prepare('SELECT name FROM users WHERE id=?').bind(id).first())?.name ?? 'Jemand');
   const days = [];
   for (let t = von; t <= bis; t = plus(t, 1)) {
     const laufen = cs.filter(c => tagNr(c, t) !== null).length;
-    const heuteDa = da.filter(e => e.day === t && name.has(e.user_id)), meine = heuteDa.filter(e => e.user_id === userId).length;
+    const heuteDa = da.filter(e => e.day === t), meine = heuteDa.filter(e => e.user_id === userId).length;
+    // Wer später dazukam, zählt erst ab dem Beitrittstag mit. Wer gegangen ist, zählt an den Tagen mit, an denen
+    // ein Eintrag von ihm da ist: Wann jemand ging, merkt sich die Gruppe nicht.
+    const dabei = new Set([...leute.filter(p => p.ab <= t).map(p => p.id), ...heuteDa.map(e => e.user_id)]).size;
     days.push({
-      day: t, open: laufen, mine: meine, mineLevel: stufe(meine, laufen), done: heuteDa.length, possible: laufen * leute.length, groupLevel: stufe(heuteDa.length, laufen * leute.length),
+      day: t, open: laufen, mine: meine, mineLevel: stufe(meine, laufen), done: heuteDa.length, possible: laufen * dabei, groupLevel: stufe(heuteDa.length, laufen * dabei),
       entries: heuteDa.map(e => ({ name: name.get(e.user_id), me: e.user_id === userId, challenge: titel.get(e.challenge_id) ?? '', note: e.note, photo: e.photo_key, at: e.created_at })),
     });
   }
