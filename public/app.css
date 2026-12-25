@@ -233,3 +233,16 @@ button:disabled{opacity:.6}
   @keyframes schnipsel{0%{opacity:1;translate:0 0;rotate:0deg}70%{opacity:1}100%{opacity:0;translate:var(--x,80px) calc(var(--y,-80px) + 150px);rotate:var(--r,180deg)}}
   @keyframes zitter2{25%{translate:-4px 0;rotate:-3deg}50%{translate:4px 0;rotate:3deg}75%{translate:-2px 0}}
 }
+/* Sichtbarer Einstieg auf der Startseite und Rechte in der Gruppe */
+.los{display:inline-flex;align-items:center;gap:10px;margin-top:20px;padding:13px 18px 13px 20px;background:var(--gelb);border:1.5px solid var(--ink);border-radius:28px;box-shadow:4px 4px 0 var(--ink);font:900 15px Unbounded,sans-serif;letter-spacing:-.4px;text-decoration:none;transform:rotate(-1.5deg);position:relative}
+.los svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.los:active{box-shadow:1px 1px 0 var(--ink);translate:3px 3px}
+.fuss h2{margin-top:4px}
+.rechte{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:2px}
+.rechte .link{height:32px;margin:0;padding:0}
+.rechte .link.scharf{padding:0 12px}
+.leer .schalter span{flex:1}
+@media (prefers-reduced-motion:no-preference){
+  .los svg{animation:schub 1.4s ease-in-out infinite}
+  @keyframes schub{0%,100%{translate:0 0}50%{translate:4px 0}}
+}

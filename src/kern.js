@@ -25,9 +25,16 @@ function zahl(wert, min, max, feld) {
 const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing });
 
 async function mitglied(db, userId, groupId) {
-  const g = await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
+  const g = await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
   // Wer nicht dazugehört, erfährt nicht, ob es die Gruppe gibt
   if (!g) throw new Fehler(404, 'group_not_found', 'Diese Gruppe gibt es nicht.');
+  return g;
+}
+// Rechte wie in einer Chat-Gruppe: Admins dürfen alles. Ob alle einladen und bearbeiten (Name, Challenges) dürfen, stellen die Admins ein.
+const rechte = g => ({ admin: g.role === 'admin', invite: g.role === 'admin' || g.invite_by === 'all', edit: g.role === 'admin' || g.edit_by === 'all' });
+async function mitRecht(db, userId, groupId, was) {
+  const g = await mitglied(db, userId, groupId);
+  if (!rechte(g)[was]) throw new Fehler(403, 'admin_only', 'Das dürfen in dieser Gruppe nur Admins.');
   return g;
 }
 
@@ -36,7 +43,7 @@ export async function neueGruppe(db, userId, eingabe, jetzt = Date.now()) {
   const g = { id: zufall(), name, inviteCode: code() };
   await db.batch([
     db.prepare('INSERT INTO groups(id, name, invite_code, created_by, created_at) VALUES(?,?,?,?,?)').bind(g.id, name, g.inviteCode, userId, jetzt),
-    db.prepare('INSERT INTO members(group_id, user_id, joined_at) VALUES(?,?,?)').bind(g.id, userId, jetzt),
+    db.prepare("INSERT INTO members(group_id, user_id, joined_at, role) VALUES(?,?,?,'admin')").bind(g.id, userId, jetzt),
   ]);
   return g;
 }
@@ -52,52 +59,91 @@ export async function beitreten(db, userId, eingabe, jetzt = Date.now()) {
 // Alles zu einer Gruppe: wer dabei ist und welche Challenges laufen, kommen oder vorbei sind
 export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
   const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt));
-  const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at, (SELECT COUNT(*) FROM checkins k WHERE k.group_id=m.group_id AND k.user_id=u.id) AS n FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
+  const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at, m.role, (SELECT COUNT(*) FROM checkins k WHERE k.group_id=m.group_id AND k.user_id=u.id) AS n FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
   const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day DESC, created_at DESC').bind(groupId).all()).results.map(lies);
   const zustand = c => c.startDay > tag ? 'upcoming' : tagNr(c, tag) === null ? 'done' : 'running';
   return {
-    id: g.id, name: g.name, inviteCode: g.invite_code,
-    members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, joinedAt: p.joined_at, checkins: p.n })),
+    id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
+    members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n })),
     challenges: cs.map(c => ({ id: c.id, title: c.title, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
       .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
   };
 }
 export async function benenneUm(db, userId, groupId, eingabe) {
-  await mitglied(db, userId, groupId);
+  await mitRecht(db, userId, groupId, 'edit');
   const name = text(eingabe?.name, 40, 'Der Name');
   await db.prepare('UPDATE groups SET name=? WHERE id=?').bind(name, groupId).run();
   return { id: groupId, name };
 }
+// Wer einladen und wer bearbeiten darf: 'all' oder 'admins'. Das stellen nur Admins ein.
+export async function stelleEin(db, userId, groupId, eingabe) {
+  const g = await mitRecht(db, userId, groupId, 'admin');
+  const wahl = (wert, alt) => { if (wert == null) return alt; if (wert !== 'all' && wert !== 'admins') throw new Fehler(422, 'field_invalid', 'Die Einstellung passt nicht.'); return wert; };
+  const inviteBy = wahl(eingabe?.inviteBy, g.invite_by), editBy = wahl(eingabe?.editBy, g.edit_by);
+  await db.prepare('UPDATE groups SET invite_by=?, edit_by=? WHERE id=?').bind(inviteBy, editBy, groupId).run();
+  return { id: groupId, inviteBy, editBy };
+}
+const admins = (db, groupId) => db.prepare("SELECT COUNT(*) AS n FROM members WHERE group_id=? AND role='admin'").bind(groupId).first('n');
+async function anderes(db, groupId, zielId) {
+  const z = await db.prepare('SELECT role FROM members WHERE group_id=? AND user_id=?').bind(groupId, String(zielId ?? '')).first();
+  if (!z) throw new Fehler(404, 'member_not_found', 'Diese Person ist nicht in der Gruppe.');
+  return z;
+}
+// Jemanden zum Admin machen oder es wieder nehmen. Eine Gruppe hat immer mindestens einen Admin.
+export async function setzeAdmin(db, userId, groupId, zielId, eingabe) {
+  await mitRecht(db, userId, groupId, 'admin');
+  const z = await anderes(db, groupId, zielId), soll = eingabe?.admin === true;
+  if (!soll && z.role === 'admin' && await admins(db, groupId) === 1) throw new Fehler(409, 'last_admin', 'Eine Gruppe braucht mindestens einen Admin.');
+  await db.prepare('UPDATE members SET role=? WHERE group_id=? AND user_id=?').bind(soll ? 'admin' : 'member', groupId, zielId).run();
+  return { id: zielId, admin: soll };
+}
+// Jemanden aus der Gruppe nehmen. Die Einträge der Person bleiben stehen.
+export async function entferne(db, userId, groupId, zielId) {
+  await mitRecht(db, userId, groupId, 'admin');
+  if (zielId === userId) throw new Fehler(409, 'use_leave', 'Dich selbst nimmst du über Verlassen raus.');
+  await anderes(db, groupId, zielId);
+  await db.batch([
+    db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, zielId),
+    db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, zielId),
+  ]);
+  return { removed: true };
+}
 // Neuer Einladungslink: der alte gilt ab sofort nicht mehr
 export async function neuerLink(db, userId, groupId) {
-  await mitglied(db, userId, groupId);
+  await mitRecht(db, userId, groupId, 'invite');
   const inviteCode = code();
   await db.prepare('UPDATE groups SET invite_code=? WHERE id=?').bind(inviteCode, groupId).run();
   return { id: groupId, inviteCode };
 }
-// Gruppe verlassen: die eigenen Einträge und Fotos dort gehen mit. Geht die letzte Person, verschwindet die Gruppe ganz.
-// photoKeys sind die Fotos, die danach aus dem Speicher müssen.
+// Gruppe verlassen: die Einträge und Fotos bleiben in der Gruppe stehen. Geht der letzte Admin, rückt nach, wer am längsten dabei ist.
+// Geht die letzte Person, verschwindet die Gruppe ganz; photoKeys sind dann die Fotos, die aus dem Speicher müssen.
 export async function verlasse(db, userId, groupId) {
-  await mitglied(db, userId, groupId);
+  const g = await mitglied(db, userId, groupId);
   const letzte = await db.prepare('SELECT COUNT(*) AS n FROM members WHERE group_id=?').bind(groupId).first('n') === 1;
-  const photoKeys = (await db.prepare(`SELECT photo_key FROM checkins WHERE group_id=? AND photo_key IS NOT NULL${letzte ? '' : ' AND user_id=?'}`).bind(...(letzte ? [groupId] : [groupId, userId])).all()).results.map(z => z.photo_key);
-  await db.batch(letzte ? [
+  if (!letzte) {
+    const erbe = g.role === 'admin' && await admins(db, groupId) === 1;
+    await db.batch([
+      db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
+      db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, userId),
+      ...(erbe ? [db.prepare("UPDATE members SET role='admin' WHERE group_id=?1 AND user_id=(SELECT user_id FROM members WHERE group_id=?1 ORDER BY joined_at, rowid LIMIT 1)").bind(groupId)] : []),
+    ]);
+    return { left: true, deleted: false, photoKeys: [] };
+  }
+  const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE group_id=? AND photo_key IS NOT NULL').bind(groupId).all()).results.map(z => z.photo_key);
+  await db.batch([
     db.prepare('DELETE FROM checkins WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?)').bind(groupId),
     db.prepare('DELETE FROM notifications WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM challenges WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM members WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM groups WHERE id=?').bind(groupId),
-  ] : [
-    db.prepare('DELETE FROM checkins WHERE group_id=? AND user_id=?').bind(groupId, userId),
-    db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
-    db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, userId),
   ]);
-  return { left: true, deleted: letzte, photoKeys };
+  return { left: true, deleted: true, photoKeys };
 }
 // Challenge vorzeitig beenden: gestern war der letzte Tag, was bis dahin abgehakt wurde, bleibt. Hat sie noch nicht richtig angefangen, ist sie ganz weg.
 export async function beende(db, userId, challengeId, jetzt = Date.now()) {
   const c = await meine(db, userId, challengeId), tag = heute(c.timezone, new Date(jetzt)), weg = c.start_day >= tag;
+  await mitRecht(db, userId, c.group_id, 'edit');
   if (!weg && tagNr(lies(c), tag) === null) throw new Fehler(409, 'challenge_not_running', 'Diese Challenge ist schon vorbei.');
   const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND day>=? AND photo_key IS NOT NULL').bind(challengeId, tag).all()).results.map(z => z.photo_key);
   await db.batch([
@@ -109,7 +155,7 @@ export async function beende(db, userId, challengeId, jetzt = Date.now()) {
 }
 
 export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date.now()) {
-  const g = await mitglied(db, userId, groupId);
+  const g = await mitRecht(db, userId, groupId, 'edit');
   const vorlage = eingabe?.template == null ? null : POOL.find(p => p.id === eingabe.template);
   if (eingabe?.template != null && !vorlage) throw new Fehler(422, 'template_unknown', 'Diese Challenge gibt es im Pool nicht.');
   const c = {
@@ -162,7 +208,7 @@ export async function nimmZurueck(db, userId, challengeId, jetzt = Date.now()) {
 
 // Die Heute-Seite: jede laufende Challenge aus allen Gruppen, offene zuerst
 export async function heuteFuer(db, userId, jetzt = Date.now()) {
-  const gruppen = (await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY m.joined_at').bind(userId).all()).results;
+  const gruppen = (await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY m.joined_at').bind(userId).all()).results;
   const challenges = [];
   for (const g of gruppen) {
     const tag = heute(g.timezone, new Date(jetzt));
@@ -182,7 +228,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     }
   }
   challenges.sort((a, b) => a.done - b.done);
-  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: g.invite_code })), challenges, open: challenges.filter(c => !c.done).length };
+  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g) })), challenges, open: challenges.filter(c => !c.done).length };
 }
 
 // Streak-Kalender: die letzten Wochen (ab einem Montag) über alle Challenges. Ein Feld wird dunkler, je mehr an dem Tag abgehakt wurde.
