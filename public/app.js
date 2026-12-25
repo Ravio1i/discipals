@@ -213,8 +213,8 @@ function heute() {
     teile.push(kasten);
   }
   if (echt && !beitritt) {
-    for (const g of stand.groups) if (!cs.some(c => c.group.id === g.id)) teile.push(auswahl(g));
-    if (!cs.length) for (const g of stand.groups) teile.push(einladung(g));
+    for (const g of stand.groups) if (g.can.edit && !cs.some(c => c.group.id === g.id)) teile.push(auswahl(g));
+    if (!cs.length) for (const g of stand.groups) if (g.inviteCode) teile.push(einladung(g));
     if (!stand.groups.length) teile.push(neueGruppe());
   }
   seite.replaceChildren(...teile);
@@ -322,7 +322,17 @@ async function verwaltung(g, z) {
   const d = await ruf('GET', `/api/groups/${g.id}`).catch(() => null);
   if (!d) return [el('p', 'wort', 'Die Gruppe lässt sich gerade nicht laden.')];
   const leute = el('ul', 'liste');
-  d.members.forEach((p, i) => leute.append(karte({ name: p.name, me: p.me, at: '', note: `${mz(p.checkins, 'Mal', 'Mal')} abgehakt, dabei seit ${datum(p.joinedAt)}` }, i)));
+  d.members.forEach((p, i) => {
+    const li = karte({ name: p.name, me: p.me, at: p.admin ? 'Admin' : '', note: `${mz(p.checkins, 'Mal', 'Mal')} abgehakt, dabei seit ${datum(p.joinedAt)}` }, i);
+    // Admins ernennen weitere Admins und nehmen Leute raus
+    if (d.can.admin && !p.me) {
+      const reihe = el('div', 'rechte');
+      reihe.append(knopf('link', p.admin ? 'Admin entziehen' : 'Zum Admin machen', null, () => tu(() => ruf('PUT', `/api/groups/${g.id}/members/${p.id}`, { admin: !p.admin }))),
+        sicher('Entfernen', `${p.name} wirklich entfernen?`, () => tu(() => ruf('DELETE', `/api/groups/${g.id}/members/${p.id}`))));
+      li.querySelector('.text').append(reihe);
+    }
+    leute.append(li);
+  });
   const teile = [el('h2', 'titel', mz(d.members.length, 'Person', 'Leute')), leute];
   if (d.challenges.length) {
     const liste = el('ul', 'liste');
@@ -331,17 +341,29 @@ async function verwaltung(g, z) {
       const wann = c.state === 'running' ? `Tag ${c.day} von ${c.days}` : c.state === 'upcoming' ? `ab ${tagText(c.startDay)}` : mz(c.days, 'Tag', 'Tage');
       text.append(el('div', 'name', c.title), el('div', 'wort', `${ZUSTAND[c.state]}, ${wann}${c.needsPhoto ? ', mit Foto' : ''}${c.teasing ? '' : ', ohne Necken'}`));
       li.append(text);
-      if (c.state !== 'done') li.append(sicher(c.state === 'running' ? 'Beenden' : 'Absagen', 'Wirklich?', () => tu(() => ruf('DELETE', `/api/challenges/${c.id}`))));
+      if (c.state !== 'done' && d.can.edit) li.append(sicher(c.state === 'running' ? 'Beenden' : 'Absagen', 'Wirklich?', () => tu(() => ruf('DELETE', `/api/challenges/${c.id}`))));
       liste.append(li);
     }
     teile.push(el('h2', 'titel', 'Challenges'), liste);
   }
-  teile.push(einladung(d, sicher('Neuer Link', 'Alter Link gilt dann nicht mehr. Sicher?', () => tu(() => ruf('POST', `/api/groups/${g.id}/invite`, {})))));
-  const name = formular('Gruppe umbenennen', 'Neuer Name', 'Speichern', neu => tu(() => ruf('PUT', `/api/groups/${g.id}`, { name: neu })));
-  name.querySelector('input').value = d.name;
+  if (d.inviteCode) teile.push(einladung(d, sicher('Neuer Link', 'Alter Link gilt dann nicht mehr. Sicher?', () => tu(() => ruf('POST', `/api/groups/${g.id}/invite`, {})))));
+  else teile.push(el('p', 'hinweis', 'Einladen dürfen in dieser Gruppe nur Admins.'));
+  if (d.can.admin) {
+    const kasten = el('div', 'leer');
+    const [el1, einladen] = schalter('Alle dürfen einladen', d.inviteBy === 'all'), [el2, aendern] = schalter('Alle dürfen Challenges starten und die Gruppe bearbeiten', d.editBy === 'all');
+    einladen.addEventListener('change', () => tu(() => ruf('PUT', `/api/groups/${g.id}`, { inviteBy: einladen.checked ? 'all' : 'admins' })));
+    aendern.addEventListener('change', () => tu(() => ruf('PUT', `/api/groups/${g.id}`, { editBy: aendern.checked ? 'all' : 'admins' })));
+    kasten.append(el('div', 'titel', 'Wer darf was'), el1, el2, el('div', 'wort lang', 'Ausgeschaltet dürfen das nur Admins.'));
+    teile.push(kasten);
+  }
+  if (d.can.edit) {
+    const name = formular('Gruppe umbenennen', 'Neuer Name', 'Speichern', neu => tu(() => ruf('PUT', `/api/groups/${g.id}`, { name: neu })));
+    name.querySelector('input').value = d.name;
+    teile.push(name);
+  }
   const allein = d.members.length === 1, raus = el('div', 'tun');
-  raus.append(sicher('Gruppe verlassen', allein ? 'Du bist allein hier, die Gruppe wird gelöscht. Sicher?' : 'Deine Einträge und Fotos hier werden gelöscht. Sicher?', () => tu(async () => { await ruf('DELETE', `/api/groups/${g.id}/membership`); gewaehlt = null; })));
-  teile.push(name, raus);
+  raus.append(sicher('Gruppe verlassen', allein ? 'Du bist allein hier, die Gruppe wird gelöscht. Sicher?' : 'Deine Einträge bleiben in der Gruppe. Sicher?', () => tu(async () => { await ruf('DELETE', `/api/groups/${g.id}/membership`); gewaehlt = null; })));
+  teile.push(raus);
   return teile;
 }
 // Gruppen: eine Gruppe zur Zeit mit Kalender, Fotos und Leuten, dazu eine neue Challenge aus dem Pool oder mit eigenen Angaben
@@ -372,7 +394,8 @@ async function gruppen() {
   teile.push(el('h1', 'gross', g.name), reiter);
   if (z.tab === 'kalender') teile.push(await monat(g, z)); else if (z.tab === 'fotos') teile.push(...await fotoWand(g)); else teile.push(...await verwaltung(g, z));
   if (z.tab !== 'leute') {
-    if (z.neu) teile.push(eigene(g, z));
+    if (!g.can.edit) teile.push(el('p', 'hinweis', 'Neue Challenges starten in dieser Gruppe nur Admins.'));
+    else if (z.neu) teile.push(eigene(g, z));
     else {
       const kasten = auswahl(g);
       kasten.querySelector('.chips').append(knopf('chip dunkel', 'Eigene', 'plus', () => { z.neu = true; zeige(); }));
@@ -507,13 +530,14 @@ let takt = null;
 function willkommen() {
   const a = el('a', '', 'Anmelden'); a.href = '#anmelden'; pille.replaceChildren(a);
   const stick = (klasse, text) => el('div', 'sticker ' + klasse, text);
+  const los = text => { const l = el('a', 'los', text); l.href = '#anmelden'; l.insertAdjacentHTML('beforeend', '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12M11 5l5 5-5 5"/></svg>'); return l; };
   const buehne = el('section', 'buehne');
   const kleber = el('div', 'kleber'); kleber.setAttribute('aria-hidden', 'true');
   kleber.append(stick('s-a', 'Mira, 07:12'), stick('s-b', 'Jonas, 08:40'), stick('s-c', 'Ben fehlt noch'));
   const blubber = el('div', 'blubber'); blubber.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < 7; i++) blubber.append(el('span'));
   buehne.append(blubber, el('h1', '', 'Wer hat heute schon?'), kleber,
-    el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Einen Monat lang, jeden Tag, alle zusammen. Und alle sehen, wer schon hat.'));
+    el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Einen Monat lang, jeden Tag, alle zusammen. Und alle sehen, wer schon hat.'), los('Anmelden und mitmachen'));
   const treppe = el('section', 'treppe'), reihe = el('div', 'stufen');
   reihe.setAttribute('aria-hidden', 'true');
   for (const n of [1, 2, 3, 5, 8, 13, 24]) reihe.append(el('span', '', String(n)));
@@ -540,8 +564,8 @@ function willkommen() {
   feld.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < 105; i++) { const f = el('span', 'f s' + (i < 20 ? (i * 7) % 5 === 0 ? 1 : 0 : i > 100 ? 0 : Math.min(3, 1 + Math.floor(i / 36) + (i * 5) % 3 % 2))); f.style.setProperty('--i', i); feld.append(f); }
   streak.append(feld, el('h2', '', 'Dranbleiben sieht man.'), el('p', 'lang', 'Jeder abgehakte Tag färbt deinen Kalender. Je mehr an einem Tag, desto dunkler.'));
-  const fuss = el('section', 'fuss'), rein = el('a', 'link', 'Schon dabei? Anmelden'); rein.href = '#anmelden';
-  fuss.append(el('p', 'lang', 'Gerade nur für Freunde. Rein kommst du mit einem Einladungslink aus deiner Gruppe.'), rein);
+  const fuss = el('section', 'fuss');
+  fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Oder lass dich einladen.'), los('Anmelden und mitmachen'));
   const lp = el('div', 'lp'); lp.append(buehne, band, treppe, push, meme, streak, fuss);
   seite.replaceChildren(lp);
   // Was ins Bild kommt, legt los

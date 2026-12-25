@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, neuerLink, verlasse, beende, fotoPlatz, darfFoto, fotos } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, setzeAdmin, entferne, neuerLink, verlasse, beende, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -98,7 +98,16 @@ export async function api(req, env, ctx) {
   const raeume = async keys => { for (const k of keys) await env.FOTOS?.delete(k); };
   if (t = pathname.match(/^\/api\/groups\/([\w-]{1,40})$/)) {
     if (m === 'GET') return json(await gruppe(db, ich, t[1]));
-    if (m === 'PUT') return json(await benenneUm(db, ich, t[1], await koerper(req)));
+    if (m === 'PUT') {
+      const e = await koerper(req), out = {};
+      if (e.name != null) Object.assign(out, await benenneUm(db, ich, t[1], e));
+      if (e.inviteBy != null || e.editBy != null) Object.assign(out, await stelleEin(db, ich, t[1], e));
+      return json(out);
+    }
+  }
+  if (t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/members\/([\w-]{1,40})$/)) {
+    if (m === 'PUT') return json(await setzeAdmin(db, ich, t[1], t[2], await koerper(req)));
+    if (m === 'DELETE') return json(await entferne(db, ich, t[1], t[2]));
   }
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/invite$/)) && m === 'POST') return json(await neuerLink(db, ich, t[1]));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/membership$/)) && m === 'DELETE') {

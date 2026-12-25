@@ -188,18 +188,73 @@ test('die Gruppe zeigt ihre Leute und Challenges, lässt sich umbenennen und bek
   for (const f of [k.gruppe, k.benenneUm, k.neuerLink, k.verlasse]) await assert.rejects(f(db, 'fremd', g.id, { name: 'x' }), e => e.code === 'group_not_found');
 });
 
-test('wer geht, nimmt seine Einträge mit; geht die letzte Person, ist die Gruppe weg', async () => {
+test('wer geht, lässt seine Einträge da; geht die letzte Person, ist die Gruppe weg', async () => {
   const k = await import('../src/kern.js');
   const { db, g } = await gruppe();
   const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
   await hakeAb(db, 'luka', a.id, {}, am('2026-12-24'));
   await hakeAb(db, 'mira', a.id, { photoKey: `g/${g.id}/${a.id}/2026-12-24/abc` }, am('2026-12-24'));
-  assert.deepEqual(await k.verlasse(db, 'mira', g.id), { left: true, deleted: false, photoKeys: [`g/${g.id}/${a.id}/2026-12-24/abc`] });
-  assert.deepEqual(db.roh.prepare('SELECT user_id FROM checkins').all().map(z => z.user_id), ['luka']);
+  assert.deepEqual(await k.verlasse(db, 'mira', g.id), { left: true, deleted: false, photoKeys: [] });
+  assert.deepEqual(db.roh.prepare('SELECT user_id FROM checkins ORDER BY user_id').all().map(z => z.user_id), ['luka', 'mira']);
   assert.equal((await heuteFuer(db, 'mira', am('2026-12-24'))).groups.length, 0);
   assert.equal((await k.gruppe(db, 'luka', g.id, am('2026-12-24'))).members.length, 1);
-  assert.deepEqual(await k.verlasse(db, 'luka', g.id), { left: true, deleted: true, photoKeys: [] });
+  assert.deepEqual((await k.fotos(db, 'luka', g.id)).photos.map(f => f.name), ['Mira']);
+  assert.deepEqual(await k.verlasse(db, 'luka', g.id), { left: true, deleted: true, photoKeys: [`g/${g.id}/${a.id}/2026-12-24/abc`] });
   for (const t of ['groups', 'members', 'challenges', 'checkins']) assert.equal(db.roh.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0, t);
+});
+
+test('wer die Gruppe anlegt, ist Admin und stellt ein, wer einladen und bearbeiten darf', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe();
+  const nur = e => e.status === 403 && e.code === 'admin_only';
+  let x = await k.gruppe(db, 'mira', g.id);
+  assert.deepEqual(x.members.map(p => [p.name, p.admin]), [['Luka', true], ['Mira', false]]);
+  assert.deepEqual([x.can, x.inviteCode], [{ admin: false, invite: true, edit: true }, g.inviteCode]);
+  // Solange alle dürfen, darf Mira starten, umbenennen und einen neuen Link holen, aber nichts einstellen
+  await starteChallenge(db, 'mira', g.id, dez, am('2026-12-01'));
+  await assert.rejects(k.stelleEin(db, 'mira', g.id, { inviteBy: 'admins' }), nur);
+  await assert.rejects(k.stelleEin(db, 'luka', g.id, { inviteBy: 'niemand' }), e => e.status === 422);
+  assert.deepEqual(await k.stelleEin(db, 'luka', g.id, { inviteBy: 'admins', editBy: 'admins' }), { id: g.id, inviteBy: 'admins', editBy: 'admins' });
+  x = await k.gruppe(db, 'mira', g.id);
+  assert.deepEqual([x.can, x.inviteCode], [{ admin: false, invite: false, edit: false }, null]);
+  assert.equal((await heuteFuer(db, 'mira', am('2026-12-24'))).groups[0].inviteCode, null);
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).groups[0].inviteCode, g.inviteCode);
+  const c = (await heuteFuer(db, 'mira', am('2026-12-24'))).challenges[0];
+  for (const f of [() => starteChallenge(db, 'mira', g.id, { title: 'x' }), () => k.benenneUm(db, 'mira', g.id, { name: 'x' }), () => k.neuerLink(db, 'mira', g.id), () => k.beende(db, 'mira', c.id, am('2026-12-24'))]) await assert.rejects(f(), nur);
+  // Abhaken darf sie weiter, und der alte Link lässt weiter Leute rein
+  await hakeAb(db, 'mira', c.id, {}, am('2026-12-24'));
+  await beitreten(db, 'fremd', { code: g.inviteCode });
+});
+
+test('Admins ernennen Admins und nehmen Leute raus; geht der letzte Admin, rückt jemand nach', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe();
+  await beitreten(db, 'fremd', { code: g.inviteCode }, Date.now() + 1000);
+  const nur = e => e.code === 'admin_only';
+  await assert.rejects(k.setzeAdmin(db, 'mira', g.id, 'fremd', { admin: true }), nur);
+  await assert.rejects(k.entferne(db, 'mira', g.id, 'fremd'), nur);
+  await assert.rejects(k.setzeAdmin(db, 'luka', g.id, 'luka', { admin: false }), e => e.code === 'last_admin');
+  await assert.rejects(k.setzeAdmin(db, 'luka', g.id, 'niemand', { admin: true }), e => e.code === 'member_not_found');
+  await assert.rejects(k.entferne(db, 'luka', g.id, 'luka'), e => e.code === 'use_leave');
+  assert.deepEqual(await k.setzeAdmin(db, 'luka', g.id, 'mira', { admin: true }), { id: 'mira', admin: true });
+  assert.deepEqual(await k.setzeAdmin(db, 'mira', g.id, 'luka', { admin: false }), { id: 'luka', admin: false });
+  assert.deepEqual(await k.entferne(db, 'mira', g.id, 'luka'), { removed: true });
+  assert.equal((await heuteFuer(db, 'luka')).groups.length, 0);
+  // Mira ist die einzige Admin und geht: Fremd rückt nach
+  await k.verlasse(db, 'mira', g.id);
+  assert.deepEqual((await k.gruppe(db, 'fremd', g.id)).members.map(p => [p.name, p.admin]), [['Fremd', true]]);
+});
+
+test('bestehende Gruppen bekommen bei der Umstellung einen Admin', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const roh = new DatabaseSync(':memory:'), ordner = new URL('../migrations/', import.meta.url), alle = readdirSync(ordner).sort();
+  for (const f of alle.filter(f => f < '0006')) roh.exec(readFileSync(new URL(f, ordner), 'utf8'));
+  roh.exec(`INSERT INTO users(id, name, created_at) VALUES('a','A',1),('b','B',1),('c','C',1);
+    INSERT INTO groups(id, name, invite_code, created_by, created_at) VALUES('g1','Eins','code1','a',1),('g2','Zwei','code2','a',1);
+    INSERT INTO members(group_id, user_id, joined_at) VALUES('g1','b',1),('g1','a',2),('g2','c',5),('g2','b',3);`);
+  roh.exec(readFileSync(new URL('0006_gruppenrechte.sql', ordner), 'utf8'));
+  assert.deepEqual(roh.prepare("SELECT group_id, user_id FROM members WHERE role='admin' ORDER BY group_id").all().map(z => [z.group_id, z.user_id]), [['g1', 'a'], ['g2', 'b']]);
 });
 
 test('eine Challenge beenden lässt die alten Tage stehen und nimmt sie aus Heute', async () => {
