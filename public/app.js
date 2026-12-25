@@ -1,10 +1,5 @@
 // Kein Build: der Browser lädt diese Datei direkt. Ohne Anmeldung zeigt die Heute-Seite Beispieldaten.
-const BEISPIEL = { groups: [{ id: 'b', name: 'Die Jungs' }], open: 1, challenges: [{
-  id: 'beispiel', group: { id: 'b', name: 'Die Jungs' }, title: 'Liegestütz-Dezember', unit: 'Liegestütze', day: 24, days: 31, target: 24, done: false, streak: 23, needsPhoto: false, teasing: true,
-  members: [
-    { name: 'Mira', done: true, at: '07:12', note: 'Vor dem Kaffee.' }, { name: 'Jonas', done: true, at: '08:40', note: 'Die letzten vier waren hässlich.' },
-    { name: 'Tessa', done: true, at: '09:05', note: 'Tag 12 in Folge.' }, { id: 'ben', name: 'Ben', done: false }, { name: 'Du', me: true, done: false },
-  ] }] };
+const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#FFD23F', '#9BE7FF', '#B8F5A0', '#E8A0FF', '#FFB199'];
 const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>' };
 const seite = document.getElementById('seite'), pille = document.getElementById('tag');
@@ -33,7 +28,7 @@ async function ruf(methode, pfad, body) {
 }
 async function lade() {
   try { stand = await ruf('GET', '/api/today'); echt = true; if (!pool.length) pool = (await ruf('GET', '/api/pool')).pool; }
-  catch (e) { if (!stand || e.status === 401) { stand = structuredClone(BEISPIEL); echt = false; } }
+  catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; } }
 }
 // Führt eine Änderung aus und zeigt danach den neuen Stand. Mit Beispieldaten ändert sich nur die Anzeige.
 async function tu(aendern, probe) {
@@ -178,6 +173,8 @@ function auswahl(g) {
   return kasten;
 }
 
+// Wer über einen Einladungslink kommt und sich erst anmelden muss, landet danach wieder bei der Einladung
+const MERK = 'einladung';
 function heute() {
   const cs = stand.challenges, teile = [];
   const beitritt = location.hash.match(/^#join=([a-z0-9]{4,20})$/i)?.[1];
@@ -185,7 +182,8 @@ function heute() {
   if (beitritt) {
     pille.textContent = 'Einladung';
     const kasten = el('div', 'leer');
-    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Melde dich unter Profil an, dann öffne den Link noch einmal.'));
+    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
+    if (!echt) { sessionStorage.setItem(MERK, beitritt); const a = el('a', 'haken schmal', 'Anmelden und beitreten'); a.href = '#anmelden'; kasten.append(a); }
     if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     teile.push(kasten);
   } else if (cs.length === 1) teile.push(...gross(cs[0]));
@@ -201,7 +199,6 @@ function heute() {
     for (const g of stand.groups) teile.push(einladung(g));
     teile.push(formular('Neue Gruppe', 'Name der Gruppe', 'Gruppe anlegen', name => tu(() => ruf('POST', '/api/groups', { name }))));
   }
-  if (!echt) { const a = el('a', 'haken schmal', 'Anmelden'); a.href = '#profil'; teile.push(el('p', 'hinweis', 'Das sind Beispieldaten. Melde dich an, um mit deinen Leuten loszulegen.'), a); }
   seite.replaceChildren(...teile);
 }
 function platzhalter(titel, text) {
@@ -325,11 +322,6 @@ async function gruppen() {
   if (location.hash === '#gruppen') seite.replaceChildren(...teile);
 }
 // Profil: der Streak-Kalender. Je mehr an einem Tag abgehakt wurde, desto dunkler das Feld.
-function beispielKalender() {
-  const days = [];
-  for (let i = 0; i < 102; i++) days.push({ day: '', count: 0, level: i < 17 ? 0 : i < 48 ? (i * 7) % 5 ? 1 : 0 : i < 78 ? 1 + (i * 3) % 2 : i < 101 ? 3 : 1 });
-  return { days, streak: 23, record: 31, total: 142 };
-}
 // Passkey: Fingerabdruck oder Gesicht statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
 const b64 = p => btoa(String.fromCharCode(...new Uint8Array(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -408,8 +400,7 @@ async function erinnerungen() {
 }
 async function profil() {
   pille.textContent = 'Streak';
-  if (!echt && !wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
-  const k = echt ? await ruf('GET', '/api/calendar').catch(() => null) : beispielKalender();
+  const k = await ruf('GET', '/api/calendar').catch(() => null);
   if (!k) return platzhalter('Profil', 'Der Kalender lässt sich gerade nicht laden.');
   const held = el('div', 'held');
   held.append(el('div', 'zahl', String(k.streak)), el('div', 'sticker', `Rekord: ${mz(k.record, 'Tag', 'Tage')}`));
@@ -426,8 +417,7 @@ async function profil() {
   feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
   kasten.append(kopf, feld, el('p', 'wort', `Insgesamt ${k.total} Mal abgehakt. Eine Spalte ist eine Woche, oben steht der Montag.`));
   const teile = [el('p', 'vor', 'Tage in Folge:'), held, kasten];
-  if (!echt) teile.unshift(anmeldung());
-  else {
+  {
     const ich = await ruf('GET', '/api/me').catch(() => null), zeile = el('div', 'tun');
     zeile.append(el('div', 'fertig', ich ? `Angemeldet als ${ich.name}` : ''), knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; await lade(); zeige(); }));
     teile.push(zeile);
@@ -444,12 +434,46 @@ async function profil() {
       teile.push(kasten);
     }
   }
-  if (!echt) teile.push(el('p', 'hinweis', 'Der Kalender zeigt Beispieldaten, bis du angemeldet bist.'));
   if (location.hash === '#profil') seite.replaceChildren(...teile);
 }
 
+// Startseite für Besucher ohne Anmeldung: zeigt, worum es geht. Nichts davon ist bedienbar, nichts wird geladen.
+function willkommen() {
+  const a = el('a', '', 'Anmelden'); a.href = '#anmelden'; pille.replaceChildren(a);
+  const stick = (klasse, text) => el('div', 'sticker ' + klasse, text);
+  const buehne = el('section', 'buehne');
+  const kleber = el('div', 'kleber'); kleber.setAttribute('aria-hidden', 'true');
+  kleber.append(stick('s-a', 'Mira, 07:12'), stick('s-b', 'Jonas, 08:40'), stick('s-c', 'Ben fehlt noch'));
+  buehne.append(el('h1', '', 'Wer hat heute schon?'), kleber,
+    el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Einen Monat lang, jeden Tag, alle zusammen. Und alle sehen, wer schon hat.'));
+  const treppe = el('section', 'treppe'), reihe = el('div', 'stufen');
+  reihe.setAttribute('aria-hidden', 'true');
+  for (const n of [1, 2, 3, 5, 8, 13, 24]) reihe.append(el('span', '', String(n)));
+  treppe.append(el('p', 'vor', 'Liegestütze im Dezember:'), reihe, el('h2', '', 'Jeden Tag eine mehr.'), el('p', 'lang', 'Am ersten Tag eine, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
+  const push = el('section', 'stups-bild'), blase = el('div', 'blase');
+  blase.append(el('div', 'von', 'Die Jungs · jetzt'), el('div', '', 'Mira hat 24 Liegestütze erledigt und grinst gerade sehr.'));
+  push.append(blase, stick('s-d', 'Und du so?'), el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
+  const streak = el('section', 'lauf'), feld = el('div', 'felder');
+  feld.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 105; i++) feld.append(el('span', 'f s' + (i < 20 ? (i * 7) % 5 === 0 ? 1 : 0 : i > 100 ? 0 : Math.min(3, 1 + Math.floor(i / 36) + (i * 5) % 3 % 2))));
+  streak.append(feld, el('h2', '', 'Dranbleiben sieht man.'), el('p', 'lang', 'Jeder abgehakte Tag färbt deinen Kalender. Je mehr an einem Tag, desto dunkler.'));
+  const fuss = el('section', 'fuss'), rein = el('a', 'link', 'Schon dabei? Anmelden'); rein.href = '#anmelden';
+  fuss.append(el('p', 'lang', 'Gerade nur für Freunde. Rein kommst du mit einem Einladungslink aus deiner Gruppe.'), rein);
+  const lp = el('div', 'lp'); lp.append(buehne, treppe, push, streak, fuss);
+  seite.replaceChildren(lp);
+}
+async function anmelden() {
+  pille.textContent = 'Anmelden';
+  if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
+  const zurueck = el('a', 'link zurueck', 'Zurück zur Startseite'); zurueck.href = '#';
+  if (!echt && /^#(anmelden|profil)$/.test(location.hash)) seite.replaceChildren(el('h1', 'gross', 'Schön, dass du da bist.'), anmeldung(), zurueck);
+}
 const SEITEN = { heute, gruppen, profil };
 function zeige() {
+  document.body.classList.toggle('gast', !echt);
+  if (!echt) return /^#join=/i.test(location.hash) ? heute() : /^#(anmelden|profil)$/.test(location.hash) ? anmelden() : willkommen();
+  const gemerkt = sessionStorage.getItem(MERK);
+  if (gemerkt) { sessionStorage.removeItem(MERK); if (/^[a-z0-9]{4,20}$/i.test(gemerkt)) return void (location.hash = '#join=' + gemerkt); }
   const name = SEITEN[location.hash.slice(1)] ? location.hash.slice(1) : 'heute';
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   SEITEN[name]();
