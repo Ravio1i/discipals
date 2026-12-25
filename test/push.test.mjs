@@ -102,3 +102,36 @@ test('nur echte Push-Dienste werden als Ziel angenommen, kündigen entfernt das 
 test('kein Spruch enthält einen Gedankenstrich', () => {
   for (const s of [...SPRUECHE, ...STUPSER]) assert.equal(/[—–]/.test(s), false, s);
 });
+
+test('am Abend um acht bekommt jede Person, der noch etwas fehlt, genau eine Erinnerung', async () => {
+  const { ABEND } = await import('../src/push.js');
+  const { db, env, ruf, g, c, gesendet } = await aufbau();
+  await ruf('luka', 'POST', `/api/groups/${g.id}/challenges`, { title: 'Kalt duschen' });
+  await ruf('luka', 'POST', `/api/groups/${g.id}/challenges`, { title: 'Leise', teasing: false });
+  const leise = db.roh.prepare("SELECT id FROM challenges WHERE title='Kalt duschen'").get().id;
+  await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  await ruf('mira', 'PUT', `/api/challenges/${leise}/checkin`, {});
+  await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  db.roh.prepare('DELETE FROM notifications').run(); gesendet.length = 0;
+  const { abend } = await import('../src/push.js');
+  // Ein Zeitpunkt am heutigen Berliner Tag zur gewünschten Berliner Stunde, egal ob Sommer- oder Winterzeit
+  const berlin = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t));
+  const tagJetzt = berlin(Date.now()).slice(0, 10);
+  const um = stunde => { for (let t = Date.now() - 864e5; ; t += 3e5) if (berlin(t) === `${tagJetzt}, ${String(stunde).padStart(2, '0')}`) return t; };
+  const opt = { hole: env.HOLE, absender: ORT };
+  assert.equal((await abend(db, { ...opt, jetzt: um(19) })).reminded, 0);
+  assert.equal((await abend(db, { ...opt, jetzt: um(20) })).reminded, 2);
+  assert.deepEqual(gesendet.map(s => s.adresse).sort(), [GERAET('ben'), GERAET('luka')]);
+  const zeilen = db.roh.prepare('SELECT user_id, title, body FROM notifications ORDER BY user_id').all();
+  assert.deepEqual(zeilen.map(z => [z.user_id, z.title]), [['ben', 'Die Jungs'], ['luka', 'Die Jungs']]);
+  assert.ok(ABEND.some(s => s.replace('{was}', 'Kalt duschen') === zeilen[0].body), zeilen[0].body);
+  assert.ok(ABEND.some(s => s.replace('{was}', '24 Liegestütze und Kalt duschen') === zeilen[1].body), zeilen[1].body);
+  assert.equal(zeilen.some(z => z.body.includes('Leise')), false);
+  // Ein zweiter Lauf in derselben Stunde erinnert nicht noch einmal
+  assert.equal((await abend(db, { ...opt, jetzt: um(20) + 6e5 })).reminded, 0);
+  for (const s of ABEND) assert.equal(/[—–]/.test(s), false);
+  // Der Cron-Einstieg läuft durch, ohne zu werfen
+  const warten = [];
+  await worker.scheduled({}, env, { waitUntil: p => warten.push(p) });
+  await Promise.all(warten);
+});

@@ -151,6 +151,10 @@ export async function api(req, env, ctx) {
 }
 
 export default {
+  // Stündlich: Erinnerung am Abend für alle, die noch fehlen
+  async scheduled(_ereignis, env, ctx) {
+    ctx.waitUntil(push.abend(env.DB, { hole: env.HOLE || fetch, absender: env.APP_ORIGIN || 'https://discipals.app' }).catch(e => console.error('Abend:', e.message)));
+  },
   async fetch(req, env, ctx) {
     try { return await api(req, env, ctx); }
     catch (e) {
