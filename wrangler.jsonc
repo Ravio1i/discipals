@@ -16,10 +16,9 @@
   "triggers": { "crons": ["0 * * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "discipals-lokal", "database_id": "lokal", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-fotos-lokal" }],
-  // Fotos in dev und prod: R2 muss im Konto erst eingeschaltet werden, vorher scheitert jeder Deploy mit dem Speicher.
-  // Danach mit EU-Vorgabe anlegen (geht nur beim Anlegen) und je Umgebung eintragen:
-  //   npx wrangler r2 bucket create discipals-dev-fotos --jurisdiction eu      (prod: discipals-fotos)
-  //   "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-dev-fotos", "jurisdiction": "eu" }]
+  // Fotos: dev hat den Speicher discipals-dev-fotos (EU, die Vorgabe geht nur beim Anlegen). Für prod vor dem
+  // ersten Release anlegen und dort eintragen:
+  //   npx wrangler r2 bucket create discipals-fotos --jurisdiction eu
   // Die Push-Warteschlange (Queues) kommt mit Schritt 4 dazu, ebenfalls mit EU-Vorgabe und je Umgebung.
   "env": {
     "dev": {
@@ -27,7 +26,8 @@
       "routes": [{ "pattern": "dev.discipals.app", "custom_domain": true }],
       "triggers": { "crons": ["0 * * * *"] },
       "vars": { "APP_ORIGIN": "https://dev.discipals.app" },
-      "d1_databases": [{ "binding": "DB", "database_name": "discipals-dev", "database_id": "8327762f-35a4-4d8a-adf3-fe2885229780", "jurisdiction": "eu", "migrations_dir": "migrations" }]
+      "d1_databases": [{ "binding": "DB", "database_name": "discipals-dev", "database_id": "8327762f-35a4-4d8a-adf3-fe2885229780", "jurisdiction": "eu", "migrations_dir": "migrations" }],
+      "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-dev-fotos", "jurisdiction": "eu" }]
     },
     "prod": {
       "name": "discipals",
