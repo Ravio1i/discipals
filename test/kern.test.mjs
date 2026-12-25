@@ -5,11 +5,11 @@ import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer,
 
 const am = (tag, uhr = '10:00') => Date.parse(`${tag}T${uhr}:00+01:00`);
 const code = c => ({ status: c.status, code: c.code });
-async function gruppe() {
+async function gruppe(jetzt) {
   const db = neueDb();
   await person(db, 'luka', 'Luka'); await person(db, 'mira', 'Mira'); await person(db, 'fremd', 'Fremd');
-  const g = await neueGruppe(db, 'luka', { name: '  Die   Jungs ' });
-  await beitreten(db, 'mira', { code: g.inviteCode.toUpperCase() });
+  const g = await neueGruppe(db, 'luka', { name: '  Die   Jungs ' }, jetzt);
+  await beitreten(db, 'mira', { code: g.inviteCode.toUpperCase() }, jetzt);
   return { db, g };
 }
 const dez = { template: 'liegestuetze', title: 'Liegestütz-Dezember', startDay: '2026-12-01' };
@@ -132,7 +132,7 @@ test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challeng
 
 test('der Gruppenkalender zeigt pro Tag, wie viel ich und wie viel alle geschafft haben', async () => {
   const { gruppenKalender } = await import('../src/kern.js');
-  const { db, g } = await gruppe();
+  const { db, g } = await gruppe(am('2026-12-01'));
   const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
   const b = await starteChallenge(db, 'luka', g.id, { title: 'Kalt duschen', startDay: '2026-12-10', days: 5 }, am('2026-12-01'));
   await hakeAb(db, 'luka', a.id, { note: 'früh' }, am('2026-12-09'));
@@ -156,6 +156,28 @@ test('der Gruppenkalender zeigt pro Tag, wie viel ich und wie viel alle geschaff
   assert.deepEqual([feb.days.length, feb.days.every(t => t.open === 0)], [28, true]);
   await assert.rejects(gruppenKalender(db, 'fremd', g.id, '2026-12', am('2026-12-24')), e => e.code === 'group_not_found');
   for (const m of ['2026-13', 'x', '1999-01', '2030-01']) await assert.rejects(gruppenKalender(db, 'luka', g.id, m, am('2026-12-24')), e => e.code === 'field_invalid');
+});
+
+test('wer später dazukommt, zählt erst ab dann, und wer geht, bleibt im Kalender stehen', async () => {
+  const { gruppenKalender, gruppe: lies, verlasse } = await import('../src/kern.js');
+  const db = neueDb();
+  await person(db, 'luka', 'Luka'); await person(db, 'mira', 'Mira'); await person(db, 'ben', 'Ben');
+  const g = await neueGruppe(db, 'luka', { name: 'Die Jungs' }, am('2026-12-01'));
+  await beitreten(db, 'mira', { code: g.inviteCode }, am('2026-12-01'));
+  const c = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  await hakeAb(db, 'luka', c.id, {}, am('2026-12-05'));
+  await hakeAb(db, 'mira', c.id, { note: 'noch da' }, am('2026-12-05'));
+  await beitreten(db, 'ben', { code: g.inviteCode }, am('2026-12-12'));
+  await hakeAb(db, 'ben', c.id, {}, am('2026-12-12'));
+  await verlasse(db, 'mira', g.id, am('2026-12-13'));
+  const k = await gruppenKalender(db, 'luka', g.id, '2026-12', am('2026-12-24'));
+  const kurz = n => [k.days[n - 1].done, k.days[n - 1].possible];
+  assert.deepEqual(kurz(5), [2, 2]);   // Luka und Mira, Ben war noch nicht da
+  assert.deepEqual(kurz(6), [0, 1]);   // nur Luka zählt: Ben noch nicht, Mira ohne Eintrag
+  assert.deepEqual(kurz(12), [1, 2]);  // ab hier zählt Ben
+  assert.deepEqual(k.days[4].entries.map(e => [e.name, e.note]), [['Luka', ''], ['Mira', 'noch da']]);
+  const leute = (await lies(db, 'luka', g.id, am('2026-12-24'))).members;
+  assert.deepEqual(leute.map(p => [p.name, p.since]), [['Luka', null], ['Ben', { day: 12, title: 'Liegestütz-Dezember' }]]);
 });
 
 test('eine eigene Challenge nimmt Titel, Dauer, Zahl, Foto und Necken an und prüft die Angaben', async () => {

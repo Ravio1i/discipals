@@ -323,7 +323,7 @@ async function verwaltung(g, z) {
   if (!d) return [el('p', 'wort', 'Die Gruppe lässt sich gerade nicht laden.')];
   const leute = el('ul', 'liste');
   d.members.forEach((p, i) => {
-    const li = karte({ name: p.name, me: p.me, at: p.admin ? 'Admin' : '', note: `${mz(p.checkins, 'Mal', 'Mal')} abgehakt, dabei seit ${datum(p.joinedAt)}` }, i);
+    const li = karte({ name: p.name, me: p.me, at: p.admin ? 'Admin' : '', note: `${mz(p.checkins, 'Mal', 'Mal')} abgehakt, dabei seit ${datum(p.joinedAt)}${p.since ? `, Tag ${p.since.day} von ${p.since.title}` : ''}` }, i);
     // Admins ernennen weitere Admins und nehmen Leute raus
     if (d.can.admin && !p.me) {
       const reihe = el('div', 'rechte');
