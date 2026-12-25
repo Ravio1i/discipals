@@ -1,6 +1,6 @@
 // Gruppen, Challenges und Abhaken. Jede Funktion bekommt die Datenbank und die Kennung der angemeldeten Person.
 import { POOL } from './pool.js';
-import { heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag } from './tage.js';
+import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag } from './tage.js';
 
 export class Fehler extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -47,6 +47,65 @@ export async function beitreten(db, userId, eingabe, jetzt = Date.now()) {
   if (!g) throw new Fehler(404, 'invite_not_found', 'Dieser Einladungslink gilt nicht mehr.');
   await db.prepare('INSERT OR IGNORE INTO members(group_id, user_id, joined_at) VALUES(?,?,?)').bind(g.id, userId, jetzt).run();
   return g;
+}
+
+// Alles zu einer Gruppe: wer dabei ist und welche Challenges laufen, kommen oder vorbei sind
+export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
+  const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt));
+  const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at, (SELECT COUNT(*) FROM checkins k WHERE k.group_id=m.group_id AND k.user_id=u.id) AS n FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
+  const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day DESC, created_at DESC').bind(groupId).all()).results.map(lies);
+  const zustand = c => c.startDay > tag ? 'upcoming' : tagNr(c, tag) === null ? 'done' : 'running';
+  return {
+    id: g.id, name: g.name, inviteCode: g.invite_code,
+    members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, joinedAt: p.joined_at, checkins: p.n })),
+    challenges: cs.map(c => ({ id: c.id, title: c.title, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
+      .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
+  };
+}
+export async function benenneUm(db, userId, groupId, eingabe) {
+  await mitglied(db, userId, groupId);
+  const name = text(eingabe?.name, 40, 'Der Name');
+  await db.prepare('UPDATE groups SET name=? WHERE id=?').bind(name, groupId).run();
+  return { id: groupId, name };
+}
+// Neuer Einladungslink: der alte gilt ab sofort nicht mehr
+export async function neuerLink(db, userId, groupId) {
+  await mitglied(db, userId, groupId);
+  const inviteCode = code();
+  await db.prepare('UPDATE groups SET invite_code=? WHERE id=?').bind(inviteCode, groupId).run();
+  return { id: groupId, inviteCode };
+}
+// Gruppe verlassen: die eigenen Einträge und Fotos dort gehen mit. Geht die letzte Person, verschwindet die Gruppe ganz.
+// photoKeys sind die Fotos, die danach aus dem Speicher müssen.
+export async function verlasse(db, userId, groupId) {
+  await mitglied(db, userId, groupId);
+  const letzte = await db.prepare('SELECT COUNT(*) AS n FROM members WHERE group_id=?').bind(groupId).first('n') === 1;
+  const photoKeys = (await db.prepare(`SELECT photo_key FROM checkins WHERE group_id=? AND photo_key IS NOT NULL${letzte ? '' : ' AND user_id=?'}`).bind(...(letzte ? [groupId] : [groupId, userId])).all()).results.map(z => z.photo_key);
+  await db.batch(letzte ? [
+    db.prepare('DELETE FROM checkins WHERE group_id=?').bind(groupId),
+    db.prepare('DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?)').bind(groupId),
+    db.prepare('DELETE FROM notifications WHERE group_id=?').bind(groupId),
+    db.prepare('DELETE FROM challenges WHERE group_id=?').bind(groupId),
+    db.prepare('DELETE FROM members WHERE group_id=?').bind(groupId),
+    db.prepare('DELETE FROM groups WHERE id=?').bind(groupId),
+  ] : [
+    db.prepare('DELETE FROM checkins WHERE group_id=? AND user_id=?').bind(groupId, userId),
+    db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
+    db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, userId),
+  ]);
+  return { left: true, deleted: letzte, photoKeys };
+}
+// Challenge vorzeitig beenden: gestern war der letzte Tag, was bis dahin abgehakt wurde, bleibt. Hat sie noch nicht richtig angefangen, ist sie ganz weg.
+export async function beende(db, userId, challengeId, jetzt = Date.now()) {
+  const c = await meine(db, userId, challengeId), tag = heute(c.timezone, new Date(jetzt)), weg = c.start_day >= tag;
+  if (!weg && tagNr(lies(c), tag) === null) throw new Fehler(409, 'challenge_not_running', 'Diese Challenge ist schon vorbei.');
+  const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND day>=? AND photo_key IS NOT NULL').bind(challengeId, tag).all()).results.map(z => z.photo_key);
+  await db.batch([
+    db.prepare('DELETE FROM checkins WHERE challenge_id=? AND day>=?').bind(challengeId, tag),
+    db.prepare('DELETE FROM teases WHERE challenge_id=? AND day>=?').bind(challengeId, tag),
+    weg ? db.prepare('DELETE FROM challenges WHERE id=?').bind(challengeId) : db.prepare('UPDATE challenges SET days=? WHERE id=?').bind(abstand(c.start_day, tag), challengeId),
+  ]);
+  return { ended: true, removed: weg, photoKeys };
 }
 
 export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date.now()) {
