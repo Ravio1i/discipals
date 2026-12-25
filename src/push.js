@@ -26,6 +26,14 @@ export const STUPSER = [
   '{wer} hat nachgezählt: bei {was} fehlst nur noch du. Fast.',
   '{wer} sagt: Ausreden zählen nicht. {was}!',
 ];
+// Am Abend an alle, die noch fehlen. {was} ist das, was heute noch offen ist.
+export const ABEND = [
+  'Der Tag ist fast rum. Dir fehlt noch: {was}.',
+  'Noch bis Mitternacht: {was}. Die anderen schauen schon.',
+  'Letzte Runde für heute: {was}.',
+  'Kurz vor knapp: {was}. Dein Streak zittert.',
+];
+export const ABEND_STUNDE = 20;
 const fuelle = (liste, wer, was, wuerfel) => liste[Math.floor(wuerfel() * liste.length) % liste.length].replace('{wer}', wer).replace('{was}', was);
 const wasText = (c, tag) => { const z = ziel(c, tag); return z > 0 ? `${z} ${c.unit || c.title}` : c.title; };
 const lies = c => ({ title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step });
@@ -116,4 +124,29 @@ export async function stupse(db, userId, challengeId, eingabe, opt = {}) {
   const wer = await db.prepare('SELECT name FROM users WHERE id=?').bind(userId).first('name');
   const body = fuelle(STUPSER, wer, wasText(lies(c), tag), wuerfel);
   return { teased: true, text: body, devices: await melde(db, [{ userId: ziel_, groupId: c.group_id, title: c.gruppe, body }], { ...opt, jetzt }) };
+}
+
+// Läuft stündlich. In jeder Gruppe, in der es gerade 20 Uhr ist, bekommen alle, denen heute noch etwas fehlt, eine Erinnerung:
+// eine pro Person und Gruppe, einmal am Tag, nur für Challenges mit Necken.
+export async function abend(db, opt = {}) {
+  const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random, meldungen = [];
+  const gruppen = (await db.prepare('SELECT id, name, timezone FROM groups').all()).results;
+  for (const g of gruppen) {
+    const stunde = +new Intl.DateTimeFormat('en-GB', { timeZone: g.timezone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(jetzt));
+    if (stunde !== ABEND_STUNDE) continue;
+    const tag = heute(g.timezone, new Date(jetzt));
+    const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND teasing=1 AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results.filter(c => tagNr(lies(c), tag) !== null);
+    if (!cs.length) continue;
+    if ((await db.prepare('INSERT OR IGNORE INTO evening_reminders VALUES(?,?)').bind(g.id, tag).run()).meta.changes !== 1) continue;
+    const leute = (await db.prepare('SELECT user_id FROM members WHERE group_id=?').bind(g.id).all()).results;
+    const da = new Set((await db.prepare('SELECT challenge_id, user_id FROM checkins WHERE group_id=? AND day=?').bind(g.id, tag).all()).results.map(e => e.challenge_id + '|' + e.user_id));
+    for (const { user_id } of leute) {
+      const offen = cs.filter(c => !da.has(c.id + '|' + user_id)).map(c => wasText(lies(c), tag));
+      if (!offen.length) continue;
+      const was = offen.length === 1 ? offen[0] : offen.slice(0, -1).join(', ') + ' und ' + offen.at(-1);
+      meldungen.push({ userId: user_id, groupId: g.id, title: g.name, body: fuelle(ABEND, '', was, wuerfel) });
+    }
+  }
+  await db.prepare('DELETE FROM evening_reminders WHERE day<?').bind(heute('UTC', new Date(jetzt - 7 * 864e5))).run();
+  return { reminded: meldungen.length, devices: await melde(db, meldungen, { ...opt, jetzt }) };
 }

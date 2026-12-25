@@ -168,3 +168,54 @@ test('eine eigene Challenge nimmt Titel, Dauer, Zahl, Foto und Necken an und pr�
   for (const falsch of [{ title: '' }, { title: 'x', days: 0 }, { title: 'x', days: 400 }, { title: 'x', startAmount: -1 }, { title: 'x', startDay: '2028-06-01' }, { title: 'x', startDay: '2026-01-01' }, { title: 'x', startDay: 'morgen' }])
     await assert.rejects(starteChallenge(db, 'mira', g.id, falsch, am('2026-12-24')), e => e.status === 422, JSON.stringify(falsch));
 });
+
+test('die Gruppe zeigt ihre Leute und Challenges, lässt sich umbenennen und bekommt einen neuen Link', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  await starteChallenge(db, 'luka', g.id, { title: 'Januar', startDay: '2027-01-01' }, am('2026-12-24'));
+  await starteChallenge(db, 'luka', g.id, { title: 'November', startDay: '2026-11-24', days: 7 }, am('2026-12-24'));
+  await hakeAb(db, 'mira', a.id, {}, am('2026-12-24'));
+  const x = await k.gruppe(db, 'mira', g.id, am('2026-12-24'));
+  assert.deepEqual(x.members.map(p => [p.name, p.me, p.checkins]), [['Luka', false, 0], ['Mira', true, 1]]);
+  assert.deepEqual(x.challenges.map(c => [c.title, c.state, c.day]), [['Liegestütz-Dezember', 'running', 24], ['Januar', 'upcoming', null], ['November', 'done', null]]);
+  assert.equal(x.inviteCode, g.inviteCode);
+  assert.equal((await k.benenneUm(db, 'mira', g.id, { name: ' Die  Bande ' })).name, 'Die Bande');
+  await assert.rejects(k.benenneUm(db, 'mira', g.id, { name: '' }), e => e.status === 422);
+  const neu = await k.neuerLink(db, 'luka', g.id);
+  assert.notEqual(neu.inviteCode, g.inviteCode);
+  await assert.rejects(beitreten(db, 'fremd', { code: g.inviteCode }), e => e.code === 'invite_not_found');
+  for (const f of [k.gruppe, k.benenneUm, k.neuerLink, k.verlasse]) await assert.rejects(f(db, 'fremd', g.id, { name: 'x' }), e => e.code === 'group_not_found');
+});
+
+test('wer geht, nimmt seine Einträge mit; geht die letzte Person, ist die Gruppe weg', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  await hakeAb(db, 'luka', a.id, {}, am('2026-12-24'));
+  await hakeAb(db, 'mira', a.id, { photoKey: `g/${g.id}/${a.id}/2026-12-24/abc` }, am('2026-12-24'));
+  assert.deepEqual(await k.verlasse(db, 'mira', g.id), { left: true, deleted: false, photoKeys: [`g/${g.id}/${a.id}/2026-12-24/abc`] });
+  assert.deepEqual(db.roh.prepare('SELECT user_id FROM checkins').all().map(z => z.user_id), ['luka']);
+  assert.equal((await heuteFuer(db, 'mira', am('2026-12-24'))).groups.length, 0);
+  assert.equal((await k.gruppe(db, 'luka', g.id, am('2026-12-24'))).members.length, 1);
+  assert.deepEqual(await k.verlasse(db, 'luka', g.id), { left: true, deleted: true, photoKeys: [] });
+  for (const t of ['groups', 'members', 'challenges', 'checkins']) assert.equal(db.roh.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0, t);
+});
+
+test('eine Challenge beenden lässt die alten Tage stehen und nimmt sie aus Heute', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  await hakeAb(db, 'luka', a.id, {}, am('2026-12-23'));
+  await hakeAb(db, 'luka', a.id, {}, am('2026-12-24'));
+  await assert.rejects(k.beende(db, 'fremd', a.id, am('2026-12-24')), e => e.code === 'challenge_not_found');
+  assert.deepEqual(await k.beende(db, 'mira', a.id, am('2026-12-24')), { ended: true, removed: false, photoKeys: [] });
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-24'))).challenges.length, 0);
+  assert.deepEqual(db.roh.prepare('SELECT day FROM checkins').all().map(z => z.day), ['2026-12-23']);
+  assert.deepEqual((await k.gruppe(db, 'luka', g.id, am('2026-12-24'))).challenges.map(c => [c.state, c.days]), [['done', 23]]);
+  await assert.rejects(k.beende(db, 'mira', a.id, am('2026-12-24')), e => e.code === 'challenge_not_running');
+  // Am ersten Tag oder davor ist sie ganz weg
+  const b = await starteChallenge(db, 'luka', g.id, { title: 'Heute neu' }, am('2026-12-24'));
+  assert.equal((await k.beende(db, 'luka', b.id, am('2026-12-24'))).removed, true);
+  assert.equal(db.roh.prepare('SELECT COUNT(*) n FROM challenges').get().n, 1);
+});

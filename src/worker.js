@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, fotoPlatz, darfFoto, fotos } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, neuerLink, verlasse, beende, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -95,6 +95,20 @@ export async function api(req, env, ctx) {
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
   if (pathname === '/api/join' && m === 'POST') return json(await beitreten(db, ich, await koerper(req)));
+  const raeume = async keys => { for (const k of keys) await env.FOTOS?.delete(k); };
+  if (t = pathname.match(/^\/api\/groups\/([\w-]{1,40})$/)) {
+    if (m === 'GET') return json(await gruppe(db, ich, t[1]));
+    if (m === 'PUT') return json(await benenneUm(db, ich, t[1], await koerper(req)));
+  }
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/invite$/)) && m === 'POST') return json(await neuerLink(db, ich, t[1]));
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/membership$/)) && m === 'DELETE') {
+    const r = await verlasse(db, ich, t[1]); await raeume(r.photoKeys);
+    return json({ left: r.left, deleted: r.deleted });
+  }
+  if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})$/)) && m === 'DELETE') {
+    const r = await beende(db, ich, t[1]); await raeume(r.photoKeys);
+    return json({ ended: r.ended, removed: r.removed });
+  }
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/calendar$/)) && m === 'GET') return json(await gruppenKalender(db, ich, t[1], url.searchParams.get('month')));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
@@ -137,6 +151,10 @@ export async function api(req, env, ctx) {
 }
 
 export default {
+  // Stündlich: Erinnerung am Abend für alle, die noch fehlen
+  async scheduled(_ereignis, env, ctx) {
+    ctx.waitUntil(push.abend(env.DB, { hole: env.HOLE || fetch, absender: env.APP_ORIGIN || 'https://discipals.app' }).catch(e => console.error('Abend:', e.message)));
+  },
   async fetch(req, env, ctx) {
     try { return await api(req, env, ctx); }
     catch (e) {

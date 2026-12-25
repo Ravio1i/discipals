@@ -12,6 +12,8 @@
   // Öffentlich sind nur die Domains unten, keine Adressen unter workers.dev
   "workers_dev": false,
   "preview_urls": false,
+  // Stündlich für die Erinnerung am Abend (src/push.js, abend). Steht je Umgebung noch einmal, damit es sicher dort ankommt.
+  "triggers": { "crons": ["0 * * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "discipals-lokal", "database_id": "lokal", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "discipals-fotos-lokal" }],
   // Fotos in dev und prod: R2 muss im Konto erst eingeschaltet werden, vorher scheitert jeder Deploy mit dem Speicher.
@@ -23,11 +25,15 @@
     "dev": {
       "name": "discipals-dev",
       "routes": [{ "pattern": "dev.discipals.app", "custom_domain": true }],
+      "triggers": { "crons": ["0 * * * *"] },
+      "vars": { "APP_ORIGIN": "https://dev.discipals.app" },
       "d1_databases": [{ "binding": "DB", "database_name": "discipals-dev", "database_id": "8327762f-35a4-4d8a-adf3-fe2885229780", "jurisdiction": "eu", "migrations_dir": "migrations" }]
     },
     "prod": {
       "name": "discipals",
       "routes": [{ "pattern": "discipals.app", "custom_domain": true }],
+      "triggers": { "crons": ["0 * * * *"] },
+      "vars": { "APP_ORIGIN": "https://discipals.app" },
       "d1_databases": [{ "binding": "DB", "database_name": "discipals", "database_id": "18fcc7f1-662f-40d5-9ec1-eb335fdb4888", "jurisdiction": "eu", "migrations_dir": "migrations" }]
     }
   }
