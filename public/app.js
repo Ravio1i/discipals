@@ -438,29 +438,57 @@ async function profil() {
 }
 
 // Startseite für Besucher ohne Anmeldung: zeigt, worum es geht. Nichts davon ist bedienbar, nichts wird geladen.
+const NECK = ['Mira hat 24 Liegestütze erledigt und grinst gerade sehr.', 'Jonas ist durch. Arme noch im Bett?', 'Tessa wartet auf dich. Das macht sich nicht von allein.', 'Kurze Durchsage: Alle haben schon. Du noch nicht.', 'Mira stupst dich an: Ausreden zählen nicht.'];
+const LAUFBAND = ['Wo bist du?', 'Arme noch im Bett?', 'Und du so?', 'Ausreden zählen nicht', 'Du bist dran', 'Heute noch?'];
+// Zwei gezeichnete Figuren: Mira ist seit dem Morgen durch, Ben legt kurz vor Mitternacht los
+const MEME_MIRA = '<svg viewBox="0 0 160 130" aria-hidden="true"><path class="boden" d="M10 118h140"/><g class="wipp"><ellipse class="koerper gelb" cx="74" cy="80" rx="40" ry="37"/><rect class="brille" x="48" y="62" width="22" height="14" rx="5"/><rect class="brille" x="76" y="62" width="22" height="14" rx="5"/><path class="strich" d="M70 68h6M48 68l-9-4M98 68l9-4"/><path class="strich" d="M60 92q14 11 28 0"/></g><rect class="tasse" x="122" y="92" width="20" height="24" rx="4"/><path class="strich" d="M142 98q9 1 0 12"/><path class="strich dampf" d="M128 84q-5-6 0-12M136 84q-5-6 0-12"/></svg>';
+const MEME_BEN = '<svg viewBox="0 0 160 130" aria-hidden="true"><path class="boden" d="M10 118h140"/><g class="drueck"><path class="strich" d="M48 92v26M112 92v26"/><ellipse class="koerper blau" cx="80" cy="84" rx="48" ry="25"/><circle class="auge" cx="66" cy="78" r="8"/><circle class="auge" cx="94" cy="78" r="8"/><circle class="pupille" cx="67" cy="80" r="2.500"/><circle class="pupille" cx="95" cy="80" r="2.500"/><path class="strich" d="M68 96q4-5 8 0t8 0 8 0"/></g><path class="tropf" d="M30 58q-5 9 0 12 5-3 0-12z"/><path class="tropf zwei" d="M132 50q-5 9 0 12 5-3 0-12z"/><path class="tropf drei" d="M118 30q-5 9 0 12 5-3 0-12z"/></svg>';
+let takt = null;
 function willkommen() {
   const a = el('a', '', 'Anmelden'); a.href = '#anmelden'; pille.replaceChildren(a);
   const stick = (klasse, text) => el('div', 'sticker ' + klasse, text);
   const buehne = el('section', 'buehne');
   const kleber = el('div', 'kleber'); kleber.setAttribute('aria-hidden', 'true');
   kleber.append(stick('s-a', 'Mira, 07:12'), stick('s-b', 'Jonas, 08:40'), stick('s-c', 'Ben fehlt noch'));
-  buehne.append(el('h1', '', 'Wer hat heute schon?'), kleber,
+  const blubber = el('div', 'blubber'); blubber.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 7; i++) blubber.append(el('span'));
+  buehne.append(blubber, el('h1', '', 'Wer hat heute schon?'), kleber,
     el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Einen Monat lang, jeden Tag, alle zusammen. Und alle sehen, wer schon hat.'));
   const treppe = el('section', 'treppe'), reihe = el('div', 'stufen');
   reihe.setAttribute('aria-hidden', 'true');
   for (const n of [1, 2, 3, 5, 8, 13, 24]) reihe.append(el('span', '', String(n)));
   treppe.append(el('p', 'vor', 'Liegestütze im Dezember:'), reihe, el('h2', '', 'Jeden Tag eine mehr.'), el('p', 'lang', 'Am ersten Tag eine, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
   const push = el('section', 'stups-bild'), blase = el('div', 'blase');
-  blase.append(el('div', 'von', 'Die Jungs · jetzt'), el('div', '', 'Mira hat 24 Liegestütze erledigt und grinst gerade sehr.'));
+  const spruch = el('div', '', NECK[0]);
+  blase.append(el('div', 'von', 'Die Jungs · jetzt'), spruch);
+  // Die Sprüche wechseln durch, jeder ploppt neu auf. Wer weniger Bewegung will, sieht nur den ersten.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let n = 0;
+    takt = setInterval(() => { spruch.textContent = NECK[++n % NECK.length]; blase.classList.remove('plopp'); void blase.offsetWidth; blase.classList.add('plopp'); }, 3200);
+  }
+  const band = el('div', 'band'), lauf = el('div', 'laeufer'); band.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 2; i++) for (const t of LAUFBAND) lauf.append(el('span', '', t));
+  band.append(lauf);
+  const meme = el('section', 'meme'), bilder = el('div', 'paar');
+  for (const [oben, bild, unten] of [['Mira, 07:12', MEME_MIRA, 'Längst durch.'], ['Ben, 23:58', MEME_BEN, 'Noch 24.']]) {
+    const f = el('figure', 'bildwitz'), b = el('div'); b.innerHTML = bild;
+    f.append(el('div', 'oben', oben), b, el('figcaption', '', unten)); bilder.append(f);
+  }
+  meme.append(bilder, el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
   push.append(blase, stick('s-d', 'Und du so?'), el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
   const streak = el('section', 'lauf'), feld = el('div', 'felder');
   feld.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 105; i++) feld.append(el('span', 'f s' + (i < 20 ? (i * 7) % 5 === 0 ? 1 : 0 : i > 100 ? 0 : Math.min(3, 1 + Math.floor(i / 36) + (i * 5) % 3 % 2))));
+  for (let i = 0; i < 105; i++) { const f = el('span', 'f s' + (i < 20 ? (i * 7) % 5 === 0 ? 1 : 0 : i > 100 ? 0 : Math.min(3, 1 + Math.floor(i / 36) + (i * 5) % 3 % 2))); f.style.setProperty('--i', i); feld.append(f); }
   streak.append(feld, el('h2', '', 'Dranbleiben sieht man.'), el('p', 'lang', 'Jeder abgehakte Tag färbt deinen Kalender. Je mehr an einem Tag, desto dunkler.'));
   const fuss = el('section', 'fuss'), rein = el('a', 'link', 'Schon dabei? Anmelden'); rein.href = '#anmelden';
   fuss.append(el('p', 'lang', 'Gerade nur für Freunde. Rein kommst du mit einem Einladungslink aus deiner Gruppe.'), rein);
-  const lp = el('div', 'lp'); lp.append(buehne, treppe, push, streak, fuss);
+  const lp = el('div', 'lp'); lp.append(buehne, band, treppe, push, meme, streak, fuss);
   seite.replaceChildren(lp);
+  // Was ins Bild kommt, legt los
+  const teile = lp.querySelectorAll('section');
+  if (!('IntersectionObserver' in window)) return teile.forEach(t => t.classList.add('da'));
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('da'); io.unobserve(e.target); } }), { threshold: .3 });
+  teile.forEach(t => io.observe(t));
 }
 async function anmelden() {
   pille.textContent = 'Anmelden';
@@ -470,6 +498,7 @@ async function anmelden() {
 }
 const SEITEN = { heute, gruppen, profil };
 function zeige() {
+  clearInterval(takt);
   document.body.classList.toggle('gast', !echt);
   if (!echt) return /^#join=/i.test(location.hash) ? heute() : /^#(anmelden|profil)$/.test(location.hash) ? anmelden() : willkommen();
   const gemerkt = sessionStorage.getItem(MERK);
