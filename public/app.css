@@ -12,17 +12,19 @@ h1,h2,h3{margin:0}
 :focus-visible{outline:3px solid var(--akzt);outline-offset:2px}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .unsichtbar{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.app{max-width:430px;min-height:100%;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
-.kopf{display:flex;align-items:center;justify-content:space-between;height:44px;flex:none}
-.logo{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700;letter-spacing:-.02em}
+.app{max-width:462px;min-height:100%;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.gast .app{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.kopf{display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px;flex:none}
+.logo{text-decoration:none;display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700;letter-spacing:-.02em}
 .vier{display:grid;grid-template-columns:7px 7px;gap:2px}
 .vier i{width:7px;height:7px;border-radius:50%;background:var(--s2)}
 .vier i:first-child{background:var(--s1)}.vier i:last-child{background:var(--s3)}
 .rechts{display:flex;align-items:center;gap:8px}
-.pille{background:var(--fl);color:var(--akzt);border-radius:22px;height:44px;padding:0 14px;display:flex;align-items:center;font-size:14px;font-weight:600}
-.pille:empty{display:none}
-.pille a{text-decoration:none;color:inherit}
-.gast .pille{background:var(--akz);color:var(--auf)}
+/* Rechts oben: angemeldet der eigene Kreis zum Profil, sonst der Knopf zum Anmelden */
+.konto{height:44px;padding:0 18px;border-radius:22px;background:var(--akz);color:var(--auf);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;text-decoration:none}
+.konto[hidden]{display:none}
+.konto.kreis-ich{width:44px;padding:0;border-radius:50%;background:var(--s1);color:var(--ink);font-size:15px;font-weight:700}
+.konto.kreis-ich[aria-current]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--akzt)}
 .halb{fill:currentColor;stroke:none}
 main{flex:1;display:flex;flex-direction:column;outline:0;padding:6px 0 10px}
 .vor{font-size:13px;font-weight:500;color:var(--leise);margin:6px 0 0}
@@ -31,12 +33,20 @@ main{flex:1;display:flex;flex-direction:column;outline:0;padding:6px 0 10px}
 .wort.lang{overflow-wrap:anywhere;margin-bottom:2px}
 .hinweis{font-size:13px;font-weight:400;color:var(--leise);margin-top:14px}
 .gross{font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-.03em;margin-top:8px}
+.gruss{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-bottom:6px}
+.gruss .gross{width:100%}
+.lage{font-size:16px;font-weight:500;color:var(--leise);margin:2px 0}
+.vor.mittig{text-align:center}
+.spalte{display:flex;flex-direction:column;min-width:0}
+.liste.oben{margin-top:10px}
+.schmal{width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column}
 
 /* Knöpfe: leicht, nichts Schweres */
 .tun{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;min-height:46px}
 .tun.mittig{justify-content:center}
 .haken{height:46px;padding:0 20px 0 16px;border-radius:23px;border:0;background:var(--akz);color:var(--auf);font-size:15px;font-weight:600;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
 .haken.schmal{align-self:flex-start;margin-top:10px;padding:0 20px}
+.haken.breit{width:100%;justify-content:center;padding:0 20px}
 .haken.hell{background:transparent;box-shadow:inset 0 0 0 1.5px var(--linie);color:var(--ink);margin-top:8px;align-self:flex-start;width:fit-content}
 .rund{width:46px;height:46px;border-radius:50%;border:0;background:transparent;box-shadow:inset 0 0 0 1.5px var(--linie);display:flex;align-items:center;justify-content:center;padding:0}
 .rund.voll{background:var(--akz);color:var(--auf);box-shadow:none}
@@ -51,6 +61,8 @@ main{flex:1;display:flex;flex-direction:column;outline:0;padding:6px 0 10px}
 button:disabled{opacity:.6}
 .klein{height:38px;padding:0 14px;border:0;border-radius:19px;background:var(--fl);color:var(--ink);font-size:13px;font-weight:600}
 .klein.hell[aria-pressed=true]{background:var(--akz);color:var(--auf)}
+.klein.voll{background:var(--akz);color:var(--auf);flex:none}
+.klein.rand{background:transparent;box-shadow:inset 0 0 0 1.5px var(--linie);flex:none}
 .wahl{display:flex;gap:6px}
 .wahl.breit{margin:8px 0 2px}
 .wahl.rollt{overflow-x:auto;scrollbar-width:none;margin-top:4px}
@@ -59,9 +71,9 @@ button:disabled{opacity:.6}
 /* Heute: Ring aus den Tagen der Challenge, in der Mitte wird abgehakt */
 .ring{position:relative;width:280px;height:280px;margin:6px auto 0;flex:none;--b:11px;--h:26px}
 .ring.viele{--b:6px;--h:22px}
-.seg{position:absolute;left:50%;top:50%;width:var(--b);height:var(--h);margin:calc(var(--h)/-2) 0 0 calc(var(--b)/-2);border-radius:6px;background:var(--aus);transform:rotate(var(--w)) translateY(-126px)}
+.seg{position:absolute;left:50%;top:50%;width:var(--b);height:var(--h);margin:calc(var(--h)/-2) 0 0 calc(var(--b)/-2);border-radius:6px;background:var(--aus);transform:rotate(var(--w)) translateY(var(--r,-126px))}
 .seg.an{background:var(--akz)}
-.seg.vor{transform:rotate(var(--w)) translateY(-126px) scale(.4)}
+.seg.vor{transform:rotate(var(--w)) translateY(var(--r,-126px)) scale(.4)}
 .seg.kommt{background:transparent;box-shadow:inset 0 0 0 1.5px var(--linie)}
 .seg.heute{background:transparent;box-shadow:inset 0 0 0 2px var(--akzt)}
 .seg.heute.an{background:var(--akz)}
@@ -106,7 +118,7 @@ button:disabled{opacity:.6}
 .karte .link{height:36px;font-size:13px;flex:none;margin-left:auto}
 .mini{width:42px;height:42px;flex:none;border-radius:12px;object-fit:cover}
 .leer{background:var(--fl);border-radius:22px;padding:16px;margin-top:14px;font-size:14px}
-.leer h1{font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.03em;margin:0 0 6px}
+.leer h1,.leer h2{font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.03em;margin:0 0 6px}
 .leer .titel{margin:0 0 8px;display:block;color:var(--ink);font-weight:600}
 .leer input,.zeile input{font:400 16px Sora,system-ui,sans-serif;color:var(--ink)}
 .leer input:not([type=checkbox]){width:100%;height:46px;border:0;border-radius:23px;background:var(--bg);padding:0 16px;margin-bottom:10px}
@@ -133,11 +145,33 @@ button:disabled{opacity:.6}
 .rechte .link{height:32px;margin:0;padding:0}
 .rechte .link.scharf{padding:0 12px}
 
-/* Mehrere Challenges und Profil */
-.offen{display:flex;align-items:baseline;gap:12px;margin:4px 0 10px}
-.held{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 12px;margin:2px 0 6px}
+/* Anmelden */
+.anmeld{padding:22px 18px 18px;margin-top:24px}
+.anmeld .wort.lang{color:var(--leise);font-size:14px;margin-bottom:16px}
+.anmeld .haken.hell.breit{align-self:auto;width:100%}
+.oder{display:flex;align-items:center;gap:12px;margin:14px 0 6px;font-size:13px;color:var(--leise)}
+.oder::before,.oder::after{content:"";flex:1;height:1.5px;background:var(--aus)}
+
+/* Profil: Kopf, drei Zahlen, Kalender, Einstellungen */
+.pkopf2{display:flex;align-items:center;gap:14px;margin-top:8px}
+.pkopf2 .gross{margin:0;overflow-wrap:anywhere}
+.bild.riesig{width:64px;height:64px;font-size:26px}
+.werte{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.wert{background:var(--fl);border-radius:20px;padding:12px 14px}
+.wzahl{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.04em}
+.wtext{font-size:12px;font-weight:500;color:var(--leise)}
+.einst{background:var(--fl);border-radius:22px;padding:4px 16px}
+.reihe{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:12px 0}
+.reihe+.reihe,.einst .innen+.reihe{border-top:1.5px solid var(--aus)}
+.reihe .text{flex:1;min-width:150px}
+.reihe .name{font-size:15px;font-weight:600}
+.reihe .wort{color:var(--leise)}
+.reihe .hin:empty{display:none}
+.reihe .hin{color:var(--ink);margin-top:4px}
+.leer.innen{margin:0 0 12px;padding:0;background:none}
+
+/* Mehrere Challenges */
 .zahl{font-size:96px;line-height:1;font-weight:700;letter-spacing:-.05em}
-.zahl.klein{font-size:76px}
 .dazu{font-size:16px;font-weight:500;color:var(--leise)}
 .sticker{background:var(--fl);color:var(--akzt);border-radius:18px;padding:7px 12px;font-size:13px;font-weight:600}
 .gruppe{background:var(--fl);border-radius:20px;padding:12px 12px 12px 16px;display:flex;align-items:center;gap:12px}
@@ -171,9 +205,9 @@ button:disabled{opacity:.6}
 .kalender .liste{margin:6px 0 0}
 .kalender .karte{background:var(--bg)}
 
-/* Navigation: schwebende Leiste mit Bild und Wort */
-.nav{margin:12px auto 0;flex:none;border-radius:32px;background:var(--fl);display:flex;gap:4px;padding:6px;font-size:13px;font-weight:500;position:sticky;bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 0 0 1px var(--aus)}
-.nav a{display:flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 16px;border-radius:24px;text-decoration:none}
+/* Navigation: am Handy eine schwebende Leiste unten, am großen Bildschirm steht sie oben in der Kopfzeile */
+.nav{position:fixed;z-index:5;left:50%;translate:-50% 0;bottom:max(14px,env(safe-area-inset-bottom));border-radius:32px;background:var(--fl);display:flex;gap:4px;padding:6px;font-size:13px;font-weight:500;box-shadow:0 0 0 1px var(--aus),0 8px 24px rgba(27,26,46,.12)}
+.nav a{display:flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 20px;border-radius:24px;text-decoration:none}
 .nav a[aria-current]{background:var(--aus);color:var(--akzt);font-weight:600}
 .gast .nav{display:none}
 
@@ -195,19 +229,48 @@ button:disabled{opacity:.6}
 .blase{background:var(--fl);border-radius:22px;padding:14px 16px;font-size:15px;line-height:1.4;max-width:310px}
 .blase .von{font-size:12px;font-weight:500;color:var(--leise);margin-bottom:3px}
 .bilder{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.bildwitz{margin:0;background:#fff;color:#1B1A2E;border-radius:22px;padding:12px 8px 10px;text-align:center}
+.bildwitz{margin:0;background:var(--fl);border-radius:22px;padding:12px 8px 10px;text-align:center}
 .bildwitz .oben,.bildwitz figcaption{font-size:13px;font-weight:600}
 .bildwitz svg{display:block;width:100%;height:auto;stroke:none}
-.koerper{stroke:#1B1A2E;stroke-width:3}.gelb{fill:#CFC4FF}.blau{fill:#C5E1FF}
-.strich,.boden{fill:none;stroke:#1B1A2E;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.brille,.pupille{fill:#1B1A2E}.auge{fill:#fff;stroke:#1B1A2E;stroke-width:2.5}
-.tasse{fill:#fff;stroke:#1B1A2E;stroke-width:3}.tropf{fill:#C5E1FF;stroke:#1B1A2E;stroke-width:2}
-.wipp,.drueck,.tropf,.dampf{transform-box:fill-box;transform-origin:50% 100%}
+.mring{fill:none;stroke:var(--akz);stroke-width:9}
+.mring.loch{stroke:var(--strich);stroke-width:3;stroke-dasharray:7 8}
+.mpunkt{fill:var(--akz)}.mleer{fill:none;stroke:var(--strich);stroke-width:2;stroke-dasharray:3 3}
+.mauge{fill:var(--ink)}.mhohl{fill:var(--fl);stroke:var(--ink);stroke-width:2.5}
+.mstrich{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+.mtropf{fill:var(--s2)}
+.wipp,.bibber,.letzter{transform-box:fill-box;transform-origin:50% 50%}
 .fuss{border-top:1.5px solid var(--aus);padding-top:8px}
+
+/* Großer Bildschirm: breite Seite statt einer Handyspalte in der Mitte */
+@media (min-width:860px){
+  .app,.gast .app{max-width:1080px;padding:20px 32px 48px}
+  .kopf{height:52px;margin-bottom:18px}
+  .nav{position:static;translate:none;box-shadow:none;background:transparent;margin-right:auto;margin-left:18px;padding:0}
+  .nav a{height:44px}
+  .nav a[aria-current]{background:var(--fl)}
+  main{width:100%;max-width:640px;margin:0 auto}
+  main:has(>.zwei),main:has(>.lp){max-width:none}
+  .gross{font-size:36px}
+  .zwei{display:grid;grid-template-columns:360px minmax(0,1fr);gap:56px;align-items:start;margin-top:14px}
+  .zwei .ring{width:340px;height:340px;--b:13px;--h:30px;--r:-153px}
+  .zwei .mitte{inset:58px}
+  .zwei .titel:first-child{margin-top:0}
+  .zwei .kreise{justify-content:flex-start;gap:28px}
+  .lp{gap:96px;padding-top:28px}
+  .lp section:not(.fuss){display:grid;grid-template-columns:1fr 1fr;gap:72px;align-items:center}
+  .lp section:nth-child(even) .schau-teil{order:2}
+  .lp h1{font-size:64px;margin-top:0}
+  .lp h2{font-size:36px;margin-top:0}
+  .lp .lang{font-size:18px}
+  .lp .los{display:inline-flex;padding:0 28px}
+  .stups-bild .schau-teil{display:flex;justify-content:center}
+  .fuss{text-align:center;padding-top:40px}
+  .fuss .lang{margin-left:auto;margin-right:auto}
+}
 
 /* Bewegung nur, wenn sie erwünscht ist. Ohne sie steht alles an seinem Platz. */
 @media (prefers-reduced-motion:no-preference){
-  body,.karte,.punkte,.leer,.nav,.pille{transition:background-color .3s,color .3s}
+  body,.karte,.punkte,.leer,.nav{transition:background-color .3s,color .3s}
   .haken:active,.rund:active,.leicht:active,.abhak:active{transform:scale(.95)}
   .seg,.p{animation:rein .4s ease-out backwards;animation-delay:calc(var(--i,0)*18ms)}
   .seg.heute:not(.an){animation:rein .4s ease-out backwards,blink .8s ease-in-out 1s infinite alternate}
@@ -224,9 +287,10 @@ button:disabled{opacity:.6}
   .los svg{animation:schub 1.4s ease-in-out infinite}
   .lp section:not(.da) .seg{animation:none;opacity:0}
   .wipp{animation:wipp 2.4s ease-in-out infinite}
-  .drueck{animation:drueck .9s ease-in-out infinite}
-  .tropf{animation:tropf 1.3s ease-in infinite}.tropf.zwei{animation-delay:.4s}.tropf.drei{animation-delay:.8s}
-  .dampf{animation:dampf 2s ease-in-out infinite}
+  .bibber{animation:bibber .25s linear infinite}
+  .mtropf{animation:tropf 1.3s ease-in infinite}.mtropf.zwei{animation-delay:.4s}.mtropf.drei{animation-delay:.8s}
+  .mleer.letzter{animation:blink .5s ease-in-out infinite alternate}
+  .da .mpunkt{animation:plopp .4s ease-out backwards}
   .schalter input::after{transition:transform .15s}
   @keyframes rein{from{opacity:0}}
   @keyframes blink{to{opacity:.3}}
@@ -238,8 +302,7 @@ button:disabled{opacity:.6}
   @keyframes zitter{25%{translate:-4px 0;rotate:-3deg}50%{translate:4px 0;rotate:3deg}75%{translate:-2px 0}}
   @keyframes funkel{from{opacity:.25;scale:.8}}
   @keyframes schub{0%,100%{translate:0 0}50%{translate:4px 0}}
-  @keyframes wipp{0%,100%{rotate:-3deg}50%{rotate:3deg}}
-  @keyframes drueck{0%,100%{translate:0 0}50%{translate:0 9px}}
+  @keyframes wipp{0%,100%{rotate:-4deg}50%{rotate:4deg}}
+  @keyframes bibber{0%,100%{translate:-1.5px 0}50%{translate:1.5px 0}}
   @keyframes tropf{from{opacity:1;translate:0 0}to{opacity:0;translate:0 20px}}
-  @keyframes dampf{0%,100%{opacity:.2;translate:0 2px}50%{opacity:1;translate:0 -3px}}
 }
