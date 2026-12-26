@@ -174,6 +174,11 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
   };
   const jetztTag = heute(g.timezone, new Date(jetzt));
   if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
+  // Dieselbe Challenge gibt es in einem Zeitraum nur einmal, sonst steht sie nach einem doppelten Tipp zweimal da. Andere dürfen sich überschneiden.
+  const ende = plus(c.startDay, c.days - 1);
+  const gleiche = (await db.prepare('SELECT template, title, start_day, days FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
+    .find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
+  if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
   await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt).run();
   return c;
@@ -217,6 +222,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     const tag = heute(g.timezone, new Date(jetzt));
     const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(g.id).all()).results;
     for (const p of leute) p.ab = heute(g.timezone, new Date(p.joined_at));
+    g.leute = leute.length;
     const alle = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results;
     for (const zeile of alle) {
       const c = lies(zeile), nr = tagNr(c, tag);
@@ -236,7 +242,13 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     }
   }
   challenges.sort((a, b) => a.done - b.done);
-  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g) })), challenges, open: challenges.filter(c => !c.done).length };
+  // Was in jeder Gruppe läuft oder geplant ist, mit erstem und letztem Tag. Daraus liest die Oberfläche, ob ein Zeitraum schon belegt ist und ab wann nichts mehr ansteht.
+  for (const g of gruppen) {
+    g.tag = heute(g.timezone, new Date(jetzt));
+    g.plan = (await db.prepare('SELECT title, template, start_day, days FROM challenges WHERE group_id=? ORDER BY start_day, created_at').bind(g.id).all()).results
+      .map(c => ({ title: c.title, template: c.template, startDay: c.start_day, endDay: plus(c.start_day, c.days - 1) })).filter(c => c.endDay >= g.tag);
+  }
+  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan })), challenges, open: challenges.filter(c => !c.done).length };
 }
 
 // Streak-Kalender: die letzten Wochen (ab einem Montag) über alle Challenges. Ein Feld wird dunkler, je mehr an dem Tag abgehakt wurde.

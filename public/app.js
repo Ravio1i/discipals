@@ -238,7 +238,12 @@ function formular(titel, platz, knopfText, senden) {
   form.addEventListener('submit', e => { e.preventDefault(); senden(feld.value); });
   return form;
 }
-const neueGruppe = () => formular('Neue Gruppe', 'Name der Gruppe', 'Gruppe anlegen', name => tu(async () => { const g = await ruf('POST', '/api/groups', { name }); gewaehlt = g.id; }));
+// Neue Gruppe: Wer sie anlegt, landet direkt darin. Allein anfangen geht, einladen kann man später.
+function neueGruppe() {
+  const form = formular('Neue Gruppe', 'Name der Gruppe', 'Gruppe anlegen', name => tu(async () => { const g = await ruf('POST', '/api/groups', { name }); gewaehlt = g.id; neuAuf = false; location.hash = '#gruppen'; }));
+  form.append(el('p', 'wort hell', 'Du kannst allein starten und deine Leute später per Link einladen.'));
+  return form;
+}
 // Einladung: teilen, wo das Handy es kann, sonst kopieren
 function einladung(g, mehr) {
   const link = `${location.origin}/#join=${g.inviteCode}`, kasten = el('div', 'leer'), reihe = el('div', 'tun');
@@ -259,13 +264,68 @@ function sicher(text, frage, tun) {
   });
   return b;
 }
-function auswahl(g) {
+// Rechnen mit Kalendertagen (JJJJ-MM-TT), ohne Zeitzonen
+const tagPlus = (tag, n) => new Date(Date.parse(tag + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const tageBis = (von, bis) => Math.round((Date.parse(bis) - Date.parse(von)) / 864e5);
+const kurz = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+const monatName = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { month: 'long' });
+const monatLang = t => new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7), 0)).getUTCDate();
+// Wann eine neue Challenge starten kann: ab heute, als ganzer nächster Monat oder direkt nach der letzten geplanten
+function zeitraeume(g, p) {
+  const heute = g.today, erster = tagPlus(heute.slice(0, 8) + '01', monatLang(heute)), nach = g.plan.length ? tagPlus(g.plan.map(c => c.endDay).sort().at(-1), 1) : null;
+  const z = [{ text: 'Ab heute', startDay: heute, days: p.days || 31 }, { text: `Ganzer ${monatName(erster)}`, startDay: erster, days: monatLang(erster), monat: monatName(erster) }];
+  if (nach && nach > heute && nach !== erster) z.push({ text: 'Im Anschluss', startDay: nach, days: p.days || 31 });
+  for (const x of z) {
+    x.endDay = tagPlus(x.startDay, x.days - 1);
+    const dabei = g.plan.filter(c => c.startDay <= x.endDay && c.endDay >= x.startDay);
+    x.doppelt = dabei.some(c => c.template === p.id || c.title.toLowerCase() === p.title.toLowerCase());
+    x.dazu = x.doppelt ? [] : dabei;
+  }
+  return z;
+}
+// Rückfrage vor dem Start: nennt Gruppe und Zeitraum und sagt, wenn in der Zeit schon etwas läuft. Erst „Ja, hinzufügen“ legt die Challenge an.
+function frageStart(g, p) {
+  const d = el('dialog', 'frage'), wahl = el('div', 'optionen'), satz = el('p', 'satz'), warn = el('p', 'hinweis'), fehler = el('p', 'meldung'), zs = zeitraeume(g, p);
+  const ja = knopf('haken', 'Ja, hinzufügen', 'haken', async () => {
+    ja.disabled = true;
+    try { await ruf('POST', `/api/groups/${g.id}/challenges`, { template: p.id, startDay: z.startDay, days: z.days }); d.close(); await lade(); zeige(); }
+    catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
+  });
+  // Läuft gerade etwas, ist der Anschluss die naheliegende Wahl, sonst heute
+  let z = zs.find(x => !x.doppelt && !x.dazu.length) || zs.find(x => !x.doppelt) || zs[0];
+  const male = () => {
+    wahl.replaceChildren(...zs.map(x => {
+      const b = knopf('option', '', null, () => { z = x; male(); });
+      b.append(el('span', 'name', x.text), el('span', 'wort', `${kurz(x.startDay)} bis ${kurz(x.endDay)}`)); b.setAttribute('aria-pressed', String(x === z));
+      return b;
+    }));
+    satz.textContent = `Möchtest du „${p.title}“ wirklich ${z.monat ? `für ${z.monat}` : `vom ${kurz(z.startDay)} bis ${kurz(z.endDay)}`} zu ${g.name} hinzufügen?`;
+    warn.textContent = z.doppelt ? `„${p.title}“ läuft in dem Zeitraum schon. Such dir einen anderen Zeitraum aus.`
+      : z.dazu.length ? `In dem Zeitraum läuft schon ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}. „${p.title}“ käme zusätzlich dazu.` : '';
+    warn.hidden = !warn.textContent; ja.disabled = z.doppelt;
+  };
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+  const reihe = el('div', 'tun'); reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close()));
+  d.append(el('h2', '', 'Challenge hinzufügen'), satz, wahl, warn, fehler, reihe);
+  d.addEventListener('close', () => d.remove());
+  male(); document.body.append(d); d.showModal();
+}
+function auswahl(g, titel = `Neue Challenge für ${g.name}`, text = 'Such eine aus. Bevor sie startet, fragen wir nach dem Zeitraum.') {
   const kasten = el('div', 'leer'), liste = el('div', 'chips');
-  kasten.append(el('div', 'titel', `Challenge für ${g.name} starten`));
-  for (const p of pool) liste.append(knopf('chip', p.title, null, () => tu(() => ruf('POST', `/api/groups/${g.id}/challenges`, { template: p.id }))));
+  kasten.append(el('div', 'titel', titel), el('p', 'wort hell', text));
+  for (const p of pool) liste.append(knopf('chip', p.title, null, () => frageStart(g, p)));
   kasten.append(liste);
   return kasten;
 }
+// Hinweis, wenn in einer Gruppe nichts läuft oder die letzte Challenge in den nächsten Tagen endet und danach nichts geplant ist
+function ausblick(g) {
+  if (!g.plan.length) return g.can.edit ? auswahl(g, `${g.name} hat noch keine Challenge`) : hinweisKarte(`${g.name} hat noch keine Challenge`, 'Starten können sie in dieser Gruppe nur Admins.');
+  const ende = g.plan.map(c => c.endDay).sort().at(-1), rest = tageBis(g.today, ende);
+  if (rest > 7) return null;
+  const wann = rest === 0 ? 'Heute' : rest === 1 ? 'Morgen' : `Am ${kurz(ende)}`, titel = `${wann} endet die letzte Challenge von ${g.name}`;
+  return g.can.edit ? auswahl(g, titel, 'Für danach ist noch nichts geplant. Such etwas für den nächsten Zeitraum aus.') : hinweisKarte(titel, 'Für danach ist noch nichts geplant. Starten können neue Challenges in dieser Gruppe nur Admins.');
+}
+function hinweisKarte(titel, text) { const k = el('div', 'leer'); k.append(el('div', 'titel', titel), el('p', 'wort hell', text)); return k; }
 
 // Wer über einen Einladungslink kommt und sich erst anmelden muss, landet danach wieder bei der Einladung
 const MERK = 'einladung';
@@ -282,13 +342,13 @@ function heute() {
   } else if (cs.length === 1) teile.push(gruss(), ...gross(cs[0]));
   else if (cs.length) teile.push(gruss(), ...viele(cs));
   else {
-    const kasten = el('div', 'leer');
     teile.push(gruss());
-    kasten.append(el('h2', '', stand.groups.length ? 'Noch keine Challenge' : 'Noch keine Gruppe'), el('div', '', stand.groups.length ? 'Such unten eine aus dem Pool aus.' : 'Leg eine Gruppe an und lade deine Leute per Link ein.'));
-    teile.push(kasten);
+    const kommt = stand.groups.flatMap(g => g.plan.map(c => ({ ...c, gruppe: g.name }))).sort((a, b) => a.startDay < b.startDay ? -1 : 1)[0];
+    if (!stand.groups.length) teile.push(hinweisKarte('Noch keine Gruppe', 'Leg eine an, allein oder mit deinen Leuten. Oder lass dir einen Einladungslink schicken.'));
+    else if (kommt) teile.push(hinweisKarte(`„${kommt.title}“ startet am ${kurz(kommt.startDay)}`, `In ${kommt.gruppe}. Bis dahin gibt es hier nichts abzuhaken.`));
   }
   if (echt && !beitritt) {
-    for (const g of stand.groups) if (g.can.edit && !cs.some(c => c.group.id === g.id)) teile.push(auswahl(g));
+    for (const g of stand.groups) { const a = ausblick(g); if (a) teile.push(a); }
     if (!cs.length) for (const g of stand.groups) if (g.inviteCode) teile.push(einladung(g));
     if (!stand.groups.length) teile.push(neueGruppe());
   }
@@ -415,7 +475,6 @@ async function verwaltung(g, z) {
     teile.push(el('h2', 'titel', 'Challenges'), liste);
   }
   if (d.inviteCode) teile.push(einladung(d, sicher('Neuer Link', 'Alter Link gilt dann nicht mehr. Sicher?', () => tu(() => ruf('POST', `/api/groups/${g.id}/invite`, {})))));
-  else teile.push(el('p', 'hinweis', 'Einladen dürfen in dieser Gruppe nur Admins.'));
   if (d.can.admin) {
     const kasten = el('div', 'leer');
     const [el1, einladen] = schalter('Alle dürfen einladen', d.inviteBy === 'all'), [el2, aendern] = schalter('Alle dürfen Challenges starten und die Gruppe bearbeiten', d.editBy === 'all');
@@ -434,44 +493,49 @@ async function verwaltung(g, z) {
   teile.push(raus);
   return teile;
 }
-// Gruppen: eine Gruppe zur Zeit mit Kalender, Fotos und Leuten, dazu eine neue Challenge aus dem Pool oder mit eigenen Angaben
+// Gruppen: oben wechseln und neu anlegen, darunter eine Gruppe mit Einladen, Kalender, Fotos und Leuten, dazu neue Challenges
 const zustand = {};
-let gewaehlt = null;
+let gewaehlt = null, neuAuf = false;
 async function gruppen() {
-  if (!stand.groups.length) {
-    const kasten = el('div', 'leer');
-    kasten.append(el('h1', '', 'Noch keine Gruppe'), el('div', '', 'Leg eine an und lade deine Leute per Link ein. Oder lass dir einen Einladungslink schicken.'));
-    return seite.replaceChildren(kasten, neueGruppe());
-  }
+  if (!stand.groups.length) return seite.replaceChildren(el('h1', 'gross', 'Gruppen'), hinweisKarte('Noch keine Gruppe', 'Leg eine an, allein oder mit deinen Leuten. Oder lass dir einen Einladungslink schicken.'), neueGruppe());
   const g = stand.groups.find(x => x.id === gewaehlt) || stand.groups[0], teile = [];
   if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); meldung = ''; }
-  if (stand.groups.length > 1) {
-    const wahl = el('div', 'wahl breit rollt');
-    for (const x of stand.groups) {
-      const b = knopf('klein hell', x.name, null, () => { gewaehlt = x.id; zeige(); });
-      b.setAttribute('aria-pressed', String(x.id === g.id)); wahl.append(b);
-    }
-    teile.push(wahl);
+  // Wechseln und anlegen stehen immer ganz oben
+  const wahl = el('div', 'wahl breit rollt');
+  wahl.setAttribute('role', 'group'); wahl.setAttribute('aria-label', 'Gruppe wechseln');
+  for (const x of stand.groups) {
+    const b = knopf('klein hell', x.name, null, () => { gewaehlt = x.id; neuAuf = false; zeige(); });
+    b.setAttribute('aria-pressed', String(x.id === g.id && !neuAuf)); wahl.append(b);
   }
-  const z = zustand[g.id] ||= { tab: 'kalender', wer: 'ich', monat: null, tag: null, neu: false }, reiter = el('div', 'wahl breit');
-  for (const [tab, text] of [['kalender', 'Kalender'], ['fotos', 'Fotos'], ['leute', 'Leute']]) {
+  const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; zeige(); });
+  plus.setAttribute('aria-pressed', String(neuAuf)); wahl.append(plus);
+  teile.push(el('p', 'vor', stand.groups.length > 1 ? 'Deine Gruppen' : 'Deine Gruppe'), wahl);
+  if (neuAuf) { teile.push(neueGruppe()); if (location.hash === '#gruppen') seite.replaceChildren(...teile); return; }
+  const z = zustand[g.id] ||= { tab: 'kalender', wer: 'ich', monat: null, tag: null, neu: false, laden: false }, reiter = el('div', 'wahl breit'), kopf = el('div', 'gkopf'), name = el('div');
+  name.append(el('h1', 'gross', g.name), el('p', 'lage', g.members === 1 ? 'Nur du. Das geht ganz normal, einladen kannst du jederzeit.' : mz(g.members, 'Person', 'Leute')));
+  kopf.append(name);
+  if (g.inviteCode) { const b = knopf('haken', 'Einladen', 'plus', () => { z.laden = !z.laden; zeige(); }); b.setAttribute('aria-expanded', String(z.laden)); kopf.append(b); }
+  teile.push(kopf);
+  if (z.laden && g.inviteCode) teile.push(einladung(g));
+  if (!g.inviteCode) teile.push(el('p', 'hinweis', 'Einladen dürfen in dieser Gruppe nur Admins.'));
+  for (const [tab, text] of [['kalender', 'Kalender'], ['fotos', 'Fotos'], ['leute', 'Leute und Einstellungen']]) {
     const b = knopf('klein hell', text, null, () => { z.tab = tab; zeige(); });
     b.setAttribute('aria-pressed', String(z.tab === tab)); reiter.append(b);
   }
-  teile.push(el('h1', 'gross', g.name), reiter);
+  teile.push(reiter);
   if (z.tab === 'kalender') teile.push(await monat(g, z)); else if (z.tab === 'fotos') teile.push(...await fotoWand(g)); else teile.push(...await verwaltung(g, z));
   if (z.tab !== 'leute') {
-    if (!g.can.edit) teile.push(el('p', 'hinweis', 'Neue Challenges starten in dieser Gruppe nur Admins.'));
+    const a = ausblick(g);
+    if (!g.can.edit) teile.push(a || el('p', 'hinweis', 'Neue Challenges starten in dieser Gruppe nur Admins.'));
     else if (z.neu) teile.push(eigene(g, z));
     else {
-      const kasten = auswahl(g);
+      const kasten = a || auswahl(g);
       kasten.querySelector('.chips').append(knopf('chip dunkel', 'Eigene', 'plus', () => { z.neu = true; zeige(); }));
       teile.push(kasten);
     }
-  } else teile.push(neueGruppe());
+  }
   if (location.hash === '#gruppen') seite.replaceChildren(...teile);
 }
-// Profil: der Streak-Kalender. Je mehr an einem Tag abgehakt wurde, desto dunkler das Feld.
 // Passkey: Fingerabdruck oder Gesicht statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
 const b64 = p => btoa(String.fromCharCode(...new Uint8Array(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
