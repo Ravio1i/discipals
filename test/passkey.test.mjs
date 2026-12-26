@@ -14,8 +14,8 @@ function der(roh) {
 }
 async function aufbau() {
   const db = neueDb(), env = { DB: db };
-  await person(db, 'luka', 'Luka');
-  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('geheim'), 'luka', Date.now() + 6e4).run();
+  await person(db, 'lio', 'Lio');
+  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('geheim'), 'lio', Date.now() + 6e4).run();
   const ruf = (methode, pfad, body, { keks = true, ort = ORT } = {}) => worker.fetch(new Request(ort + pfad, {
     method: methode, body: body && JSON.stringify(body), headers: { origin: ort, ...(body ? { 'content-type': 'application/json' } : {}), ...(keks ? { cookie: '__Host-s=geheim' } : {}) } }), env);
   const paar = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);

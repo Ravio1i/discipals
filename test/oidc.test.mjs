@@ -35,7 +35,7 @@ function aufbau() {
   const zurueck = (name, { state, keks, code = 'c0de', user, ort = ORT }) => name === 'apple'
     ? worker.fetch(new Request(`${ort}/api/auth/apple/callback`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://appleid.apple.com', ...(keks ? { cookie: keks } : {}) }, body: new URLSearchParams({ code, state, ...(user ? { user } : {}) }) }), env)
     : worker.fetch(new Request(`${ort}/api/auth/google/callback?code=${code}&state=${state}`, { headers: keks ? { cookie: keks } : {} }), env);
-  const inhalt = (name, nonce, mehr = {}) => ({ iss: ISS[name], aud: AUD[name], sub: name + '-sub-1', exp: Math.floor(Date.now() / 1000) + 600, nonce, email: 'luka@example.com', email_verified: true, ...mehr });
+  const inhalt = (name, nonce, mehr = {}) => ({ iss: ISS[name], aud: AUD[name], sub: name + '-sub-1', exp: Math.floor(Date.now() / 1000) + 600, nonce, email: 'lio@example.com', email_verified: true, ...mehr });
   return { env, gesehen, zustand, start, zurueck, inhalt };
 }
 const sitzung = r => r.headers.getSetCookie().find(k => k.startsWith('__Host-s='));
@@ -59,13 +59,13 @@ test('der Start schickt mit Zustand, Einmal-Zahl und der Rückruf-Adresse des au
 test('Google: der Rückruf meldet an, legt ein Konto an und tauscht den Code mit Geheimnis und derselben Rückruf-Adresse', async () => {
   const { env, gesehen, zustand, start, zurueck, inhalt } = aufbau();
   const s = await start('google');
-  zustand.idToken = await token(inhalt('google', s.nonce, { name: 'Luka Kröger' }));
+  zustand.idToken = await token(inhalt('google', s.nonce, { name: 'Lio Kröger' }));
   const r = await zurueck('google', s);
   assert.deepEqual([r.status, r.headers.get('location')], [302, '/#heute']);
   assert.match(sitzung(r), /^__Host-s=[\w-]{40,}; Path=\/; Secure; HttpOnly; SameSite=Lax/);
   assert.ok(r.headers.getSetCookie().some(k => k.startsWith('__Host-o=;') && k.includes('Max-Age=0')));
   assert.deepEqual(Object.fromEntries(gesehen[0].body), { grant_type: 'authorization_code', code: 'c0de', redirect_uri: `${ORT}/api/auth/google/callback`, client_id: 'g-client', client_secret: 'g-geheim' });
-  assert.deepEqual(wer(env).map(u => u.name), ['Luka Kröger']);
+  assert.deepEqual(wer(env).map(u => u.name), ['Lio Kröger']);
   // Zweite Anmeldung: dasselbe Konto
   const s2 = await start('google');
   zustand.idToken = await token(inhalt('google', s2.nonce));
@@ -77,9 +77,9 @@ test('Apple: Formular-Rückruf von fremder Seite, Name aus dem Formular, Geheimn
   const { env, gesehen, zustand, start, zurueck, inhalt } = aufbau();
   const s = await start('apple');
   zustand.idToken = await token(inhalt('apple', s.nonce, { email_verified: 'true' }));
-  const r = await zurueck('apple', { ...s, user: JSON.stringify({ name: { firstName: 'Luka', lastName: 'K' } }) });
+  const r = await zurueck('apple', { ...s, user: JSON.stringify({ name: { firstName: 'Lio', lastName: 'K' } }) });
   assert.equal(r.headers.get('location'), '/#heute');
-  assert.deepEqual(wer(env).map(u => u.name), ['Luka K']);
+  assert.deepEqual(wer(env).map(u => u.name), ['Lio K']);
   const [kopf, koerper, sig] = gesehen[0].body.get('client_secret').split('.'), lies = t => JSON.parse(Buffer.from(t, 'base64url'));
   assert.deepEqual(lies(kopf), { alg: 'ES256', kid: 'KEY1234567' });
   const c = lies(koerper);
