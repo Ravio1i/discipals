@@ -1,9 +1,10 @@
 // Kein Build: der Browser lädt diese Datei direkt.
 const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
-const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
+const BILD = { kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
 const seite = document.getElementById('seite'), konto = document.getElementById('konto');
-let ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
+const zustand = {};
+let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
 
 // Hell oder dunkel: Die Wahl bleibt auf dem Gerät gespeichert. Ist der Speicher gesperrt, gilt sie bis zum Schließen.
 function thema(wahl) {
@@ -100,7 +101,8 @@ function karte(p, nr) {
   const bild = el('div', 'bild', p.name[0].toUpperCase()); bild.style.background = FARBEN[nr % FARBEN.length]; bild.setAttribute('aria-hidden', 'true');
   const text = el('div', 'text'), name = el('div', 'name');
   name.append(el('span', '', p.me ? 'Du' : p.name), el('span', 'zeit', uhr(p.at)));
-  text.append(name, el('div', 'wort', p.note || (p.photo ? 'Mit Foto.' : 'Abgehakt.')));
+  text.append(name, el('div', 'wort', p.slip ? `Ausnahme: ${p.note}` : p.note || (p.photo ? 'Mit Foto.' : 'Abgehakt.')));
+  if (p.slip) li.classList.add('riss');
   li.append(bild, text);
   if (p.photo) li.append(foto(p.photo, p.me ? 'dir' : p.name));
   return li;
@@ -118,7 +120,7 @@ function leute(c) {
   if (!c.members.some(p => p.done)) return [];
   const liste = el('ul', 'liste');
   c.members.forEach((p, i) => { if (p.done) liste.append(karte(p, i)); });
-  return [el('h2', 'titel', 'Heute abgehakt'), liste];
+  return [el('h2', 'titel', c.kind === 'anti' ? `Für gestern geantwortet` : 'Heute abgehakt'), liste];
 }
 // Das Kommentarfeld klappt nur auf, wenn man es will
 function kommentar(c) {
@@ -132,7 +134,7 @@ function kommentar(c) {
 }
 
 // Zustand eines Tages der Challenge für eine Person: abgehakt, verpasst, noch nicht dabei, heute oder noch nicht dran
-const tagArt = (c, p, t) => t === c.day - 1 ? 'heute' + (p.done ? ' an' : '') : t >= c.day ? 'kommt' : p.days?.[t] === '1' ? 'an' : p.days?.[t] === '-' ? 'vor' : 'aus';
+const tagArt = (c, p, t) => t === c.day - 1 ? 'heute' + (p.slip ? ' riss' : p.done ? ' an' : '') : t >= c.day ? 'kommt' : p.days?.[t] === '1' ? 'an' : p.days?.[t] === 'x' ? 'riss' : p.days?.[t] === '-' ? 'vor' : 'aus';
 // Der Ring: ein Strich pro Tag der Challenge, oben geht es los. Bei sehr langen Challenges teilen sich mehrere Tage einen Strich.
 function ring(c, ich) {
   const n = Math.min(c.days, 60), r = el('div', 'ring' + (n > 40 ? ' viele' : '')), striche = el('div', 'huelle');
@@ -148,23 +150,38 @@ function ring(c, ich) {
 }
 // Abhaken: ein Tipp auf den Haken genau in der Mitte des Rings. Steht für sich, damit sich die Art des Abhakens leicht tauschen lässt.
 function abhakFlaeche(c) {
-  const b = el('button', 'abhak' + (c.done ? ' voll' : '')), wahl = c.needsPhoto && !c.done ? fotoWahl(c) : null;
-  b.type = 'button'; b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 20 20">${BILD.haken}</svg>`;
-  b.setAttribute('aria-label', c.done ? `${c.title}: heute geschafft` : c.needsPhoto ? `${c.title} mit Foto abhaken` : `${c.title} für heute abhaken`);
+  const ich = c.members.find(p => p.me), anti = c.kind === 'anti';
+  const b = el('button', 'abhak' + (ich?.slip ? ' riss' : c.done && !c.waiting ? ' voll' : '')), wahl = c.needsPhoto && !c.done ? fotoWahl(c) : null;
+  b.type = 'button'; b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 20 20">${ich?.slip ? BILD.kreuz : BILD.haken}</svg>`;
+  b.setAttribute('aria-label', c.waiting ? `${c.title}: morgen bestätigst du den ersten Tag` : ich?.slip ? `${c.title}: gestern nicht geschafft` : anti ? (c.done ? `${c.title}: gestern geschafft` : `${c.title}: gestern geschafft, bestätigen`) : c.done ? `${c.title}: heute geschafft` : c.needsPhoto ? `${c.title} mit Foto abhaken` : `${c.title} für heute abhaken`);
   if (c.done) b.disabled = true; else b.addEventListener('click', () => wahl ? wahl.click() : hakeAb(c));
   return wahl ? [b, wahl] : [b];
+}
+// Anti-Challenge: Gestern hat es nicht geklappt. Die Ausnahme braucht einen Grund, die Gruppe sieht ihn.
+function frageAusnahme(c) {
+  const d = el('dialog', 'frage'), form = el('form'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), ja = el('button', 'haken', 'Ausnahme eintragen');
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true; ja.type = 'submit';
+  form.append(el('h2', '', c.title), el('p', 'satz', 'Gestern nicht geschafft?'), el('p', 'wort hell', 'Passiert. Trag kurz ein, warum. Die Gruppe sieht die Ausnahme, und deine Serie beginnt neu.'));
+  const grund = feld(form, 'Was war los?', 'text', '', { maxLength: 200, required: true, placeholder: 'z. B. Omas Sonntagsbraten' });
+  reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close())); form.append(reihe, fehler); d.append(form);
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); ja.disabled = true;
+    try { if (echt) await ruf('PUT', `/api/challenges/${c.id}/checkin`, { slip: true, note: grund.value }); d.close(); await lade(); zeige(); }
+    catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
+  });
+  d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
 }
 // Ein Kreis pro Person: Der Bogen zeigt, wie viele ihrer Tage sie geschafft hat, die Mitte ist voll, wenn sie heute schon hat
 function kreise(c, sag) {
   const reihe = el('div', 'kreise'), U = 2 * Math.PI * 22;
   for (const p of c.members) {
     const eigene = [...p.days || ''].filter(z => z !== '-').length || 1, geschafft = [...p.days || ''].filter(z => z === '1').length;
-    const b = el('button', 'person' + (p.done ? ' da' : '')), wer = p.me ? 'Du' : p.name;
+    const b = el('button', 'person' + (p.slip ? ' riss' : p.done ? ' da' : '')), wer = p.me ? 'Du' : p.name;
     b.type = 'button';
     b.innerHTML = `<svg class="bogen" viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="22"/><circle class="voll" cx="27" cy="27" r="22" transform="rotate(-90 27 27)" stroke-dasharray="${(geschafft / eigene * U).toFixed(1)} ${U.toFixed(1)}"/></svg>`;
     b.append(el('span', 'kern', p.me ? 'Du' : p.name[0].toUpperCase()), el('span', 'wie', wer), el('span', 'anteil', `${geschafft}/${eigene}`));
     b.setAttribute('aria-label', `${wer}: heute ${p.done ? 'abgehakt' : 'noch offen'}, ${geschafft} von ${mz(eigene, 'Tag', 'Tagen')} geschafft${p.done || p.me ? '' : ', anstupsen'}`);
-    b.addEventListener('click', () => p.done ? sag(`${wer}, ${uhr(p.at)} Uhr: ${p.note || (p.photo ? 'mit Foto abgehakt.' : 'abgehakt.')}`) : p.me ? sag('Du fehlst noch. Tipp auf den Haken im Ring.') : stupse(c, p, sag, b));
+    b.addEventListener('click', () => p.done ? sag(`${wer}, ${uhr(p.at)} Uhr: ${p.slip ? `Ausnahme. ${p.note}` : p.note || (p.photo ? 'mit Foto abgehakt.' : 'abgehakt.')}`) : p.me ? sag('Du fehlst noch. Tipp auf den Haken im Ring.') : stupse(c, p, sag, b));
     reihe.append(b);
   }
   return reihe;
@@ -187,7 +204,7 @@ function punktkarte(c) {
 // Begrüßung mit Namen, darunter steht, was heute noch offen ist
 function gruss() {
   const cs = stand.challenges, offen = cs.filter(c => !c.done), kasten = el('div', 'gruss'), lage = el('p', 'lage');
-  const was = c => c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title;
+  const was = c => c.kind === 'anti' ? `${c.title} für gestern` : c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title;
   lage.textContent = !cs.length ? 'Heute steht noch nichts an.' : !offen.length ? 'Heute ist alles abgehakt.'
     : offen.length === 1 ? `Heute noch offen: ${was(offen[0])}` : `Heute noch offen: ${offen.length} von ${cs.length} Challenges`;
   kasten.append(el('h1', 'gross', ich?.name ? `Hallo ${ich.name}` : 'Hallo'), lage);
@@ -196,23 +213,31 @@ function gruss() {
   return kasten;
 }
 // Eine Challenge: links der Ring mit Haken, rechts (am Handy darunter) die Leute und die Punktkarte
-function gross(c) {
+function gross(c, ueber = c.group.name) {
   const ich = c.members.find(p => p.me), sagt = el('p', 'sagt'), sag = t => { sagt.textContent = t; };
   sagt.setAttribute('role', 'status');
   const r = ring(c, ich), mitte = el('div', 'mitte'), worum = el('div', 'worum');
-  worum.append(c.target > 0 ? c.unit || c.title : c.title, el('br'), `Tag ${c.day} von ${c.days}`);
-  mitte.append(el('div', 'zahl', c.target > 0 ? String(c.target) : String(c.day)), ...abhakFlaeche(c), worum);
+  const anti = c.kind === 'anti';
+  worum.append(c.target > 0 ? c.unit || c.title : c.title, el('br'), c.waiting ? 'ab morgen bestätigen' : anti ? `Gestern, Tag ${c.day} von ${c.days}` : `Tag ${c.day} von ${c.days}`);
+  mitte.append(el('div', 'zahl', c.target > 0 ? String(c.target) : String(c.day || 1)), ...abhakFlaeche(c), worum);
   r.append(mitte);
   if (frisch === c.id) { frisch = null; r.classList.add('jubel'); }
   const links = el('div', 'spalte'), rechts = el('div', 'spalte'), zwei = el('div', 'zwei');
-  links.append(el('h2', 'unsichtbar', `${c.title}, Tag ${c.day} von ${c.days}`), el('p', 'vor mittig', c.group.name), r);
-  if (c.done) {
+  links.append(el('h2', 'unsichtbar', `${c.title}, Tag ${c.day} von ${c.days}`), el('p', 'vor mittig', ueber), r);
+  if (c.waiting) links.append(el('p', 'hinweis mittig', 'Läuft seit heute. Morgen bestätigst du, ob du den ersten Tag geschafft hast.'));
+  else if (anti && !c.done) {
     const tun = el('div', 'tun mittig');
-    tun.append(knopf('leicht', 'Kommentar', 'wort', () => { schreibt = schreibt === c.id ? null : c.id; zeige(); }), fotoKnopf(c, 'leicht', 'Foto'), knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
+    tun.append(el('span', 'frag', 'Gestern geschafft? Tipp auf den Haken.'), knopf('leicht', 'Nicht geschafft', 'kreuz', () => frageAusnahme(c)));
+    links.append(tun);
+  } else if (c.done) {
+    const tun = el('div', 'tun mittig');
+    if (!ich?.slip) tun.append(knopf('leicht', 'Kommentar', 'wort', () => { schreibt = schreibt === c.id ? null : c.id; zeige(); }));
+    if (!anti) tun.append(fotoKnopf(c, 'leicht', 'Foto'));
+    tun.append(knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
     links.append(tun);
     if (schreibt === c.id) links.append(kommentar(c));
   }
-  rechts.append(el('h2', 'titel', `Heute · ${c.members.filter(p => p.done).length} von ${c.members.length} haben schon`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
+  rechts.append(el('h2', 'titel', c.waiting ? 'Wer dabei ist' : `${anti ? 'Gestern' : 'Heute'} · ${c.members.filter(p => p.done).length} von ${c.members.length} haben ${anti ? 'geantwortet' : 'schon'}`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
   zwei.append(links, rechts);
   return [zwei];
 }
@@ -223,8 +248,11 @@ function viele(cs) {
     const li = el('li', 'gruppe' + (c.done ? ' erledigt' : '')), text = el('div', 'text');
     text.append(el('div', 'wer', `${c.group.name} · Tag ${c.day} von ${c.days}`), el('div', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title),
       el('div', 'wort', `${c.members.filter(p => p.done).length} von ${c.members.length} haben schon · Streak ${c.streak}`));
-    li.append(text, c.done ? knopf('link', 'Rückgängig', null, () => nimmZurueck(c)) : c.needsPhoto ? fotoKnopf(c, 'rund voll', '') : knopf('rund voll', '', 'haken', () => hakeAb(c)));
-    if (!c.done && !c.needsPhoto) li.lastChild.setAttribute('aria-label', `${c.title} abhaken`);
+    if (c.kind === 'anti') text.querySelector('.was').textContent = c.waiting ? `${c.title}: ab morgen` : `Gestern: ${c.title}?`;
+    if (c.kind === 'anti' && !c.done) { const nein = knopf('rund', '', 'kreuz', () => frageAusnahme(c)); nein.setAttribute('aria-label', `${c.title}: gestern nicht geschafft`); li.append(text, nein); }
+    else li.append(text);
+    if (!c.waiting) li.append(c.done ? knopf('link', 'Rückgängig', null, () => nimmZurueck(c)) : c.needsPhoto ? fotoKnopf(c, 'rund voll', '') : knopf('rund voll', '', 'haken', () => hakeAb(c)));
+    if (!c.done && !c.needsPhoto) li.lastChild.setAttribute('aria-label', c.kind === 'anti' ? `${c.title}: gestern geschafft` : `${c.title} abhaken`);
     liste.append(li);
   }
   return [liste];
@@ -238,10 +266,54 @@ function formular(titel, platz, knopfText, senden) {
   form.addEventListener('submit', e => { e.preventDefault(); senden(feld.value); });
   return form;
 }
-// Neue Gruppe: Wer sie anlegt, landet direkt darin. Allein anfangen geht, einladen kann man später.
+// Neue Gruppe in drei Schritten: Name, wie die Gruppe läuft, Challenge für den ersten Zeitraum.
+// Vorausgewählt ist das Übliche (monatlich, alle dürfen einladen), alles lässt sich später in der Gruppe ändern.
+let entwurf = null;
 function neueGruppe() {
-  const form = formular('Neue Gruppe', 'Name der Gruppe', 'Gruppe anlegen', name => tu(async () => { const g = await ruf('POST', '/api/groups', { name }); gewaehlt = g.id; neuAuf = false; location.hash = '#gruppen'; }));
-  form.append(el('p', 'wort hell', 'Du kannst allein starten und deine Leute später per Link einladen.'));
+  const e = entwurf ||= { schritt: 1, name: '', monatlich: true, tage: 14, alle: true, vorlage: null };
+  const form = el('form', 'leer fuehrung'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), weiter = el('button', 'haken', e.schritt < 3 ? 'Weiter' : 'Gruppe anlegen');
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true; weiter.type = 'submit';
+  const stufen = el('div', 'stufen'); stufen.setAttribute('aria-label', `Schritt ${e.schritt} von 3`); stufen.setAttribute('role', 'img');
+  for (let i = 1; i <= 3; i++) stufen.append(el('span', i <= e.schritt ? 'an' : ''));
+  form.append(stufen);
+  let lies = () => {};
+  if (e.schritt === 1) {
+    form.append(el('h2', '', 'Wie heißt eure Gruppe?'), el('p', 'wort hell', 'Du kannst allein starten und deine Leute später per Link einladen.'));
+    const name = feld(form, 'Name der Gruppe', 'text', e.name, { maxLength: 40, required: true, placeholder: 'z. B. Die Sofahelden' });
+    lies = () => { e.name = name.value; };
+  } else if (e.schritt === 2) {
+    form.append(el('h2', '', 'Wie läuft eure Gruppe?'), el('p', 'wort hell', 'So machen es die meisten. Du kannst es später in der Gruppe ändern.'));
+    const [ml, monatlich] = schalter('Monatliche Challenges', e.monatlich), [al, alle] = schalter('Alle dürfen einladen', e.alle), eigen = el('div', 'eigen-takt');
+    const tage = feld(eigen, 'Neuer Zeitraum alle so viele Tage', 'number', e.tage, { min: 2, max: 366, required: true, inputMode: 'numeric' });
+    eigen.append(el('p', 'wort hell', 'Zum Beispiel 7 für jede Woche oder 14 für alle zwei Wochen.'));
+    eigen.hidden = e.monatlich; tage.disabled = e.monatlich;
+    monatlich.addEventListener('change', () => { eigen.hidden = monatlich.checked; tage.disabled = monatlich.checked; });
+    form.append(ml, el('p', 'wort hell unter', 'Jeden Monat eine neue Runde. Wer mitten im Monat startet, macht bis zum Monatsende.'), eigen, al, el('p', 'wort hell unter', 'Ausgeschaltet laden nur Admins ein.'));
+    lies = () => { e.monatlich = monatlich.checked; e.alle = alle.checked; if (!e.monatlich) e.tage = +tage.value; };
+  } else {
+    const heute = new Date().toLocaleDateString('en-CA'), ende = e.monatlich ? tagPlus(heute.slice(0, 8) + '01', monatLang(heute) - 1) : tagPlus(heute, e.tage - 1), liste = el('div', 'chips');
+    form.append(el('h2', '', 'Was ist eure Challenge für den ersten Zeitraum?'), el('p', 'wort hell', `Der erste Zeitraum geht von heute bis ${kurz(ende)}.`));
+    const male = () => liste.replaceChildren(...pool.map(p => { const b = knopf('chip', p.title, null, () => { e.vorlage = e.vorlage === p.id ? null : p.id; male(); }); b.setAttribute('aria-pressed', String(e.vorlage === p.id)); return b; }));
+    male();
+    form.append(liste, el('p', 'wort hell', 'Nichts dabei? Leg die Gruppe ohne Challenge an und starte danach eine eigene.'));
+    lies = () => { weiter.textContent = e.vorlage ? 'Gruppe anlegen' : 'Gruppe ohne Challenge anlegen'; };
+    liste.addEventListener('click', () => lies()); lies();
+  }
+  if (e.schritt > 1) reihe.append(knopf('link', 'Zurück', null, () => { lies(); e.schritt--; zeige(); }));
+  reihe.append(weiter);
+  if (stand.groups.length) reihe.append(knopf('link', 'Abbrechen', null, () => { entwurf = null; neuAuf = false; zeige(); }));
+  form.append(reihe, fehler);
+  form.addEventListener('submit', async x => {
+    x.preventDefault(); lies();
+    if (e.schritt < 3) { e.schritt++; return zeige(); }
+    weiter.disabled = true;
+    try {
+      const g = await ruf('POST', '/api/groups', { name: e.name, period: e.monatlich ? 'month' : 'days', periodDays: e.monatlich ? undefined : e.tage, inviteBy: e.alle ? 'all' : 'admins', challenge: e.vorlage ? { template: e.vorlage } : undefined });
+      // Danach direkt in die neue Gruppe, mit offenem Einladungslink
+      entwurf = null; neuAuf = false; gewaehlt = g.id; zustand[g.id] = { tab: 'kalender', wer: 'ich', monat: null, tag: null, neu: false, laden: true };
+      await lade(); location.hash === '#gruppen' ? zeige() : (location.hash = '#gruppen');
+    } catch (f) { fehler.textContent = f.message; fehler.hidden = false; weiter.disabled = false; }
+  });
   return form;
 }
 // Einladung: teilen, wo das Handy es kann, sonst kopieren
@@ -270,62 +342,115 @@ const tageBis = (von, bis) => Math.round((Date.parse(bis) - Date.parse(von)) / 8
 const kurz = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
 const monatName = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { month: 'long' });
 const monatLang = t => new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7), 0)).getUTCDate();
-// Wann eine neue Challenge starten kann: ab heute, als ganzer nächster Monat oder direkt nach der letzten geplanten
+// Ein Zeitraum in Worten: der Monat, wenn er genau einen Kalendermonat füllt, sonst von bis
+const ganzerMonat = z => z.start.slice(8) === '01' && z.start.slice(0, 7) === z.end.slice(0, 7) && tagPlus(z.end, 1).slice(8) === '01';
+const zeitText = z => ganzerMonat(z) ? monatName(z.start) : `${kurz(z.start)} bis ${kurz(z.end)}`;
+// Wann eine neue Challenge laufen kann: im laufenden Zeitraum der Gruppe (dann von heute bis zu dessen Ende) oder im nächsten
 function zeitraeume(g, p) {
-  const heute = g.today, erster = tagPlus(heute.slice(0, 8) + '01', monatLang(heute)), nach = g.plan.length ? tagPlus(g.plan.map(c => c.endDay).sort().at(-1), 1) : null;
-  const z = [{ text: 'Ab heute', startDay: heute, days: p.days || 31 }, { text: `Ganzer ${monatName(erster)}`, startDay: erster, days: monatLang(erster), monat: monatName(erster) }];
-  if (nach && nach > heute && nach !== erster) z.push({ text: 'Im Anschluss', startDay: nach, days: p.days || 31 });
+  const z = g.periods.map((x, n) => ({ period: n, startDay: n ? x.start : g.today, endDay: x.end, text: n ? `Nächster Zeitraum` : 'Jetzt' }));
   for (const x of z) {
-    x.endDay = tagPlus(x.startDay, x.days - 1);
+    x.monat = ganzerMonat({ start: x.startDay, end: x.endDay }) ? monatName(x.startDay) : null;
     const dabei = g.plan.filter(c => c.startDay <= x.endDay && c.endDay >= x.startDay);
-    x.doppelt = dabei.some(c => c.template === p.id || c.title.toLowerCase() === p.title.toLowerCase());
+    x.doppelt = dabei.some(c => (p.id && c.template === p.id) || c.title.toLowerCase() === p.title.toLowerCase());
     x.dazu = x.doppelt ? [] : dabei;
   }
   return z;
 }
-// Rückfrage vor dem Start: nennt Gruppe und Zeitraum und sagt, wenn in der Zeit schon etwas läuft. Erst „Ja, hinzufügen“ legt die Challenge an.
-function frageStart(g, p) {
-  const d = el('dialog', 'frage'), wahl = el('div', 'optionen'), satz = el('p', 'satz'), warn = el('p', 'hinweis'), fehler = el('p', 'meldung'), zs = zeitraeume(g, p);
-  const ja = knopf('haken', 'Ja, hinzufügen', 'haken', async () => {
-    ja.disabled = true;
-    try { await ruf('POST', `/api/groups/${g.id}/challenges`, { template: p.id, startDay: z.startDay, days: z.days }); d.close(); await lade(); zeige(); }
-    catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
-  });
-  // Läuft gerade etwas, ist der Anschluss die naheliegende Wahl, sonst heute
-  let z = zs.find(x => !x.doppelt && !x.dazu.length) || zs.find(x => !x.doppelt) || zs[0];
+// Neue Challenge in Schritten: Was (aus der Liste oder eine eigene), bei einer eigenen die Art und die Einzelheiten, dann der Zeitraum.
+// Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
+function neueChallenge(g, lieber = null) {
+  const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null };
+  const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   const male = () => {
-    wahl.replaceChildren(...zs.map(x => {
-      const b = knopf('option', '', null, () => { z = x; male(); });
-      b.append(el('span', 'name', x.text), el('span', 'wort', `${kurz(x.startDay)} bis ${kurz(x.endDay)}`)); b.setAttribute('aria-pressed', String(x === z));
-      return b;
-    }));
-    satz.textContent = `Möchtest du „${p.title}“ wirklich ${z.monat ? `für ${z.monat}` : `vom ${kurz(z.startDay)} bis ${kurz(z.endDay)}`} zu ${g.name} hinzufügen?`;
-    warn.textContent = z.doppelt ? `„${p.title}“ läuft in dem Zeitraum schon. Such dir einen anderen Zeitraum aus.`
-      : z.dazu.length ? `In dem Zeitraum läuft schon ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}. „${p.title}“ käme zusätzlich dazu.` : '';
-    warn.hidden = !warn.textContent; ja.disabled = z.doppelt;
+    const kopf = el('h2', '', `Neue Challenge für ${g.name}`), teile = [kopf];
+    if (e.schritt === 'was') {
+      teile.push(el('p', 'satz', 'Was macht ihr?'));
+      for (const [art, titel, text] of [['streak', 'Etwas tun', 'Streak-Challenge: jeden Tag machen und abhaken.'], ['anti', 'Etwas lassen', 'Anti-Challenge: Am nächsten Tag bestätigst du, ob du es geschafft hast.']]) {
+        const liste = el('div', 'chips');
+        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { e.p = p; e.schritt = 'wann'; male(); }));
+        teile.push(el('div', 'marke oben', titel), el('p', 'wort hell', text), liste);
+      }
+      const reihe = el('div', 'tun'); reihe.append(knopf('leicht', 'Eigene Challenge', 'plus', () => { e.schritt = 'eigen'; male(); }), knopf('link', 'Abbrechen', null, () => d.close()));
+      teile.push(reihe);
+    } else if (e.schritt === 'eigen') {
+      const form = el('form'), x = e.eigen, arten = el('div', 'optionen'), mehr = el('div');
+      form.append(el('p', 'satz', 'Eure eigene Challenge'));
+      const titel = feld(form, 'Name', 'text', x.title, { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
+      const paar = el('div', 'paar'), l2 = el('div'), r2 = el('div');
+      const menge = feld(l2, 'Zahl am ersten Tag', 'number', x.startAmount, { min: 0, max: 1000000, inputMode: 'numeric', placeholder: 'leer: nur abhaken' });
+      const schritt = feld(r2, 'Jeden Tag mehr', 'number', x.step, { min: 0, max: 100000, inputMode: 'numeric', placeholder: '0' });
+      paar.append(l2, r2); mehr.append(paar);
+      const einheit = feld(mehr, 'Einheit', 'text', x.unit, { maxLength: 20, placeholder: 'z. B. Stockwerke' });
+      const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Necken erlaubt', x.teasing);
+      mehr.append(fl);
+      const lies = () => Object.assign(x, { title: titel.value, startAmount: menge.value, step: schritt.value, unit: einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
+      const zeigArt = () => { arten.replaceChildren(wahlKnopf('Streak-Challenge', 'Jeden Tag machen und abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Anti-Challenge', 'Etwas lassen, am nächsten Tag bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
+      zeigArt();
+      const weiter = el('button', 'haken', 'Weiter'), reihe = el('div', 'tun'); weiter.type = 'submit';
+      reihe.append(knopf('link', 'Zurück', null, () => { lies(); e.schritt = 'was'; male(); }), weiter);
+      form.append(el('div', 'marke oben', 'Art'), arten, mehr, nl, reihe);
+      form.addEventListener('submit', ev => { ev.preventDefault(); lies(); e.p = { title: x.title.trim(), eigen: true, kind: x.kind }; e.schritt = 'wann'; male(); });
+      teile.push(form);
+    } else {
+      const zs = zeitraeume(g, e.p), wahl = el('div', 'optionen'), warn = el('p', 'hinweis'), fehler = el('p', 'meldung'), reihe = el('div', 'tun');
+      e.z = zs.find(x => x.period === e.z?.period) || zs.find(x => x.period === lieber && !x.doppelt) || zs.find(x => !x.doppelt && !x.dazu.length) || zs.find(x => !x.doppelt) || zs[0];
+      const z = e.z, anti = (e.p.kind || 'streak') === 'anti';
+      for (const x of zs) wahl.append(wahlKnopf(x.text, x.startDay === x.endDay ? `nur ${kurz(x.startDay)}` : `${x.period ? kurz(x.startDay) : 'heute'} bis ${kurz(x.endDay)}`, x === z, () => { e.z = x; male(); }));
+      warn.textContent = z.doppelt ? `„${e.p.title}“ läuft in dem Zeitraum schon. Such dir einen anderen aus.`
+        : z.dazu.length ? `In dem Zeitraum läuft schon ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}. „${e.p.title}“ käme zusätzlich dazu.` : '';
+      warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+      const ja = knopf('haken', 'Ja, hinzufügen', 'haken', async () => {
+        ja.disabled = true;
+        const x = e.eigen, was = e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id };
+        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, period: z.period }); d.close(); await lade(); zeige(); }
+        catch (f) { fehler.textContent = f.message; fehler.hidden = false; ja.disabled = false; }
+      });
+      ja.disabled = z.doppelt;
+      reihe.append(knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }), ja, knopf('link', 'Abbrechen', null, () => d.close()));
+      teile.push(el('p', 'satz', `Möchtest du „${e.p.title}“ wirklich ${z.monat ? `für ${z.monat}` : `vom ${kurz(z.startDay)} bis ${kurz(z.endDay)}`} hinzufügen?`),
+        el('p', 'wort hell', anti ? 'Anti-Challenge: Ihr bestätigt jeden Tag den Tag davor. Wer es nicht schafft, trägt eine Ausnahme mit Grund ein.' : 'Streak-Challenge: Jeden Tag abhaken, alle sehen, wer schon hat.'), wahl, warn, fehler, reihe);
+    }
+    d.replaceChildren(...teile);
   };
-  fehler.setAttribute('role', 'alert'); fehler.hidden = true;
-  const reihe = el('div', 'tun'); reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close()));
-  d.append(el('h2', '', 'Challenge hinzufügen'), satz, wahl, warn, fehler, reihe);
   d.addEventListener('close', () => d.remove());
   male(); document.body.append(d); d.showModal();
 }
-function auswahl(g, titel = `Neue Challenge für ${g.name}`, text = 'Such eine aus. Bevor sie startet, fragen wir nach dem Zeitraum.') {
-  const kasten = el('div', 'leer'), liste = el('div', 'chips');
-  kasten.append(el('div', 'titel', titel), el('p', 'wort hell', text));
-  for (const p of pool) liste.append(knopf('chip', p.title, null, () => frageStart(g, p)));
-  kasten.append(liste);
+// Knopf „Neue Challenge“ mit einer Zeile dazu, warum er da steht
+function planen(g, titel, text, lieber = null) {
+  const kasten = hinweisKarte(titel, text);
+  kasten.append(knopf('haken schmal', 'Neue Challenge', 'plus', () => neueChallenge(g, lieber)));
   return kasten;
 }
 // Hinweis, wenn in einer Gruppe nichts läuft oder die letzte Challenge in den nächsten Tagen endet und danach nichts geplant ist
 function ausblick(g) {
-  if (!g.plan.length) return g.can.edit ? auswahl(g, `${g.name} hat noch keine Challenge`) : hinweisKarte(`${g.name} hat noch keine Challenge`, 'Starten können sie in dieser Gruppe nur Admins.');
+  if (!g.plan.length) return g.can.edit ? planen(g, `${g.name} hat noch keine Challenge`, 'Such aus, was ihr macht. Es geht von heute bis zum Ende des Zeitraums.', 0) : hinweisKarte(`${g.name} hat noch keine Challenge`, 'Starten können sie in dieser Gruppe nur Admins.');
   const ende = g.plan.map(c => c.endDay).sort().at(-1), rest = tageBis(g.today, ende);
   if (rest > 7) return null;
   const wann = rest === 0 ? 'Heute' : rest === 1 ? 'Morgen' : `Am ${kurz(ende)}`, titel = `${wann} endet die letzte Challenge von ${g.name}`;
-  return g.can.edit ? auswahl(g, titel, 'Für danach ist noch nichts geplant. Such etwas für den nächsten Zeitraum aus.') : hinweisKarte(titel, 'Für danach ist noch nichts geplant. Starten können neue Challenges in dieser Gruppe nur Admins.');
+  return g.can.edit ? planen(g, titel, 'Für danach ist noch nichts geplant. Such jetzt schon aus, womit es weitergeht.', 1) : hinweisKarte(titel, 'Für danach ist noch nichts geplant. Starten können neue Challenges in dieser Gruppe nur Admins.');
 }
 function hinweisKarte(titel, text) { const k = el('div', 'leer'); k.append(el('div', 'titel', titel), el('p', 'wort hell', text)); return k; }
+// Challenge loswerden: beenden und die Einträge behalten (vorausgewählt) oder ganz löschen, dann sind auch die Einträge weg
+function frageLoeschen(c) {
+  const d = el('dialog', 'frage'), wahl = el('div', 'optionen'), warn = el('p', 'hinweis warn'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), vorbei = c.state === 'done';
+  let weg = vorbei;
+  const ja = knopf('haken', '', null, async () => {
+    ja.disabled = true;
+    try { await ruf('DELETE', `/api/challenges/${c.id}${weg ? '?entries=delete' : ''}`); d.close(); await lade(); zeige(); }
+    catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
+  });
+  const male = () => {
+    const opt = (name, text, wert) => { const b = knopf('option', '', null, () => { weg = wert; male(); }); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(weg === wert)); return b; };
+    wahl.replaceChildren(...(vorbei ? [] : [opt(c.state === 'upcoming' ? 'Absagen' : 'Beenden, Einträge behalten', c.state === 'upcoming' ? 'Sie startet dann nicht' : 'Gestern war dann der letzte Tag', false)]), opt('Ganz löschen', 'Mit allen Einträgen und Fotos', true));
+    warn.textContent = weg ? `${c.entries ? `${mz(c.entries, 'Eintrag', 'Einträge')} von euch ${c.entries === 1 ? 'ist' : 'sind'} dann weg` : 'Alle Einträge dazu sind dann weg'}, auch aus Kalender und Streak. Das lässt sich nicht zurückholen.` : '';
+    warn.hidden = !weg; ja.textContent = weg ? 'Endgültig löschen' : c.state === 'upcoming' ? 'Absagen' : 'Beenden'; ja.classList.toggle('gefahr', weg);
+  };
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+  reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close()));
+  d.append(el('h2', '', c.title), el('p', 'satz', vorbei ? 'Diese Challenge löschen?' : 'Was soll mit der Challenge passieren?'), wahl, warn, fehler, reihe);
+  d.addEventListener('close', () => d.remove());
+  male(); document.body.append(d); d.showModal();
+}
 
 // Wer über einen Einladungslink kommt und sich erst anmelden muss, landet danach wieder bei der Einladung
 const MERK = 'einladung';
@@ -356,7 +481,6 @@ function heute() {
 }
 const mz = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 const tagText = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-// Eigene Challenge: Name, Dauer, Zahl pro Tag, ob sie ein Foto braucht und ob geneckt wird
 function schalter(text, an) {
   const l = el('label', 'schalter'), k = el('input'); k.type = 'checkbox'; k.checked = an;
   l.append(k, el('span', '', text));
@@ -367,33 +491,6 @@ function feld(form, text, typ, wert, mehr = {}) {
   l.htmlFor = id; Object.assign(i, { id, type: typ, value: wert, ...mehr });
   form.append(l, i);
   return i;
-}
-function eigene(g, z) {
-  const form = el('form', 'leer eigen'), fehler = el('p', 'meldung');
-  fehler.setAttribute('role', 'alert'); fehler.hidden = true;
-  form.append(el('div', 'titel', 'Eigene Challenge'));
-  const titel = feld(form, 'Name', 'text', '', { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
-  const paar = el('div', 'paar'), links = el('div'), rechts = el('div');
-  const tage = feld(links, 'Tage', 'number', 31, { min: 1, max: 366, required: true, inputMode: 'numeric' });
-  const start = feld(rechts, 'Start', 'date', new Date().toLocaleDateString('en-CA'), { required: true });
-  paar.append(links, rechts); form.append(paar);
-  const paar2 = el('div', 'paar'), l2 = el('div'), r2 = el('div');
-  const menge = feld(l2, 'Zahl am ersten Tag', 'number', '', { min: 0, max: 1000000, inputMode: 'numeric', placeholder: 'leer: nur abhaken' });
-  const mehr = feld(r2, 'Jeden Tag mehr', 'number', '', { min: 0, max: 100000, inputMode: 'numeric', placeholder: '0' });
-  paar2.append(l2, r2); form.append(paar2);
-  const einheit = feld(form, 'Einheit', 'text', '', { maxLength: 20, placeholder: 'z. B. Stockwerke' });
-  const [fl, foto] = schalter('Braucht ein Foto', false), [nl, necken] = schalter('Necken erlaubt', true);
-  const b = el('button', 'haken', 'Challenge starten'); b.type = 'submit';
-  const reihe = el('div', 'tun'); reihe.append(b, knopf('link', 'Abbrechen', null, () => { z.neu = false; zeige(); }));
-  form.append(fl, nl, reihe, fehler);
-  form.addEventListener('submit', async e => {
-    e.preventDefault(); b.disabled = true;
-    try {
-      await ruf('POST', `/api/groups/${g.id}/challenges`, { title: titel.value, unit: einheit.value, days: +tage.value, startDay: start.value, startAmount: +menge.value || 0, step: +mehr.value || 0, needsPhoto: foto.checked, teasing: necken.checked });
-      z.neu = false; await lade(); zeige();
-    } catch (x) { fehler.textContent = x.message; fehler.hidden = false; b.disabled = false; }
-  });
-  return form;
 }
 // Monatskalender der Gruppe: Umschalter Ich oder Gruppe, ein Tipp auf einen Tag zeigt, wer was abgehakt hat
 const WOCHE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -467,9 +564,9 @@ async function verwaltung(g, z) {
     for (const c of d.challenges) {
       const li = el('li', 'karte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text');
       const wann = c.state === 'running' ? `Tag ${c.day} von ${c.days}` : c.state === 'upcoming' ? `ab ${tagText(c.startDay)}` : mz(c.days, 'Tag', 'Tage');
-      text.append(el('div', 'name', c.title), el('div', 'wort', `${ZUSTAND[c.state]}, ${wann}${c.needsPhoto ? ', mit Foto' : ''}${c.teasing ? '' : ', ohne Necken'}`));
+      text.append(el('div', 'name', c.title), el('div', 'wort', `${c.kind === 'anti' ? 'Anti-Challenge, ' : ''}${ZUSTAND[c.state]}, ${wann}${c.needsPhoto ? ', mit Foto' : ''}${c.teasing ? '' : ', ohne Necken'}`));
       li.append(text);
-      if (c.state !== 'done' && d.can.edit) li.append(sicher(c.state === 'running' ? 'Beenden' : 'Absagen', 'Wirklich?', () => tu(() => ruf('DELETE', `/api/challenges/${c.id}`))));
+      if (d.can.edit) li.append(knopf('link', c.state === 'running' ? 'Beenden' : c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
       liste.append(li);
     }
     teile.push(el('h2', 'titel', 'Challenges'), liste);
@@ -482,6 +579,15 @@ async function verwaltung(g, z) {
     aendern.addEventListener('change', () => tu(() => ruf('PUT', `/api/groups/${g.id}`, { editBy: aendern.checked ? 'all' : 'admins' })));
     kasten.append(el('div', 'titel', 'Wer darf was'), el1, el2, el('div', 'wort lang', 'Ausgeschaltet dürfen das nur Admins.'));
     teile.push(kasten);
+    // Rhythmus: monatlich oder alle n Tage. Laufende Challenges bleiben, die Änderung gilt ab dem nächsten Zeitraum.
+    const takt = el('form', 'leer'), [ml, monatlich] = schalter('Monatliche Challenges', d.period.kind === 'month'), eigen = el('div', 'eigen-takt');
+    const tage = feld(eigen, 'Neuer Zeitraum alle so viele Tage', 'number', d.period.days, { min: 2, max: 366, required: true, inputMode: 'numeric' });
+    const sp = el('button', 'haken schmal', 'Speichern'); sp.type = 'submit'; eigen.append(sp);
+    eigen.hidden = monatlich.checked;
+    monatlich.addEventListener('change', () => { eigen.hidden = monatlich.checked; if (monatlich.checked) tu(() => ruf('PUT', `/api/groups/${g.id}`, { period: 'month' })); });
+    takt.addEventListener('submit', x => { x.preventDefault(); tu(() => ruf('PUT', `/api/groups/${g.id}`, { period: 'days', periodDays: +tage.value })); });
+    takt.append(el('div', 'titel', 'Rhythmus'), ml, eigen, el('div', 'wort lang', 'Eine Änderung gilt ab dem nächsten Zeitraum. Was schon läuft, bleibt, wie es ist.'));
+    teile.push(takt);
   }
   if (d.can.edit) {
     const name = formular('Gruppe umbenennen', 'Neuer Name', 'Speichern', neu => tu(() => ruf('PUT', `/api/groups/${g.id}`, { name: neu })));
@@ -493,9 +599,41 @@ async function verwaltung(g, z) {
   teile.push(raus);
   return teile;
 }
+// Die Runde der Gruppe: ein Zeitraum mit seinen Challenges, zum Blättern. Was läuft, hat den großen Ring zum Abhaken,
+// was kommt oder vorbei ist, einen kleinen. Ein leerer Zeitraum lädt zum Planen ein.
+const STAND = { running: 'läuft', upcoming: 'kommt', done: 'vorbei' };
+async function runde(g, z) {
+  const r = await ruf('GET', `/api/groups/${g.id}/periods/${z.versatz || 0}`).catch(() => null);
+  if (!r) return [el('p', 'hinweis', 'Der Zeitraum lässt sich gerade nicht laden.')];
+  const kopf = el('div', 'rkopf'), mitte = el('div', 'rmitte'), teile = [kopf];
+  const blatt = (text, n, marke) => { const b = knopf('rund flach', text, null, () => { z.versatz = (z.versatz || 0) + n; z.neu = false; zeige(); }); b.setAttribute('aria-label', marke); return b; };
+  const rest = tageBis(r.today, r.end), wie = r.state === 'running' ? (rest === 0 ? 'läuft, heute ist der letzte Tag' : `läuft, noch ${mz(rest, 'Tag', 'Tage')}`) : r.state === 'upcoming' ? `kommt, ab ${kurz(r.start)}` : 'vorbei';
+  mitte.append(el('h2', '', ganzerMonat(r) ? `${monatName(r.start)} ${r.start.slice(0, 4)}` : zeitText(r)), el('div', 'wort', wie));
+  kopf.append(blatt('‹', -1, 'Zeitraum davor'), mitte, blatt('›', 1, 'Zeitraum danach'));
+  if (z.versatz) { const b = knopf('link', 'Zurück zu jetzt', null, () => { z.versatz = 0; zeige(); }); b.classList.add('jetzt'); teile.push(b); }
+  for (const c of r.challenges) {
+    const voll = stand.challenges.find(x => x.id === c.id);
+    if (voll) { teile.push(...gross(voll, c.title)); if (r.can.edit) { const b = knopf('link', 'Challenge beenden oder löschen', null, () => frageLoeschen(c)); b.classList.add('jetzt'); teile.push(b); } continue; }
+    // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
+    const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
+    klein.classList.add('mini');
+    const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
+    text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `Startet am ${kurz(c.startDay)}, ${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
+    li.append(klein, text);
+    if (r.can.edit) li.append(knopf('link', c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
+    teile.push(li);
+  }
+  // Planen geht für jetzt und für den nächsten Zeitraum
+  const n = z.versatz || 0, wort = ganzerMonat(r) ? monatName(r.start) : 'diesen Zeitraum';
+  if (n === 0 || n === 1) {
+    if (!r.can.edit) { if (!r.challenges.length) teile.push(hinweisKarte(`Für ${wort} ist noch nichts geplant`, 'Starten können Challenges in dieser Gruppe nur Admins.')); }
+    else if (r.challenges.length) { const b = knopf('leicht', `Noch eine Challenge für ${wort}`, 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b); }
+    else teile.push(planen(g, `Für ${wort} ist noch nichts geplant`, n ? 'Such jetzt schon aus, womit es weitergeht.' : 'Such aus, was ihr macht. Es geht von heute bis zum Ende des Zeitraums.', n));
+  } else if (!r.challenges.length) teile.push(hinweisKarte(r.state === 'done' ? 'In dem Zeitraum lief nichts' : 'Noch nichts geplant', r.state === 'done' ? 'Blätter weiter oder geh zurück zu jetzt.' : 'Planen kannst du den laufenden und den nächsten Zeitraum.'));
+  return teile;
+}
 // Gruppen: oben wechseln und neu anlegen, darunter eine Gruppe mit Einladen, Kalender, Fotos und Leuten, dazu neue Challenges
-const zustand = {};
-let gewaehlt = null, neuAuf = false;
+let neuAuf = false;
 async function gruppen() {
   if (!stand.groups.length) return seite.replaceChildren(el('h1', 'gross', 'Gruppen'), hinweisKarte('Noch keine Gruppe', 'Leg eine an, allein oder mit deinen Leuten. Oder lass dir einen Einladungslink schicken.'), neueGruppe());
   const g = stand.groups.find(x => x.id === gewaehlt) || stand.groups[0], teile = [];
@@ -507,7 +645,7 @@ async function gruppen() {
     const b = knopf('klein hell', x.name, null, () => { gewaehlt = x.id; neuAuf = false; zeige(); });
     b.setAttribute('aria-pressed', String(x.id === g.id && !neuAuf)); wahl.append(b);
   }
-  const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; zeige(); });
+  const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; entwurf = null; zeige(); });
   plus.setAttribute('aria-pressed', String(neuAuf)); wahl.append(plus);
   teile.push(el('p', 'vor', stand.groups.length > 1 ? 'Deine Gruppen' : 'Deine Gruppe'), wahl);
   if (neuAuf) { teile.push(neueGruppe()); if (location.hash === '#gruppen') seite.replaceChildren(...teile); return; }
@@ -518,22 +656,14 @@ async function gruppen() {
   teile.push(kopf);
   if (z.laden && g.inviteCode) teile.push(einladung(g));
   if (!g.inviteCode) teile.push(el('p', 'hinweis', 'Einladen dürfen in dieser Gruppe nur Admins.'));
+  teile.push(...await runde(g, z));
+  teile.push(el('h2', 'titel abstand', 'Mehr aus der Gruppe'));
   for (const [tab, text] of [['kalender', 'Kalender'], ['fotos', 'Fotos'], ['leute', 'Leute und Einstellungen']]) {
     const b = knopf('klein hell', text, null, () => { z.tab = tab; zeige(); });
     b.setAttribute('aria-pressed', String(z.tab === tab)); reiter.append(b);
   }
   teile.push(reiter);
   if (z.tab === 'kalender') teile.push(await monat(g, z)); else if (z.tab === 'fotos') teile.push(...await fotoWand(g)); else teile.push(...await verwaltung(g, z));
-  if (z.tab !== 'leute') {
-    const a = ausblick(g);
-    if (!g.can.edit) teile.push(a || el('p', 'hinweis', 'Neue Challenges starten in dieser Gruppe nur Admins.'));
-    else if (z.neu) teile.push(eigene(g, z));
-    else {
-      const kasten = a || auswahl(g);
-      kasten.querySelector('.chips').append(knopf('chip dunkel', 'Eigene', 'plus', () => { z.neu = true; zeige(); }));
-      teile.push(kasten);
-    }
-  }
   if (location.hash === '#gruppen') seite.replaceChildren(...teile);
 }
 // Passkey: Fingerabdruck oder Gesicht statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
@@ -716,7 +846,7 @@ function willkommen() {
 }
 async function anmelden() {
   if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
-  const zurueck = el('a', 'link zurueck', 'Zurück zur Startseite'), schmal = el('div', 'schmal'); zurueck.href = '#';
+  const zurueck = el('a', 'link zurueck', 'Zurück zur Startseite'), schmal = el('div', 'engseite'); zurueck.href = '#';
   schmal.append(anmeldung(), zurueck);
   if (!echt && /^#(anmelden|profil)$/.test(location.hash)) seite.replaceChildren(schmal);
 }

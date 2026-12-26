@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, setzeAdmin, entferne, neuerLink, verlasse, beende, fotoPlatz, darfFoto, fotos } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -102,6 +102,7 @@ export async function api(req, env, ctx) {
       const e = await koerper(req), out = {};
       if (e.name != null) Object.assign(out, await benenneUm(db, ich, t[1], e));
       if (e.inviteBy != null || e.editBy != null) Object.assign(out, await stelleEin(db, ich, t[1], e));
+      if (e.period != null || e.periodDays != null) Object.assign(out, await stelleRhythmus(db, ich, t[1], e));
       return json(out);
     }
   }
@@ -115,16 +116,19 @@ export async function api(req, env, ctx) {
     return json({ left: r.left, deleted: r.deleted });
   }
   if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})$/)) && m === 'DELETE') {
+    // Ohne Angabe endet die Challenge und die Einträge bleiben. Mit entries=delete ist sie samt Einträgen und Fotos weg.
+    if (url.searchParams.get('entries') === 'delete') { const r = await loesche(db, ich, t[1]); await raeume(r.photoKeys); return json({ deleted: true }); }
     const r = await beende(db, ich, t[1]); await raeume(r.photoKeys);
     return json({ ended: r.ended, removed: r.removed });
   }
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/periods\/(-?\d{1,3})$/)) && m === 'GET') return json(await zeitraumDer(db, ich, t[1], +t[2]));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/calendar$/)) && m === 'GET') return json(await gruppenKalender(db, ich, t[1], url.searchParams.get('month')));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
     // Fotos kommen nur über /photo dazu, nie als Schlüssel vom Gerät
     if (m === 'PUT') {
-      const { note } = await koerper(req), r = await hakeAb(db, ich, t[1], { note });
-      if (r.first) await danach(() => push.nachAbhaken(db, ich, t[1], pushOpt));
+      const { note, slip } = await koerper(req), r = await hakeAb(db, ich, t[1], { note, slip });
+      if (r.first && !r.slip) await danach(() => push.nachAbhaken(db, ich, t[1], pushOpt));
       return json(r);
     }
     if (m === 'DELETE') {
