@@ -1,6 +1,6 @@
 ---
 name: Aufgabe
-about: Idee, Fehler oder offene Arbeit
+about: Nur für die Betreuung des Projekts. Fehler und Vorschläge bitte über die anderen Formulare
 ---
 
 ## Worum es geht

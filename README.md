@@ -76,4 +76,4 @@ Fragen und Ideen gehören in die [Discussions](https://github.com/Ravio1i/discip
 
 ## Lizenz
 
-[AGPL-3.0](LICENSE), Name und Logo ausgenommen. Die Schrift Sora steht unter der SIL Open Font License (`licenses/Sora-OFL.txt`).
+Copyright 2026 Luka (@Ravio1i) und Beitragende. [AGPL-3.0-only](LICENSE). Die Lizenz gibt kein Recht, unter dem Namen dieser App aufzutreten. Die Schrift Sora steht unter der SIL Open Font License (`licenses/Sora-OFL.txt`).

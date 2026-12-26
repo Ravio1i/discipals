@@ -15,7 +15,7 @@ Der Code steht unter der AGPL-3.0 (`AGPL-3.0-only`). Wer beiträgt, erlaubt dem 
 - Wer eine veränderte Fassung als Dienst anbietet, muss seinen Quelltext offenlegen. Verkaufen und selbst betreiben ist erlaubt.
 - Der Betreiber kann die App selbst auch anders anbieten, etwa in den App-Stores, deren Bedingungen mit der AGPL kollidieren können.
 - Schon veröffentlichte Stände behalten ihre Lizenz, auch wenn sie später wechselt.
-- Name und Logo sind nicht mitlizenziert.
+- Die Lizenz gibt keine Rechte am Namen der App. Symbole und Bilder im Repo stehen mit unter der AGPL.
 - Fremde Teile behalten ihre Lizenz, die Texte liegen in `licenses/`.
 
 ## Alternativen
