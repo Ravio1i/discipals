@@ -2,8 +2,8 @@
 const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
 const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
-const seite = document.getElementById('seite'), pille = document.getElementById('tag');
-let stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
+const seite = document.getElementById('seite'), konto = document.getElementById('konto');
+let ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
 
 // Hell oder dunkel: Die Wahl bleibt auf dem Gerät gespeichert. Ist der Speicher gesperrt, gilt sie bis zum Schließen.
 function thema(wahl) {
@@ -43,8 +43,8 @@ async function ruf(methode, pfad, body) {
   return o;
 }
 async function lade() {
-  try { stand = await ruf('GET', '/api/today'); echt = true; if (!pool.length) pool = (await ruf('GET', '/api/pool')).pool; }
-  catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; } }
+  try { stand = await ruf('GET', '/api/today'); echt = true; if (!pool.length) pool = (await ruf('GET', '/api/pool')).pool; if (!ich) ich = await ruf('GET', '/api/me').catch(() => null); }
+  catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; } }
 }
 // Führt eine Änderung aus und zeigt danach den neuen Stand. Mit Beispieldaten ändert sich nur die Anzeige.
 async function tu(aendern, probe) {
@@ -184,9 +184,19 @@ function punktkarte(c) {
   return kasten;
 }
 
-// Eine Challenge: Ring mit Haken, darunter die Leute und die Punktkarte
+// Begrüßung mit Namen, darunter steht, was heute noch offen ist
+function gruss() {
+  const cs = stand.challenges, offen = cs.filter(c => !c.done), kasten = el('div', 'gruss'), lage = el('p', 'lage');
+  const was = c => c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title;
+  lage.textContent = !cs.length ? 'Heute steht noch nichts an.' : !offen.length ? 'Heute ist alles abgehakt.'
+    : offen.length === 1 ? `Heute noch offen: ${was(offen[0])}` : `Heute noch offen: ${offen.length} von ${cs.length} Challenges`;
+  kasten.append(el('h1', 'gross', ich?.name ? `Hallo ${ich.name}` : 'Hallo'), lage);
+  const streak = Math.max(0, ...cs.map(c => c.streak));
+  if (streak) kasten.append(el('span', 'sticker', `${mz(streak, 'Tag', 'Tage')} in Folge`));
+  return kasten;
+}
+// Eine Challenge: links der Ring mit Haken, rechts (am Handy darunter) die Leute und die Punktkarte
 function gross(c) {
-  pille.textContent = `${mz(c.streak, 'Tag', 'Tage')} in Folge`;
   const ich = c.members.find(p => p.me), sagt = el('p', 'sagt'), sag = t => { sagt.textContent = t; };
   sagt.setAttribute('role', 'status');
   const r = ring(c, ich), mitte = el('div', 'mitte'), worum = el('div', 'worum');
@@ -194,22 +204,21 @@ function gross(c) {
   mitte.append(el('div', 'zahl', c.target > 0 ? String(c.target) : String(c.day)), ...abhakFlaeche(c), worum);
   r.append(mitte);
   if (frisch === c.id) { frisch = null; r.classList.add('jubel'); }
-  const teile = [el('h1', 'unsichtbar', `${c.title}, Tag ${c.day} von ${c.days}`), el('p', 'vor', c.group.name), r];
+  const links = el('div', 'spalte'), rechts = el('div', 'spalte'), zwei = el('div', 'zwei');
+  links.append(el('h2', 'unsichtbar', `${c.title}, Tag ${c.day} von ${c.days}`), el('p', 'vor mittig', c.group.name), r);
   if (c.done) {
     const tun = el('div', 'tun mittig');
     tun.append(knopf('leicht', 'Kommentar', 'wort', () => { schreibt = schreibt === c.id ? null : c.id; zeige(); }), fotoKnopf(c, 'leicht', 'Foto'), knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
-    teile.push(tun);
-    if (schreibt === c.id) teile.push(kommentar(c));
+    links.append(tun);
+    if (schreibt === c.id) links.append(kommentar(c));
   }
-  teile.push(el('h2', 'titel', `Heute · ${c.members.filter(p => p.done).length} von ${c.members.length} haben schon`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
-  return teile;
+  rechts.append(el('h2', 'titel', `Heute · ${c.members.filter(p => p.done).length} von ${c.members.length} haben schon`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
+  zwei.append(links, rechts);
+  return [zwei];
 }
 // Mehrere Challenges: eine Karte pro Challenge, offene zuerst
 function viele(cs) {
-  pille.textContent = new Date().toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
-  const kopf = el('div', 'offen');
-  kopf.append(el('div', 'zahl klein', String(stand.open)), el('div', 'dazu', `von ${cs.length} Challenges offen`));
-  const liste = el('ul', 'liste');
+  const liste = el('ul', 'liste oben');
   for (const c of cs) {
     const li = el('li', 'gruppe' + (c.done ? ' erledigt' : '')), text = el('div', 'text');
     text.append(el('div', 'wer', `${c.group.name} · Tag ${c.day} von ${c.days}`), el('div', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title),
@@ -218,7 +227,7 @@ function viele(cs) {
     if (!c.done && !c.needsPhoto) li.lastChild.setAttribute('aria-label', `${c.title} abhaken`);
     liste.append(li);
   }
-  return [el('p', 'vor', 'Heute noch offen:'), kopf, liste];
+  return [liste];
 }
 
 function formular(titel, platz, knopfText, senden) {
@@ -265,18 +274,17 @@ function heute() {
   const beitritt = location.hash.match(/^#join=([a-z0-9]{4,20})$/i)?.[1];
   if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); }
   if (beitritt) {
-    pille.textContent = 'Einladung';
     const kasten = el('div', 'leer');
     kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
     if (!echt) { sessionStorage.setItem(MERK, beitritt); const a = el('a', 'haken schmal', 'Anmelden und beitreten'); a.href = '#anmelden'; kasten.append(a); }
     if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     teile.push(kasten);
-  } else if (cs.length === 1) teile.push(...gross(cs[0]));
-  else if (cs.length) teile.push(...viele(cs));
+  } else if (cs.length === 1) teile.push(gruss(), ...gross(cs[0]));
+  else if (cs.length) teile.push(gruss(), ...viele(cs));
   else {
-    pille.textContent = 'Los geht es';
     const kasten = el('div', 'leer');
-    kasten.append(el('h1', '', stand.groups.length ? 'Noch keine Challenge' : 'Noch keine Gruppe'), el('div', '', stand.groups.length ? 'Such unten eine aus dem Pool aus.' : 'Leg eine Gruppe an und lade deine Leute per Link ein.'));
+    teile.push(gruss());
+    kasten.append(el('h2', '', stand.groups.length ? 'Noch keine Challenge' : 'Noch keine Gruppe'), el('div', '', stand.groups.length ? 'Such unten eine aus dem Pool aus.' : 'Leg eine Gruppe an und lade deine Leute per Link ein.'));
     teile.push(kasten);
   }
   if (echt && !beitritt) {
@@ -286,13 +294,6 @@ function heute() {
   }
   seite.replaceChildren(...teile);
 }
-function platzhalter(titel, text) {
-  pille.textContent = 'Kommt noch';
-  const kasten = el('div', 'leer');
-  kasten.append(el('h1', '', titel), el('div', '', text));
-  seite.replaceChildren(kasten);
-}
-
 const mz = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 const tagText = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 // Eigene Challenge: Name, Dauer, Zahl pro Tag, ob sie ein Foto braucht und ob geneckt wird
@@ -437,7 +438,6 @@ async function verwaltung(g, z) {
 const zustand = {};
 let gewaehlt = null;
 async function gruppen() {
-  pille.textContent = 'Gruppen';
   if (!stand.groups.length) {
     const kasten = el('div', 'leer');
     kasten.append(el('h1', '', 'Noch keine Gruppe'), el('div', '', 'Leg eine an und lade deine Leute per Link ein. Oder lass dir einen Einladungslink schicken.'));
@@ -488,28 +488,34 @@ async function passkeyAnlegen(ich) {
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', userVerification: 'required' } } });
   await ruf('POST', '/api/passkeys', { id: c.id, client: b64(c.response.clientDataJSON), spki: b64(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm() });
 }
-// Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail
+// Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail. Darunter die anderen Wege.
 function anmeldung() {
-  const form = el('form', 'leer'), feld = el('input'), label = el('label', 'titel'), b = el('button', 'haken'), fehler = el('p', 'meldung');
+  const form = el('form', 'leer anmeld'), feld = el('input'), label = el('label', 'marke'), b = el('button', 'haken breit'), fehler = el('p', 'meldung');
   fehler.setAttribute('role', 'alert'); fehler.hidden = true; feld.id = 'anmelden'; label.htmlFor = 'anmelden'; feld.required = true; b.type = 'submit';
   if (vorgang) {
     label.textContent = `Code aus der Mail an ${vorgang.email}`; b.textContent = 'Anmelden';
     feld.type = 'text'; feld.inputMode = 'numeric'; feld.autocomplete = 'one-time-code'; feld.maxLength = 6; feld.pattern = '[0-9]{6}'; feld.placeholder = '6 Ziffern'; feld.value = vorgang.devCode || '';
+    form.append(el('h1', '', 'Schau in deine Mails'), el('p', 'wort lang', 'Wir haben dir sechs Ziffern geschickt. Sie gelten ein paar Minuten.'));
   } else {
-    label.textContent = 'Anmelden mit deiner E-Mail-Adresse'; b.textContent = 'Code schicken';
+    label.textContent = 'E-Mail-Adresse'; b.textContent = 'Code schicken';
     feld.type = 'email'; feld.autocomplete = 'email'; feld.placeholder = 'du@beispiel.de';
+    form.append(el('h1', '', 'Anmelden'), el('p', 'wort lang', 'Wir schicken dir einen Code per Mail. Ein Passwort brauchst du nicht.'));
   }
   form.append(label, feld, b, fehler);
   if (new URLSearchParams(location.search).get('login') === 'failed') { fehler.textContent = 'Die Anmeldung hat nicht geklappt. Versuch es nochmal.'; fehler.hidden = false; history.replaceState(null, '', '/#profil'); }
-  // Google und Apple erscheinen nur, wenn sie für diese Adresse eingerichtet sind
-  if (!vorgang && wege) for (const [name, text] of [['google', 'Mit Google anmelden'], ['apple', 'Mit Apple anmelden']]) if (wege[name]) {
-    const a = el('a', 'haken hell', text); a.href = `/api/auth/${name}/start`; form.append(a);
-  }
   if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; zeige(); }));
-  else if (kannPasskey()) form.append(knopf('link', 'Mit Passkey anmelden', null, async () => {
-    try { await passkeyAnmelden(); stand = null; await lade(); location.hash = '#heute'; zeige(); }
-    catch (x) { fehler.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; fehler.hidden = false; }
-  }));
+  else {
+    // Google und Apple erscheinen nur, wenn sie für diese Adresse eingerichtet sind
+    const andere = [];
+    if (wege) for (const [name, text] of [['google', 'Mit Google anmelden'], ['apple', 'Mit Apple anmelden']]) if (wege[name]) {
+      const a = el('a', 'haken hell breit', text); a.href = `/api/auth/${name}/start`; andere.push(a);
+    }
+    if (kannPasskey()) andere.push(knopf('haken hell breit', 'Mit Passkey anmelden', null, async () => {
+      try { await passkeyAnmelden(); stand = null; await lade(); location.hash = '#heute'; zeige(); }
+      catch (x) { fehler.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; fehler.hidden = false; }
+    }));
+    if (andere.length) form.append(el('div', 'oder', 'oder'), ...andere);
+  }
   form.addEventListener('submit', async e => {
     e.preventDefault(); b.disabled = true;
     try {
@@ -533,72 +539,79 @@ async function pushAus() {
   const abo = await pushAbo();
   if (abo) { await ruf('DELETE', '/api/push/subscribe', { endpoint: abo.endpoint }).catch(() => {}); await abo.unsubscribe(); }
 }
-async function erinnerungen() {
-  const kasten = el('div', 'leer'), hin = el('p', 'wort');
+// Eine Zeile in den Einstellungen: links worum es geht, rechts der Knopf dazu
+function reihe(titel, text, ...tun) {
+  const r = el('div', 'reihe'), t = el('div', 'text'), hin = el('div', 'wort hin');
   hin.setAttribute('role', 'status');
-  kasten.append(el('div', 'titel', 'Erinnerungen'));
-  if (!kannPush()) {
-    kasten.append(el('div', 'wort lang', 'Dieses Gerät kann hier keine Mitteilungen bekommen. Auf dem iPhone klappt es, sobald du Discipals über „Teilen“ zum Home-Bildschirm hinzufügst.'));
-    return kasten;
-  }
-  const an = Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
-  kasten.append(el('div', 'wort lang', an ? 'Du bekommst eine Mitteilung, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.' : 'Lass dich anstupsen, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.'),
-    knopf(an ? 'link' : 'haken schmal', an ? 'Erinnerungen ausschalten' : 'Erinnerungen einschalten', null, async () => {
-      try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { hin.textContent = x.message; }
-    }), hin);
-  return kasten;
+  t.append(el('div', 'name', titel), el('div', 'wort', text), hin); r.append(t, ...tun);
+  r.sag = x => { hin.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; };
+  return r;
 }
+async function erinnerungen() {
+  if (!kannPush()) return reihe('Erinnerungen', 'Dieses Gerät kann hier keine Mitteilungen bekommen. Auf dem iPhone klappt es, sobald du Discipals über „Teilen“ zum Home-Bildschirm hinzufügst.');
+  const an = Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
+  const r = reihe('Erinnerungen', an ? 'Du bekommst eine Mitteilung, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.' : 'Lass dich anstupsen, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.',
+    knopf(an ? 'klein rand' : 'klein voll', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }));
+  return r;
+}
+// Profil: oben wer du bist und deine Zahlen, dann der Streak-Kalender, unten die Einstellungen in einer Liste
+let nameAuf = false;
 async function profil() {
-  pille.textContent = 'Streak';
-  const k = await ruf('GET', '/api/calendar').catch(() => null);
-  if (!k) return platzhalter('Profil', 'Der Kalender lässt sich gerade nicht laden.');
-  const held = el('div', 'held');
-  held.append(el('div', 'zahl', String(k.streak)), el('div', 'sticker', `Rekord: ${mz(k.record, 'Tag', 'Tage')}`));
-  const kasten = el('div', 'kalender'), kopf = el('div', 'kkopf'), legende = el('div', 'legende'), feld = el('div', 'felder');
+  // Lädt der Kalender nicht, bleiben Name, Einstellungen und Abmelden trotzdem erreichbar
+  const geladen = await ruf('GET', '/api/calendar').catch(() => null), k = geladen || { streak: 0, record: 0, total: 0, days: [] };
+  const kopf = el('div', 'pkopf2'), bild = el('div', 'bild riesig', (ich?.name || '?')[0].toUpperCase()), wer = el('div');
+  bild.style.background = FARBEN[0]; bild.setAttribute('aria-hidden', 'true');
+  wer.append(el('h1', 'gross', ich?.name || 'Profil'), el('p', 'lage', k.streak ? `${mz(k.streak, 'Tag', 'Tage')} in Folge. Bleib dran.` : 'Heute ist ein guter Tag für Tag eins.'));
+  kopf.append(bild, wer);
+  const werte = el('div', 'werte');
+  for (const [zahl, text] of [[k.streak, 'in Folge'], [k.record, 'Rekord'], [k.total, 'abgehakt']]) { const w = el('div', 'wert'); w.append(el('div', 'wzahl', String(zahl)), el('div', 'wtext', text)); werte.append(w); }
+  const kasten = el('div', 'kalender'), kk = el('div', 'kkopf'), legende = el('div', 'legende'), feld = el('div', 'felder');
   legende.append(el('span', '', 'weniger'));
   for (const n of [0, 1, 2, 3]) legende.append(el('span', 'f s' + n));
   legende.append(el('span', '', 'mehr'));
-  kopf.append(el('h2', '', 'Alle Challenges'), legende);
+  kk.append(el('h2', '', 'Deine letzten 15 Wochen'), legende);
   for (const t of k.days) {
     const f = el('span', 'f s' + t.level);
     if (t.day) f.title = `${tagText(t.day)}: ${t.count}`;
     feld.append(f);
   }
   feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
-  kasten.append(kopf, feld, el('p', 'wort', `Insgesamt ${k.total} Mal abgehakt. Eine Spalte ist eine Woche, oben steht der Montag.`));
-  const teile = [el('p', 'vor', 'Tage in Folge:'), held, kasten];
-  {
-    const ich = await ruf('GET', '/api/me').catch(() => null), zeile = el('div', 'tun');
-    zeile.append(el('div', 'fertig', ich ? `Angemeldet als ${ich.name}` : ''), knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; await lade(); zeige(); }));
-    teile.push(zeile);
-    if (ich) teile.push(await erinnerungen());
-    if (ich && kannPasskey()) {
-      const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 })), kasten = el('div', 'leer'), hin = el('p', 'wort');
-      kasten.append(el('div', 'titel', passkeys ? mz(passkeys, 'Passkey eingerichtet', 'Passkeys eingerichtet') : 'Schneller anmelden'),
-        el('div', 'wort lang', 'Mit einem Passkey reicht beim nächsten Mal dein Fingerabdruck oder dein Gesicht.'),
-        knopf('haken schmal', passkeys ? 'Weiteren Passkey einrichten' : 'Passkey einrichten', null, async () => {
-          try { await passkeyAnlegen(ich); zeige(); } catch (x) { hin.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; }
-        }), hin);
-      hin.setAttribute('role', 'status');
-      if (passkeys) kasten.append(knopf('link', 'Alle Passkeys löschen', null, async () => { await ruf('DELETE', '/api/passkeys').catch(() => {}); zeige(); }));
-      teile.push(kasten);
+  kasten.append(kk, feld, el('p', 'wort', 'Eine Spalte ist eine Woche, oben steht der Montag.'));
+  const teile = [kopf, ...(geladen ? [werte, kasten] : [el('p', 'hinweis', 'Der Kalender lässt sich gerade nicht laden.')]), el('h2', 'titel', 'Einstellungen')], liste = el('div', 'einst');
+  if (ich) {
+    liste.append(reihe('Name', `So sehen dich die anderen: ${ich.name}`, knopf('klein rand', nameAuf ? 'Schließen' : 'Ändern', null, () => { nameAuf = !nameAuf; zeige(); })));
+    if (nameAuf) {
+      const form = formular('Neuer Name', 'Dein Name', 'Speichern', name => tu(async () => { ich = await ruf('PUT', '/api/me', { name }); nameAuf = false; }));
+      form.classList.add('innen'); form.querySelector('input').value = ich.name; liste.append(form);
+    }
+    liste.append(await erinnerungen());
+    if (kannPasskey()) {
+      const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 }));
+      const r = reihe(passkeys ? mz(passkeys, 'Passkey eingerichtet', 'Passkeys eingerichtet') : 'Passkey', 'Damit reicht beim Anmelden dein Fingerabdruck oder dein Gesicht.',
+        knopf(passkeys ? 'klein rand' : 'klein voll', passkeys ? 'Weiterer' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); zeige(); } catch (x) { r.sag(x); } }));
+      if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { await ruf('DELETE', '/api/passkeys').catch(() => {}); zeige(); }));
+      liste.append(r);
     }
   }
+  liste.append(reihe('Abmelden', 'Deine Einträge bleiben, du meldest dich nur auf diesem Gerät ab.', knopf('klein rand', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
+  teile.push(liste);
   if (location.hash === '#profil') seite.replaceChildren(...teile);
 }
 
 // Startseite für Besucher ohne Anmeldung: zeigt, worum es geht. Nichts davon ist bedienbar, nichts wird geladen.
 const SPRUECHE = ['Die vier Löcher? Alle von Ben.', 'Mira hat ihren Punkt seit 07:12 Uhr.', 'Tessa, heute noch. Nicht nächstes Jahr.', 'Ein Loch sieht jeder. Auch deins.', 'Jonas ist durch. Und du so?'];
 const NECK = ['Mira hat 24 Liegestütze erledigt und grinst gerade sehr.', 'Jonas ist durch. Arme noch im Bett?', 'Tessa wartet auf dich. Das macht sich nicht von allein.', 'Kurze Durchsage: Alle haben schon. Du noch nicht.', 'Mira stupst dich an: Ausreden zählen nicht.'];
-// Zwei gezeichnete Figuren: Mira ist seit dem Morgen durch, Ben legt kurz vor Mitternacht los
-const MEME_MIRA = '<svg viewBox="0 0 160 130" aria-hidden="true"><path class="boden" d="M10 118h140"/><g class="wipp"><ellipse class="koerper gelb" cx="74" cy="80" rx="40" ry="37"/><rect class="brille" x="48" y="62" width="22" height="14" rx="5"/><rect class="brille" x="76" y="62" width="22" height="14" rx="5"/><path class="strich" d="M70 68h6M48 68l-9-4M98 68l9-4"/><path class="strich" d="M60 92q14 11 28 0"/></g><rect class="tasse" x="122" y="92" width="20" height="24" rx="4"/><path class="strich" d="M142 98q9 1 0 12"/><path class="strich dampf" d="M128 84q-5-6 0-12M136 84q-5-6 0-12"/></svg>';
-const MEME_BEN = '<svg viewBox="0 0 160 130" aria-hidden="true"><path class="boden" d="M10 118h140"/><g class="drueck"><path class="strich" d="M48 92v26M112 92v26"/><ellipse class="koerper blau" cx="80" cy="84" rx="48" ry="25"/><circle class="auge" cx="66" cy="78" r="8"/><circle class="auge" cx="94" cy="78" r="8"/><circle class="pupille" cx="67" cy="80" r="2.500"/><circle class="pupille" cx="95" cy="80" r="2.500"/><path class="strich" d="M68 96q4-5 8 0t8 0 8 0"/></g><path class="tropf" d="M30 58q-5 9 0 12 5-3 0-12z"/><path class="tropf zwei" d="M132 50q-5 9 0 12 5-3 0-12z"/><path class="tropf drei" d="M118 30q-5 9 0 12 5-3 0-12z"/></svg>';
+// Zwei Gesichter aus Punkten und Ringen: Mira ist seit dem Morgen durch, Ben legt kurz vor Mitternacht los
+const reihePunkte = (y, loecher) => Array.from({ length: 7 }, (_, i) => `<circle class="${loecher.includes(i) ? 'mleer' : 'mpunkt'}${i === 6 ? ' letzter' : ''}" cx="${32 + i * 16}" cy="${y}" r="5.5"/>`).join('');
+const MEME_MIRA = `<svg viewBox="0 0 160 130" aria-hidden="true"><g class="wipp"><circle class="mring" cx="80" cy="54" r="38"/><circle class="mauge" cx="66" cy="48" r="7.5"/><circle class="mauge" cx="94" cy="48" r="7.5"/><path class="mstrich" d="M66 48h28M64 64q16 14 32 0"/></g>${reihePunkte(116, [])}</svg>`;
+const MEME_BEN = `<svg viewBox="0 0 160 130" aria-hidden="true"><g class="bibber"><circle class="mring loch" cx="80" cy="54" r="38"/><circle class="mhohl" cx="66" cy="48" r="8"/><circle class="mhohl" cx="94" cy="48" r="8"/><circle class="mauge" cx="66" cy="50" r="2.5"/><circle class="mauge" cx="94" cy="50" r="2.5"/><circle class="mhohl" cx="80" cy="70" r="5"/></g><circle class="mtropf" cx="30" cy="40" r="4"/><circle class="mtropf zwei" cx="131" cy="30" r="4"/><circle class="mtropf drei" cx="124" cy="62" r="3"/>${reihePunkte(116, [1, 4, 6])}</svg>`;
 let takt = null;
 function willkommen() {
-  const a = el('a', '', 'Anmelden'); a.href = '#anmelden'; pille.replaceChildren(a);
   const los = text => { const l = el('a', 'los', text); l.href = '#anmelden'; l.insertAdjacentHTML('beforeend', '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12M11 5l5 5-5 5"/></svg>'); return l; };
+  // Jeder Abschnitt hat ein Bild und einen Text. Am Handy stehen sie untereinander, am großen Bildschirm nebeneinander.
+  const teil = (klasse, bild, ...text) => { const s = el('section', klasse), b = el('div', 'schau-teil'), t = el('div', 'lese-teil'); b.append(...bild); t.append(...text); s.append(b, t); return s; };
   // Oben: ein Feld aus Punkten, das funkelt. Die Löcher sind verpasste Tage.
-  const buehne = el('section', 'buehne'), feld = el('div', 'funkel'), spruch = el('div', 'spruch'), wort = el('div', '', SPRUECHE[0]);
+  const feld = el('div', 'funkel'), spruch = el('div', 'spruch'), wort = el('div', '', SPRUECHE[0]);
   feld.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < 91; i++) {
     const p = el('span', [17, 44, 58, 80].includes(i) ? 'loch' : 's' + (1 + i * 7 % 3));
@@ -606,29 +619,29 @@ function willkommen() {
     feld.append(p);
   }
   spruch.append(wort);
-  buehne.append(feld, spruch, el('h1', '', 'Jeden Tag ein Punkt.'),
+  const buehne = teil('buehne', [feld, spruch], el('h1', '', 'Jeden Tag ein Punkt.'),
     el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Wer abhakt, füllt seinen Punkt. Wer fehlt, hat ein Loch, und alle sehen es.'), los('Anmelden und loslegen'));
   // Der Ring, wie er in der App aussieht
-  const kreis = el('section', 'kreis'), r = ring({ days: 31, day: 24 }, { done: false, days: '11111111011111110111111' }), mitte = el('div', 'mitte');
+  const r = ring({ days: 31, day: 24 }, { done: false, days: '11111111011111110111111' }), mitte = el('div', 'mitte');
   r.classList.add('schau'); mitte.setAttribute('aria-hidden', 'true'); mitte.append(el('div', 'zahl', '24')); r.append(mitte);
-  kreis.append(r, el('h2', '', 'Der Ring ist eure Challenge.'), el('p', 'lang', 'Jeder Strich ist ein Tag. Am ersten Tag eine Liegestütze, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
-  const push = el('section', 'stups-bild'), blase = el('div', 'blase'), neck = el('div', '', NECK[0]);
+  const kreis = teil('kreis', [r], el('h2', '', 'Der Ring ist eure Challenge.'), el('p', 'lang', 'Jeder Strich ist ein Tag. Am ersten Tag eine Liegestütze, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
+  const blase = el('div', 'blase'), neck = el('div', '', NECK[0]);
   blase.append(el('div', 'von', 'Die Jungs · jetzt'), neck);
-  push.append(blase, el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
+  const push = teil('stups-bild', [blase], el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
   // Die Sprüche wechseln durch, jeder ploppt neu auf. Wer weniger Bewegung will, sieht nur den ersten.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     let n = 0;
     const neu = (e, t) => { e.textContent = t; e.parentElement.classList.remove('plopp'); void e.offsetWidth; e.parentElement.classList.add('plopp'); };
     takt = setInterval(() => { n++; neu(wort, SPRUECHE[n % SPRUECHE.length]); neu(neck, NECK[n % NECK.length]); }, 3000);
   }
-  const meme = el('section', 'meme'), bilder = el('div', 'bilder');
+  const bilder = el('div', 'bilder');
   for (const [oben, bild, unten] of [['Mira, 07:12', MEME_MIRA, 'Längst durch.'], ['Ben, 23:58', MEME_BEN, 'Noch 24.']]) {
     const f = el('figure', 'bildwitz'), b = el('div'); b.innerHTML = bild;
     f.append(el('div', 'oben', oben), b, el('figcaption', '', unten)); bilder.append(f);
   }
-  meme.append(bilder, el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
+  const meme = teil('meme', [bilder], el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
   const fuss = el('section', 'fuss');
-  fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Oder lass dich einladen.'), los('Anmelden und mitmachen'));
+  fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Du kannst auch erst mal allein anfangen.'), los('Anmelden und mitmachen'));
   const lp = el('div', 'lp'); lp.append(buehne, kreis, push, meme, fuss);
   seite.replaceChildren(lp);
   // Was ins Bild kommt, legt los
@@ -638,15 +651,24 @@ function willkommen() {
   teile.forEach(t => io.observe(t));
 }
 async function anmelden() {
-  pille.textContent = 'Anmelden';
   if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
-  const zurueck = el('a', 'link zurueck', 'Zurück zur Startseite'); zurueck.href = '#';
-  if (!echt && /^#(anmelden|profil)$/.test(location.hash)) seite.replaceChildren(el('h1', 'gross', 'Schön, dass du da bist.'), anmeldung(), zurueck);
+  const zurueck = el('a', 'link zurueck', 'Zurück zur Startseite'), schmal = el('div', 'schmal'); zurueck.href = '#';
+  schmal.append(anmeldung(), zurueck);
+  if (!echt && /^#(anmelden|profil)$/.test(location.hash)) seite.replaceChildren(schmal);
+}
+// Rechts oben: angemeldet der eigene Kreis zum Profil, sonst der Knopf zum Anmelden
+function kontoKnopf() {
+  const hier = location.hash.slice(1);
+  konto.hidden = !echt && /^(anmelden|profil)$/.test(hier);
+  if (echt) { konto.className = 'konto kreis-ich'; konto.href = '#profil'; konto.textContent = (ich?.name || '?')[0].toUpperCase(); konto.setAttribute('aria-label', 'Profil und Einstellungen'); }
+  else { konto.className = 'konto'; konto.href = '#anmelden'; konto.textContent = 'Anmelden'; konto.removeAttribute('aria-label'); }
+  hier === 'profil' && echt ? konto.setAttribute('aria-current', 'page') : konto.removeAttribute('aria-current');
 }
 const SEITEN = { heute, gruppen, profil };
 function zeige() {
   clearInterval(takt);
   document.body.classList.toggle('gast', !echt);
+  kontoKnopf();
   if (!echt) return /^#join=/i.test(location.hash) ? heute() : /^#(anmelden|profil)$/.test(location.hash) ? anmelden() : willkommen();
   const gemerkt = sessionStorage.getItem(MERK);
   if (gemerkt) { sessionStorage.removeItem(MERK); if (/^[a-z0-9]{4,20}$/i.test(gemerkt)) return void (location.hash = '#join=' + gemerkt); }
