@@ -47,7 +47,7 @@ async function lade() {
   // Was sich nie ändert (Pool, eigener Name), wird nur einmal geholt, und alles gleichzeitig statt nacheinander
   try {
     const [s, p, i] = await Promise.all([ruf('GET', '/api/today'), pool.length ? null : ruf('GET', '/api/pool').catch(() => null), ich ? null : ruf('GET', '/api/me').catch(() => null)]);
-    stand = s; echt = true; if (p) pool = p.pool; if (i) ich = i;
+    stand = s; echt = true; if (p) pool = p.pool; if (s.me || i) ich = s.me || i;
   } catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; } }
 }
 // Schon Geladenes wird sofort gezeigt. Ist es älter als ein paar Sekunden, kommt dahinter der neue Stand, und nur wenn er anders ist, baut sich die Seite neu.
