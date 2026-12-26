@@ -291,12 +291,12 @@ button:disabled{opacity:.6}
 .czeile .was{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .czeile .wort{font-size:12.5px;font-weight:500;color:var(--leise);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .marke{display:inline-block;vertical-align:2px;margin-left:8px;letter-spacing:0;background:color-mix(in srgb,var(--akz) 24%,var(--fl));color:var(--akzt);border-radius:8px;padding:1px 7px;font-size:11.500px;font-weight:600}
-.kreis{width:48px;height:48px;flex:none;border-radius:50%;border:2.5px solid var(--akz);background:transparent;color:var(--akzt);display:flex;align-items:center;justify-content:center;padding:0}
-.kreis svg{width:22px;height:22px;stroke-width:2.4;color:var(--leise)}
-.huelle .kreis svg{stroke-width:2}
-.kreis.voll{width:48px;height:48px;border:0;background:radial-gradient(circle,color-mix(in srgb,var(--akz) 26%,var(--bg)) 0 17px,transparent 17.5px)}
-.kreis.voll svg{color:var(--akzt);width:18px;height:18px}
-.czeile.riss .kreis.voll svg{color:var(--ink)}
+.ckreis{width:48px;height:48px;flex:none;border-radius:50%;border:2.5px solid var(--akz);background:transparent;color:var(--akzt);display:flex;align-items:center;justify-content:center;padding:0}
+.ckreis svg{width:22px;height:22px;stroke-width:2.4;color:var(--leise)}
+.huelle .ckreis svg{stroke-width:2}
+.ckreis.voll{width:48px;height:48px;border:0;background:radial-gradient(circle,color-mix(in srgb,var(--akz) 26%,var(--bg)) 0 17px,transparent 17.5px)}
+.ckreis.voll svg{color:var(--akzt);width:18px;height:18px}
+.czeile.riss .ckreis.voll svg{color:var(--ink)}
 .czeile .link{flex:none;height:44px}
 .czeile.erledigt{background:transparent;min-height:56px;padding-top:2px;padding-bottom:2px}
 .czeile.erledigt .was{font-weight:600;color:var(--leise)}
@@ -418,7 +418,7 @@ button:disabled{opacity:.6}
   .lp h2{font-size:36px;margin-top:0}
   .lp .lang{font-size:18px}
   .lp .los{display:inline-flex;padding:0 28px}
-  .stups-bild .schau-teil{display:flex;justify-content:center}
+  .lp-stups .schau-teil{display:flex;justify-content:center}
   .fuss{text-align:center;padding-top:40px}
   .fuss .lang{margin-left:auto;margin-right:auto}
 }

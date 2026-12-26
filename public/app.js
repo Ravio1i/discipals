@@ -318,14 +318,14 @@ function zeile(c) {
   if (c.done) {
     // Erledigt ist leise. Zurücknehmen braucht zwei Tipps, damit es nicht aus Versehen passiert
     if (zurueckAuf === c.id) li.append(knopf('link', 'Rückgängig', null, () => { zurueckAuf = null; nimmZurueck(c); }));
-    const b = knopf('kreis voll', '', ich?.slip ? 'kreuz' : 'haken', () => { zurueckAuf = zurueckAuf === c.id ? null : c.id; zeige(); });
+    const b = knopf('ckreis voll', '', ich?.slip ? 'kreuz' : 'haken', () => { zurueckAuf = zurueckAuf === c.id ? null : c.id; zeige(); });
     b.setAttribute('aria-label', `${c.title}: erledigt. Zurücknehmen anbieten`); b.setAttribute('aria-expanded', String(zurueckAuf === c.id)); li.append(b);
   } else if (anti) {
     const antwort = el('div', 'antwort');
     antwort.append(knopf('klein voll', 'Geschafft', 'haken', () => hakeAb(c)), knopf('klein rand', 'Ausnahme', null, () => frageAusnahme(c)));
     antwort.setAttribute('role', 'group'); antwort.setAttribute('aria-label', `${c.title} gestern`); li.append(antwort);
-  } else if (c.needsPhoto) li.append(fotoKnopf(c, 'kreis', ''));
-  else { const b = knopf('kreis', '', 'haken', () => hakeAb(c)); b.setAttribute('aria-label', `${c.title} abhaken`); li.append(b); }
+  } else if (c.needsPhoto) li.append(fotoKnopf(c, 'ckreis', ''));
+  else { const b = knopf('ckreis', '', 'haken', () => hakeAb(c)); b.setAttribute('aria-label', `${c.title} abhaken`); li.append(b); }
   return li;
 }
 // Mehrere Challenges: oben der Tagesring, daneben oder darunter erst das Offene, dann das Erledigte
@@ -982,15 +982,15 @@ function willkommen() {
     feld.append(p);
   }
   spruch.append(wort);
-  const buehne = teil('buehne', [feld, spruch], el('h1', '', 'Jeden Tag ein Punkt.'),
+  const buehne = teil('lp-oben', [feld, spruch], el('h1', '', 'Jeden Tag ein Punkt.'),
     el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Wer abhakt, füllt seinen Punkt. Wer fehlt, hat ein Loch, und alle sehen es.'), los('Anmelden und loslegen'));
   // Der Ring, wie er in der App aussieht
   const r = ring({ days: 31, day: 24 }, { done: false, days: '11111111011111110111111' }), mitte = el('div', 'mitte');
   r.classList.add('schau'); mitte.setAttribute('aria-hidden', 'true'); mitte.append(el('div', 'zahl', '24')); r.append(mitte);
-  const kreis = teil('kreis', [r], el('h2', '', 'Der Ring ist eure Challenge.'), el('p', 'lang', 'Jeder Strich ist ein Tag. Am ersten Tag eine Liegestütze, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
+  const kreis = teil('lp-ring', [r], el('h2', '', 'Der Ring ist eure Challenge.'), el('p', 'lang', 'Jeder Strich ist ein Tag. Am ersten Tag eine Liegestütze, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
   const blase = el('div', 'blase'), neck = el('div', '', NECK[0]);
   blase.append(el('div', 'von', 'Die Jungs · jetzt'), neck);
-  const push = teil('stups-bild', [blase], el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
+  const push = teil('lp-stups', [blase], el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
   // Die Sprüche wechseln durch, jeder ploppt neu auf. Wer weniger Bewegung will, sieht nur den ersten.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     let n = 0;
@@ -1002,7 +1002,7 @@ function willkommen() {
     const f = el('figure', 'bildwitz'), b = el('div'); b.innerHTML = bild;
     f.append(el('div', 'oben', oben), b, el('figcaption', '', unten)); bilder.append(f);
   }
-  const meme = teil('meme', [bilder], el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
+  const meme = teil('lp-zwei', [bilder], el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
   const fuss = el('section', 'fuss');
   fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Du kannst auch erst mal allein anfangen.'), los('Anmelden und mitmachen'));
   const lp = el('div', 'lp'); lp.append(buehne, kreis, push, meme, fuss);
