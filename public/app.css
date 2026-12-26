@@ -245,9 +245,72 @@ button:disabled{opacity:.6}
 .wahl.klapp .klein::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 3px 8px;border-right:2px solid;border-bottom:2px solid;rotate:45deg}
 .wahl.klapp .klein[aria-expanded=true]::after{rotate:-135deg;margin-bottom:-2px}
 .wahl.reiter{margin-top:14px}
-.klein.offen::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--akzt);margin-right:7px}
-.klein.offen[aria-pressed=true]::before{background:var(--auf)}
 .wechsel{display:flex;flex-direction:column;touch-action:pan-y}
+
+/* Jede Challenge hat eine Farbe. f0 ist die Grundfarbe, die anderen setzen nur Akzent und Schrift dazu neu.
+   Auf den kräftigen Flächen steht immer die dunkle Tinte, nie der Schriftton der Farbe. */
+.f1{--akz:#FF9A76;--akzt:#B5421C;--halo:255,154,118}
+.f2{--akz:#4FCFB5;--akzt:#0F7564;--halo:79,207,181}
+.f3{--akz:#6CB4FF;--akzt:#1F5FB8;--halo:108,180,255}
+.f4{--akz:#F5C04A;--akzt:#8A5A00;--halo:245,192,74}
+.f5{--akz:#F27EB8;--akzt:#B02A74;--halo:242,126,184}
+[data-thema=dunkel] .f1{--akz:#B8A8FF;--akzt:#B8A8FF;--halo:184,168,255}
+[data-thema=dunkel] .f2{--akz:#6FE0C8;--akzt:#6FE0C8;--halo:111,224,200}
+[data-thema=dunkel] .f3{--akz:#8CC6FF;--akzt:#8CC6FF;--halo:140,198,255}
+[data-thema=dunkel] .f4{--akz:#FFD46B;--akzt:#FFD46B;--halo:255,212,107}
+[data-thema=dunkel] .f5{--akz:#FF9CCB;--akzt:#FF9CCB;--halo:255,156,203}
+/* Die Bühne der gewählten Challenge trägt einen Hauch ihrer Farbe, am Rand schauen die Nachbarn hervor */
+.wechsel.ton{position:relative;background:color-mix(in srgb,var(--akz) 14%,var(--bg));border-radius:28px;margin:10px -8px 0;padding:6px 8px 12px;overflow:hidden}
+.schleier{position:absolute;inset:0;background:color-mix(in srgb,var(--akz) 14%,var(--bg));pointer-events:none;opacity:0;z-index:1}
+.nachbar{position:absolute;top:110px;width:18px;height:132px;border-radius:6px;background:var(--akz)}
+.nachbar.l{left:-6px}.nachbar.r{right:-6px}
+.wechsel.ton .vor.mittig{font-size:19px;font-weight:700;letter-spacing:-.02em;color:var(--ink);margin-top:10px}
+.seiten{display:flex;justify-content:center;gap:6px;margin:8px 0 2px}
+.seiten i{width:8px;height:8px;border-radius:4px;background:var(--akz);opacity:.55}
+.seiten i.hier{width:22px;opacity:1}
+.reiter .klein::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--akz);margin-right:7px}
+.reiter .klein.durch::before{background:var(--akz)}
+.reiter .klein[aria-pressed=true]::before{box-shadow:inset 0 0 0 2px var(--auf)}
+.reiter .klein.durch[aria-pressed=true]::before{background:var(--auf)}
+/* Heute mit mehreren Challenges: der Tagesring und darunter Zeilen */
+.tagesring{position:relative;width:172px;height:172px;margin:6px auto 0;flex:none}
+.tagesring svg{width:100%;height:100%;stroke-width:16}
+.tseg{stroke:var(--akz);stroke-width:5}
+.tseg.an{stroke-width:16}
+.tseg.riss{stroke:var(--ink);stroke-opacity:.5;stroke-width:16}
+.tmitte{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.tzahl{font-size:48px;line-height:1;font-weight:700;letter-spacing:-.05em}
+.tzahl i{font-style:normal;font-size:24px;letter-spacing:-.02em;color:var(--leise);margin-left:2px}
+.twort{font-size:13px;font-weight:500;color:var(--leise)}
+.tfertig{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--bg);display:flex;align-items:center;justify-content:center;margin-bottom:4px}
+.tfertig svg{width:32px;height:32px;stroke-width:2.4}
+.czeile{background:var(--fl);border-radius:20px;display:flex;flex-wrap:wrap;align-items:center;min-height:64px;padding:8px 10px 8px 0}
+.czeile .zu{flex:1;min-width:0;min-height:48px;display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:2px 8px 2px 16px;border-radius:16px}
+.tupfer{width:12px;height:12px;border-radius:50%;background:var(--akz);flex:none}
+.czeile .text{display:flex;flex-direction:column;min-width:0}
+.czeile .was{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.czeile .wort{font-size:12.5px;font-weight:500;color:var(--leise);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.marke{display:inline-block;vertical-align:2px;margin-left:8px;letter-spacing:0;background:color-mix(in srgb,var(--akz) 24%,var(--fl));color:var(--akzt);border-radius:8px;padding:1px 7px;font-size:11.500px;font-weight:600}
+.kreis{width:48px;height:48px;flex:none;border-radius:50%;border:2.5px solid var(--akz);background:transparent;color:var(--akzt);display:flex;align-items:center;justify-content:center;padding:0}
+.kreis svg{width:22px;height:22px;stroke-width:2.4;color:var(--leise)}
+.huelle .kreis svg{stroke-width:2}
+.kreis.voll{width:48px;height:48px;border:0;background:radial-gradient(circle,color-mix(in srgb,var(--akz) 26%,var(--bg)) 0 17px,transparent 17.5px)}
+.kreis.voll svg{color:var(--akzt);width:18px;height:18px}
+.czeile.riss .kreis.voll svg{color:var(--ink)}
+.czeile .link{flex:none;height:44px}
+.czeile.erledigt{background:transparent;min-height:56px;padding-top:2px;padding-bottom:2px}
+.czeile.erledigt .was{font-weight:600;color:var(--leise)}
+.czeile.wartet{background:transparent}
+.antwort{display:flex;gap:8px;width:100%;padding:4px 6px 4px 40px}
+.antwort .klein{display:inline-flex;align-items:center;gap:6px;height:42px;padding:0 16px}
+.antwort .klein svg{width:16px;height:16px;stroke-width:2.4}
+.titel.ohne{margin:18px 0 8px}
+.titel.klappt{margin:0;padding:0;border:0;background:none;min-height:32px;display:inline-flex;align-items:center}
+.titel.klappt::after{content:"";width:6px;height:6px;margin:0 0 3px 9px;border-right:2px solid;border-bottom:2px solid;rotate:45deg}
+.titel.klappt[aria-expanded=true]::after{rotate:-135deg;margin-bottom:-3px}
+.merkliste:empty{display:none}
+.merk{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--leise);margin-top:12px;padding:0 4px}
+.merk .link{flex:none;color:var(--akzt)}
 
 /* Mehrere Challenges */
 .zahl{font-size:96px;line-height:1;font-weight:700;letter-spacing:-.05em}
@@ -334,6 +397,18 @@ button:disabled{opacity:.6}
   .zwei .ring:not(.mini){width:340px;height:340px;--b:13px;--h:30px;--r:-153px}
   .zwei .mitte{inset:58px}
   .zwei .titel:first-child{margin-top:0}
+  .zwei.mein{grid-template-columns:300px minmax(0,560px);gap:64px;justify-content:center}
+  .zwei.mein>.spalte:first-child{position:sticky;top:24px}
+  .tagesring{width:260px;height:260px}
+  .tzahl{font-size:72px}
+  .tzahl i{font-size:32px}
+  .zwei.mein{position:relative}
+  .zwei.mein .merkliste{position:absolute;left:0;top:296px;width:300px}
+  .zwei.mein .merk{align-items:flex-start}
+  .nachbar{display:none}
+  .wechsel.ton{margin:14px 0 0;padding:22px 32px 24px}
+  .wechsel.ton:has(.zwei){width:min(1016px,100vw - 64px);align-self:center}
+  .wechsel .zwei{margin-top:0}
   main:has(>.zwei)>.kalender,main:has(>.zwei)>.leer,main:has(>.zwei)>.liste,main:has(>.zwei)>.raster{max-width:640px}
   .zwei .kreise{justify-content:flex-start;gap:28px}
   .lp{gap:96px;padding-top:28px}
@@ -379,6 +454,20 @@ button:disabled{opacity:.6}
   .ruhig .seg.heute:not(.an){animation:blink .8s ease-in-out calc(var(--jetzt,0)*-1ms) infinite alternate}
   .ruhig .abhak:not(.voll),.ruhig .person:not(.da) .kern{animation-delay:calc(var(--jetzt,0)*-1ms)}
   .ruhig .jubel .seg.heute{animation:plopp .4s ease-out calc(var(--seit,0)*-1ms)}
+  .tseg{animation:rein .5s ease-out backwards;animation-delay:calc(var(--i,0)*70ms)}
+  .tseg.neu{animation:puls .7s cubic-bezier(.2,1.6,.4,1) calc(var(--seit,0)*-1ms)}
+  .ruhig .tseg:not(.neu){animation:none}
+  /* Wechsel der Challenge: Die neue kommt von der Seite, die alte Farbe blendet aus */
+  .wechsel.ton{transition:translate .2s ease-out,opacity .2s}
+  .wechsel.zieht{transition:none}
+  .wechsel.von-r>*:not(.schleier):not(.nachbar){animation:vonr .34s cubic-bezier(.2,.8,.2,1)}
+  .wechsel.von-l>*:not(.schleier):not(.nachbar){animation:vonl .34s cubic-bezier(.2,.8,.2,1)}
+  .wechsel>.schleier{animation:weg .5s ease-out}
+  .wechsel>.nachbar{animation:none}
+  @keyframes puls{from{stroke-width:30}}
+  @keyframes vonr{from{translate:64px 0;opacity:0}}
+  @keyframes vonl{from{translate:-64px 0;opacity:0}}
+  @keyframes weg{from{opacity:1}}
   @keyframes rein{from{opacity:0}}
   @keyframes blink{to{opacity:.3}}
   @keyframes halo{from{box-shadow:0 0 0 0 rgba(var(--halo),.5)}to{box-shadow:0 0 0 14px rgba(var(--halo),0)}}
