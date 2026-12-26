@@ -129,7 +129,7 @@ function karte(p, nr) {
   const bild = el('div', 'bild', p.name[0].toUpperCase()); bild.style.background = FARBEN[nr % FARBEN.length]; bild.setAttribute('aria-hidden', 'true');
   const text = el('div', 'text'), name = el('div', 'name');
   name.append(el('span', '', p.me ? 'Du' : p.name), el('span', 'zeit', uhr(p.at)));
-  text.append(name, el('div', 'wort', p.slip ? `Ausnahme: ${p.note}` : p.note || (p.photo ? 'Mit Foto.' : 'Abgehakt.')));
+  text.append(name, el('div', 'wort', p.slip ? `Ausnahme: ${p.note}` : p.note || (p.photo ? 'Mit Foto' : '')));
   if (p.slip) li.classList.add('riss');
   li.append(bild, text);
   if (p.photo) li.append(foto(p.photo, p.me ? 'dir' : p.name));
@@ -143,12 +143,6 @@ async function stupse(c, p, sag, b) {
   try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id }); }
   catch (x) { if (x.status !== 429) return sag(x.message); }
   gestupst.add(c.id + p.id); b.classList.add('stupst'); sag(`${p.name} ist angestupst.`);
-}
-function leute(c) {
-  if (!c.members.some(p => p.done)) return [];
-  const liste = el('ul', 'liste');
-  c.members.forEach((p, i) => { if (p.done) liste.append(karte(p, i)); });
-  return [el('h2', 'titel', c.kind === 'anti' ? `Für gestern geantwortet` : 'Heute abgehakt'), liste];
 }
 // Das Kommentarfeld klappt nur auf, wenn man es will
 function kommentar(c) {
@@ -172,7 +166,7 @@ function farbe(c) {
 const tagArt = (c, p, t) => t === c.day - 1 ? 'heute' + (p.slip ? ' riss' : p.done ? ' an' : '') : t >= c.day ? 'kommt' : p.days?.[t] === '1' ? 'an' : p.days?.[t] === 'x' ? 'riss' : p.days?.[t] === '-' ? 'vor' : 'aus';
 // Der Ring: ein Strich pro Tag der Challenge, oben geht es los. Bei sehr langen Challenges teilen sich mehrere Tage einen Strich.
 function ring(c, ich) {
-  const n = Math.min(c.days, 60), r = el('div', 'ring' + (n > 40 ? ' viele' : '')), striche = el('div', 'huelle');
+  const n = Math.min(c.days, 60), r = el('div', 'ring' + (n > 40 ? ' viele' : n <= 10 ? ' kurz' : '')), striche = el('div', 'huelle');
   striche.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < n; i++) {
     const von = Math.floor(i * c.days / n), bis = Math.floor((i + 1) * c.days / n) - 1;
@@ -206,34 +200,26 @@ function frageAusnahme(c) {
   });
   d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
 }
-// Ein Kreis pro Person: Der Bogen zeigt, wie viele ihrer Tage sie geschafft hat, die Mitte ist voll, wenn sie heute schon hat
-function kreise(c, sag) {
-  const reihe = el('div', 'kreise'), U = 2 * Math.PI * 22;
+// Die Leute der Challenge, jede Person einmal: Kreis (voll heißt hat schon), ihre Tage als Punkte, dazu Uhrzeit und was sie schrieb.
+// Höchstens 31 Tage passen nebeneinander, bei längeren Challenges wandert der Ausschnitt mit.
+function leuteListe(c, sag) {
+  const breite = Math.min(c.days, 31), von = Math.max(0, Math.min(c.day - 25, c.days - breite)), liste = el('ul', 'leute');
   for (const p of c.members) {
-    const eigene = [...p.days || ''].filter(z => z !== '-').length || 1, geschafft = [...p.days || ''].filter(z => z === '1').length;
-    const b = el('button', 'person' + (p.slip ? ' riss' : p.done ? ' da' : '')), wer = p.me ? 'Du' : p.name;
-    b.type = 'button';
-    b.innerHTML = `<svg class="bogen" viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="22"/><circle class="voll" cx="27" cy="27" r="22" transform="rotate(-90 27 27)" stroke-dasharray="${(geschafft / eigene * U).toFixed(1)} ${U.toFixed(1)}"/></svg>`;
-    b.append(el('span', 'kern', p.me ? 'Du' : p.name[0].toUpperCase()), el('span', 'wie', wer), el('span', 'anteil', `${geschafft}/${eigene}`));
-    b.setAttribute('aria-label', `${wer}: heute ${p.done ? 'abgehakt' : 'noch offen'}, ${geschafft} von ${mz(eigene, 'Tag', 'Tagen')} geschafft${p.done || p.me ? '' : ', anstupsen'}`);
-    b.addEventListener('click', () => p.done ? sag(`${wer}, ${uhr(p.at)} Uhr: ${p.slip ? `Ausnahme. ${p.note}` : p.note || (p.photo ? 'mit Foto abgehakt.' : 'abgehakt.')}`) : p.me ? sag('Du fehlst noch. Tipp auf den Haken im Ring.') : stupse(c, p, sag, b));
-    reihe.append(b);
-  }
-  return reihe;
-}
-// Die Punktkarte: eine Zeile pro Person, ein Punkt pro Tag. Höchstens 31 Tage passen nebeneinander, bei längeren Challenges wandert der Ausschnitt mit.
-function punktkarte(c) {
-  const breite = Math.min(c.days, 31), von = Math.max(0, Math.min(c.day - 25, c.days - breite)), kasten = el('div', 'punkte'), kopf = el('div', 'pkopf');
-  const spaet = c.members.some(p => (p.days || '').slice(von).includes('-'));
-  kopf.append(el('span', '', breite < c.days ? `Tag ${von + 1} bis ${von + breite} von ${c.days}` : `Alle ${c.days} Tage der Challenge`), el('span', '', spaet ? 'klein: noch nicht dabei' : 'umrandet: heute'));
-  kasten.append(kopf);
-  for (const p of c.members) {
-    const zeile = el('div', 'pzeile'), feld = el('div', 'pfeld'), geschafft = [...p.days || ''].filter(z => z === '1').length;
-    feld.style.setProperty('--n', breite); feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `${geschafft} von ${c.day} Tagen abgehakt`);
+    const wer = p.me ? 'Du' : p.name, li = el('li', 'mensch' + (p.slip ? ' riss' : p.done ? ' da' : '')), text = el('div', 'text'), kopf = el('div', 'name'), feld = el('div', 'pfeld');
+    const geschafft = [...p.days || ''].filter(z => z === '1').length, stupsbar = !p.done && !p.me && !c.waiting;
+    const kern = el(stupsbar ? 'button' : 'span', 'kern', p.name[0].toUpperCase());
+    if (stupsbar) { kern.type = 'button'; kern.setAttribute('aria-label', `${p.name} fehlt noch, anstupsen`); kern.addEventListener('click', () => stupse(c, p, sag, kern)); }
+    else kern.setAttribute('aria-hidden', 'true');
+    kopf.append(el('span', '', wer), el('span', 'zeit', p.done ? uhr(p.at) : c.waiting ? '' : 'offen'));
+    feld.style.setProperty('--n', breite); feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `${geschafft} von ${mz(c.day, 'Tag', 'Tagen')} geschafft`);
     for (let t = von; t < von + breite; t++) { const s = el('span', 'p ' + tagArt(c, p, t)); s.style.setProperty('--i', t - von); feld.append(s); }
-    zeile.append(el('span', 'pname', p.me ? 'Du' : p.name), feld); kasten.append(zeile);
+    text.append(kopf, feld);
+    if (p.done && (p.slip || p.note)) text.append(el('div', 'wort', p.slip ? `Ausnahme: ${p.note}` : p.note));
+    li.append(kern, text);
+    if (p.photo) li.append(foto(p.photo, p.me ? 'dir' : p.name));
+    liste.append(li);
   }
-  return kasten;
+  return liste;
 }
 
 // Begrüßung mit Namen, darunter steht, was heute noch offen ist
@@ -257,7 +243,9 @@ function gross(c, ueber = c.group.name) {
   sagt.setAttribute('role', 'status');
   const r = ring(c, ich), mitte = el('div', 'mitte'), worum = el('div', 'worum');
   const anti = c.kind === 'anti';
-  worum.append(c.target > 0 ? c.unit || c.title : c.title, el('br'), c.waiting ? 'ab morgen bestätigen' : anti ? `Gestern, Tag ${c.day} von ${c.days}` : `Tag ${c.day} von ${c.days}`);
+  // Steht der Name schon als Überschrift darüber, reicht im Ring der Tag
+  if (ueber !== c.title) worum.append(c.target > 0 ? c.unit || c.title : c.title, el('br'));
+  worum.append(c.waiting ? 'ab morgen bestätigen' : anti ? `Gestern, Tag ${c.day} von ${c.days}` : `Tag ${c.day} von ${c.days}`);
   mitte.append(el('div', 'zahl', c.target > 0 ? String(c.target) : String(c.day || 1)), ...abhakFlaeche(c), worum);
   r.append(mitte);
   // Der Jubel nach dem Abhaken läuft einmal durch, auch wenn die Seite dabei aufgefrischt wird
@@ -277,7 +265,9 @@ function gross(c, ueber = c.group.name) {
     links.append(tun);
     if (schreibt === c.id) links.append(kommentar(c));
   }
-  rechts.append(el('h2', 'titel', c.waiting ? 'Wer dabei ist' : `${anti ? 'Gestern' : 'Heute'} · ${c.members.filter(p => p.done).length} von ${c.members.length} haben ${anti ? 'geantwortet' : 'schon'}`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
+  // Allein in der Gruppe braucht es keine Zählung, nur die eigenen Punkte
+  if (c.members.length > 1) rechts.append(el('h2', 'titel', c.waiting ? 'Wer dabei ist' : `${anti ? 'Gestern' : 'Heute'} · ${c.members.filter(p => p.done).length}/${c.members.length} fertig`));
+  rechts.append(leuteListe(c, sag), sagt);
   zwei.append(links, rechts); zwei.classList.add(farbe(c));
   return [zwei];
 }
@@ -308,9 +298,9 @@ function zeile(c) {
   const ich = c.members.find(p => p.me), anti = c.kind === 'anti', li = el('li', `czeile ${farbe(c)}` + (c.waiting ? ' wartet' : ich?.slip ? ' riss erledigt' : c.done ? ' erledigt' : ''));
   const zu = el('button', 'zu'), text = el('span', 'text'), dabei = c.members.filter(p => p.done).length, wort = el('span', 'wort');
   zu.type = 'button'; zu.addEventListener('click', () => oeffne(c));
-  wort.append(c.waiting ? `${c.group.name} · erste Antwort morgen` : ich?.slip ? `${c.group.name} · Ausnahme: ${ich.note}` : `${c.group.name} · ${dabei} von ${c.members.length} ${anti ? 'haben geantwortet' : 'haben schon'}`);
+  wort.append(c.waiting ? `${c.group.name} · erste Antwort morgen` : ich?.slip ? `${c.group.name} · Ausnahme: ${ich.note}` : c.members.length > 1 ? `${c.group.name} · ${dabei}/${c.members.length} fertig` : c.group.name);
   const was = el('span', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title);
-  if (anti && !c.waiting) was.append(el('span', 'marke', 'für gestern'));
+  if (anti && !c.waiting) was.append(el('span', 'gestern', 'für gestern'));
   text.append(was, wort);
   zu.append(el('span', 'tupfer'), text); zu.setAttribute('aria-label', `${c.title} in ${c.group.name} öffnen`);
   li.append(zu);
@@ -418,7 +408,7 @@ function einladung(g, mehr) {
   if (navigator.share) reihe.append(knopf('haken', 'Einladung teilen', null, () => navigator.share({ title: 'Discipals', text: `Mach mit bei ${g.name} auf Discipals:`, url: link }).catch(() => {})));
   reihe.append(kopieren);
   if (mehr) reihe.append(mehr);
-  kasten.append(el('div', 'titel', `Einladungslink für ${g.name}`), el('div', 'wort lang', link), reihe);
+  kasten.append(el('div', 'titel', 'Schick deinen Leuten den Link'), reihe);
   return kasten;
 }
 // Knopf, der erst beim zweiten Tippen etwas tut
@@ -445,6 +435,7 @@ function zeitraeume(g, p) {
   const z = g.periods.map((x, n) => ({ period: n, startDay: n ? x.start : g.today, endDay: x.end, text: n ? `Nächster Zeitraum` : 'Jetzt' }));
   for (const x of z) {
     x.monat = ganzerMonat({ start: x.startDay, end: x.endDay }) ? monatName(x.startDay) : null;
+    if (x.period && x.monat) x.text = `Ab ${x.monat}`;
     const dabei = g.plan.filter(c => c.startDay <= x.endDay && c.endDay >= x.startDay);
     x.doppelt = dabei.some(c => (p.id && c.template === p.id) || c.title.toLowerCase() === p.title.toLowerCase());
     x.dazu = x.doppelt ? [] : dabei;
@@ -457,13 +448,13 @@ function neueChallenge(g, lieber = null) {
   const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   const male = () => {
-    const kopf = el('h2', '', `Neue Challenge für ${g.name}`), teile = [kopf];
+    const teile = [];
     if (e.schritt === 'was') {
       teile.push(el('p', 'satz', 'Was macht ihr?'));
-      for (const [art, titel, text] of [['streak', 'Etwas tun', 'Streak-Challenge: jeden Tag machen und abhaken.'], ['anti', 'Etwas lassen', 'Anti-Challenge: Am nächsten Tag bestätigst du, ob du es geschafft hast.']]) {
+      for (const [art, titel] of [['streak', 'Etwas tun'], ['anti', 'Etwas lassen']]) {
         const liste = el('div', 'chips');
         for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { e.p = p; e.schritt = 'wann'; male(); }));
-        teile.push(el('div', 'marke oben', titel), el('p', 'wort hell', text), liste);
+        teile.push(el('div', 'marke oben', titel), liste);
       }
       const reihe = el('div', 'tun'); reihe.append(knopf('leicht', 'Eigene Challenge', 'plus', () => { e.schritt = 'eigen'; male(); }), knopf('link', 'Abbrechen', null, () => d.close()));
       teile.push(reihe);
@@ -479,7 +470,7 @@ function neueChallenge(g, lieber = null) {
       const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Necken erlaubt', x.teasing);
       mehr.append(fl);
       const lies = () => Object.assign(x, { title: titel.value, startAmount: menge.value, step: schritt.value, unit: einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
-      const zeigArt = () => { arten.replaceChildren(wahlKnopf('Streak-Challenge', 'Jeden Tag machen und abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Anti-Challenge', 'Etwas lassen, am nächsten Tag bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
+      const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
       const weiter = el('button', 'haken', 'Weiter'), reihe = el('div', 'tun'); weiter.type = 'submit';
       reihe.append(knopf('link', 'Zurück', null, () => { lies(); e.schritt = 'was'; male(); }), weiter);
@@ -494,16 +485,16 @@ function neueChallenge(g, lieber = null) {
       warn.textContent = z.doppelt ? `„${e.p.title}“ läuft in dem Zeitraum schon. Such dir einen anderen aus.`
         : z.dazu.length ? `In dem Zeitraum läuft schon ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}. „${e.p.title}“ käme zusätzlich dazu.` : '';
       warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
-      const ja = knopf('haken', 'Ja, hinzufügen', 'haken', async () => {
+      const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
         const x = e.eigen, was = e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id };
         try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, period: z.period }); merke.clear(); d.close(); await lade(); zeige(); }
         catch (f) { fehler.textContent = f.message; fehler.hidden = false; ja.disabled = false; }
       });
       ja.disabled = z.doppelt;
-      reihe.append(knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }), ja, knopf('link', 'Abbrechen', null, () => d.close()));
-      teile.push(el('p', 'satz', `Möchtest du „${e.p.title}“ wirklich ${z.monat ? `für ${z.monat}` : `vom ${kurz(z.startDay)} bis ${kurz(z.endDay)}`} hinzufügen?`),
-        el('p', 'wort hell', anti ? 'Anti-Challenge: Ihr bestätigt jeden Tag den Tag davor. Wer es nicht schafft, trägt eine Ausnahme mit Grund ein.' : 'Streak-Challenge: Jeden Tag abhaken, alle sehen, wer schon hat.'), wahl, warn, fehler, reihe);
+      reihe.append(ja, knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }));
+      teile.push(el('p', 'satz', `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : `vom ${kurz(z.startDay)} bis ${kurz(z.endDay)}`} hinzufügen?`),
+        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, warn, fehler, reihe);
     }
     d.replaceChildren(...teile);
   };
@@ -524,7 +515,8 @@ function ausblick(g, kurzForm = false) {
   const wann = rest === 0 ? 'Heute' : rest === 1 ? 'Morgen' : `Am ${kurz(ende)}`, titel = `${wann} endet die letzte Challenge von ${g.name}`;
   if (kurzForm) {
     // Auf Heute nur eine Zeile: Abhaken geht vor Planen
-    const z = el('div', 'merk'); z.append(el('span', '', `${g.name}: nach dem ${kurz(ende)} ist noch nichts geplant.`));
+    const z = el('div', 'merk'); const naechster = g.periods?.[1], leer = naechster && g.period?.kind === 'month' ? `${monatName(naechster.start)} ist noch leer` : `Nach dem ${kurz(ende)} ist noch nichts geplant`;
+    z.append(el('span', '', stand.groups.length > 1 ? `${g.name}: ${leer}` : leer));
     if (g.can.edit) z.append(knopf('link', 'Planen', null, () => neueChallenge(g, 1)));
     return z;
   }
@@ -559,14 +551,16 @@ function heute() {
   const cs = stand.challenges, teile = [];
   const beitritt = location.hash.match(/^#join=([a-z0-9]{4,20})$/i)?.[1];
   if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); }
+  // Abhaken geht vor Planen: Läuft etwas, ist der Hinweis auf den leeren nächsten Zeitraum nur eine Zeile
+  const hinweise = echt && cs.length ? stand.groups.map(g => ausblick(g, g.plan.length > 0)).filter(Boolean) : [];
   if (beitritt) {
     const kasten = el('div', 'leer');
     kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
     if (!echt) { sessionStorage.setItem(MERK, beitritt); const a = el('a', 'haken schmal', 'Anmelden und beitreten'); a.href = '#anmelden'; kasten.append(a); }
     if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     teile.push(kasten);
-  } else if (cs.length === 1) teile.push(gruss(), ...gross(cs[0]));
-  else if (cs.length) teile.push(gruss(false), ...meinTag(cs, echt ? stand.groups.map(g => ausblick(g, g.plan.length > 0)).filter(Boolean) : []));
+  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), merke); }
+  else if (cs.length) teile.push(gruss(false), ...meinTag(cs, hinweise));
   else {
     teile.push(gruss());
     const kommt = stand.groups.flatMap(g => g.plan.map(c => ({ ...c, gruppe: g.name }))).sort((a, b) => a.startDay < b.startDay ? -1 : 1)[0];
@@ -574,7 +568,7 @@ function heute() {
     else if (kommt) teile.push(hinweisKarte(`„${kommt.title}“ startet am ${kurz(kommt.startDay)}`, `In ${kommt.gruppe}. Bis dahin gibt es hier nichts abzuhaken.`));
   }
   if (echt && !beitritt) {
-    if (cs.length < 2) for (const g of stand.groups) { const a = ausblick(g); if (a) teile.push(a); }
+    if (!cs.length) for (const g of stand.groups) { const a = ausblick(g); if (a) teile.push(a); }
     if (!cs.length) for (const g of stand.groups) if (g.inviteCode) teile.push(einladung(g));
     if (!stand.groups.length) teile.push(neueGruppe());
   }
@@ -624,7 +618,7 @@ async function monat(g, z) {
     const liste = el('ul', 'liste');
     t.entries.forEach((e, i) => liste.append(karte({ name: e.name, me: e.me, at: e.at, note: `${e.challenge}${e.note ? ': ' + e.note : ''}`, photo: e.photo }, i)));
     kasten.append(el('h3', 'titel', `${tagText(t.day)}: ${t.done} von ${t.possible} abgehakt`), t.entries.length ? liste : el('p', 'wort', 'An dem Tag hat niemand abgehakt.'));
-  } else kasten.append(el('p', 'wort', z.wer === 'ich' ? 'Dunkel heißt: Du hast an dem Tag alles abgehakt. Tipp auf einen Tag für die Einzelheiten.' : 'Dunkel heißt: Alle haben an dem Tag alles abgehakt. Tipp auf einen Tag für die Einzelheiten.'));
+  }
   return kasten;
 }
 async function fotoWand(g) {
@@ -649,7 +643,7 @@ async function verwaltung(g, z) {
   if (!d) return [el('p', 'wort', 'Die Gruppe lässt sich gerade nicht laden.')];
   const leute = el('ul', 'liste');
   d.members.forEach((p, i) => {
-    const li = karte({ name: p.name, me: p.me, at: p.admin ? 'Admin' : '', note: `${mz(p.checkins, 'Mal', 'Mal')} abgehakt, dabei seit ${datum(p.joinedAt)}${p.since ? `, Tag ${p.since.day} von ${p.since.title}` : ''}` }, i);
+    const li = karte({ name: p.name, me: p.me, at: p.admin ? 'Admin' : '', note: `${p.checkins} Mal abgehakt` }, i);
     // Admins ernennen weitere Admins und nehmen Leute raus
     if (d.can.admin && !p.me) {
       const reihe = el('div', 'rechte');
@@ -665,7 +659,7 @@ async function verwaltung(g, z) {
     for (const c of d.challenges) {
       const li = el('li', 'karte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text');
       const wann = c.state === 'running' ? `Tag ${c.day} von ${c.days}` : c.state === 'upcoming' ? `ab ${tagText(c.startDay)}` : mz(c.days, 'Tag', 'Tage');
-      text.append(el('div', 'name', c.title), el('div', 'wort', `${c.kind === 'anti' ? 'Anti-Challenge, ' : ''}${ZUSTAND[c.state]}, ${wann}${c.needsPhoto ? ', mit Foto' : ''}${c.teasing ? '' : ', ohne Necken'}`));
+      text.append(el('div', 'name', c.title), el('div', 'wort', `${ZUSTAND[c.state]}, ${wann}`));
       li.append(text);
       if (d.can.edit) li.append(knopf('link', c.state === 'running' ? 'Beenden' : c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
       liste.append(li);
@@ -675,19 +669,19 @@ async function verwaltung(g, z) {
   if (d.inviteCode) teile.push(einladung(d, sicher('Neuer Link', 'Alter Link gilt dann nicht mehr. Sicher?', () => tu(() => ruf('POST', `/api/groups/${g.id}/invite`, {})))));
   if (d.can.admin) {
     const kasten = el('div', 'leer');
-    const [el1, einladen] = schalter('Alle dürfen einladen', d.inviteBy === 'all'), [el2, aendern] = schalter('Alle dürfen Challenges starten und die Gruppe bearbeiten', d.editBy === 'all');
+    const [el1, einladen] = schalter('Alle dürfen einladen', d.inviteBy === 'all'), [el2, aendern] = schalter('Alle dürfen Challenges starten', d.editBy === 'all');
     einladen.addEventListener('change', () => tu(() => ruf('PUT', `/api/groups/${g.id}`, { inviteBy: einladen.checked ? 'all' : 'admins' })));
     aendern.addEventListener('change', () => tu(() => ruf('PUT', `/api/groups/${g.id}`, { editBy: aendern.checked ? 'all' : 'admins' })));
-    kasten.append(el('div', 'titel', 'Wer darf was'), el1, el2, el('div', 'wort lang', 'Ausgeschaltet dürfen das nur Admins.'));
+    kasten.append(el1, el2);
     teile.push(kasten);
     // Rhythmus: monatlich oder alle n Tage. Laufende Challenges bleiben, die Änderung gilt ab dem nächsten Zeitraum.
-    const takt = el('form', 'leer'), [ml, monatlich] = schalter('Monatliche Challenges', d.period.kind === 'month'), eigen = el('div', 'eigen-takt');
+    const takt = el('form', 'leer'), [ml, monatlich] = schalter('Jeden Monat neue Challenges', d.period.kind === 'month'), eigen = el('div', 'eigen-takt');
     const tage = feld(eigen, 'Neuer Zeitraum alle so viele Tage', 'number', d.period.days, { min: 2, max: 366, required: true, inputMode: 'numeric' });
     const sp = el('button', 'haken schmal', 'Speichern'); sp.type = 'submit'; eigen.append(sp);
     eigen.hidden = monatlich.checked;
     monatlich.addEventListener('change', () => { eigen.hidden = monatlich.checked; if (monatlich.checked) tu(() => ruf('PUT', `/api/groups/${g.id}`, { period: 'month' })); });
     takt.addEventListener('submit', x => { x.preventDefault(); tu(() => ruf('PUT', `/api/groups/${g.id}`, { period: 'days', periodDays: +tage.value })); });
-    takt.append(el('div', 'titel', 'Rhythmus'), ml, eigen, el('div', 'wort lang', 'Eine Änderung gilt ab dem nächsten Zeitraum. Was schon läuft, bleibt, wie es ist.'));
+    takt.append(ml, eigen, el('div', 'wort lang', 'Gilt ab dem nächsten Zeitraum.'));
     teile.push(takt);
   }
   if (d.can.edit) {
@@ -710,7 +704,7 @@ async function runde(g, z) {
   if (!r) return [el('p', 'hinweis', 'Der Zeitraum lässt sich gerade nicht laden.')];
   const kopf = el('div', 'rkopf'), mitte = el('div', 'rmitte'), teile = [kopf];
   const blatt = (text, n, marke) => { const b = knopf('rund flach', text, null, () => { z.versatz = (z.versatz || 0) + n; z.neu = false; bewege(); zeige(); }); b.setAttribute('aria-label', marke); return b; };
-  const rest = tageBis(r.today, r.end), wie = r.state === 'running' ? (rest === 0 ? 'läuft, heute ist der letzte Tag' : `läuft, noch ${mz(rest, 'Tag', 'Tage')}`) : r.state === 'upcoming' ? `kommt, ab ${kurz(r.start)}` : 'vorbei';
+  const rest = tageBis(r.today, r.end), wie = r.state === 'running' ? (rest === 0 ? 'letzter Tag' : `noch ${mz(rest, 'Tag', 'Tage')}`) : r.state === 'upcoming' ? `ab ${kurz(r.start)}` : 'vorbei';
   mitte.append(el('h2', '', ganzerMonat(r) ? `${monatName(r.start)} ${r.start.slice(0, 4)}` : zeitText(r)), el('div', 'wort', wie));
   kopf.append(blatt('‹', -1, 'Zeitraum davor'), mitte, blatt('›', 1, 'Zeitraum danach'));
   if (z.versatz) { const b = knopf('link', 'Zurück zu jetzt', null, () => { z.versatz = 0; bewege(); zeige(); }); b.classList.add('jetzt'); teile.push(b); }
@@ -727,6 +721,8 @@ async function runde(g, z) {
   const cs = r.challenges, c = cs.find(x => x.id === z.wahl) || cs.find(x => stand.challenges.some(v => v.id === x.id && !v.done)) || cs[0], buehne = el('div', 'wechsel');
   const nr = cs.indexOf(c), zu = i => { if (i < 0 || i >= cs.length || i === nr) return false; z.von = { farbe: farbe(c), richtung: i > nr ? 'r' : 'l' }; z.wahl = cs[i].id; bewege(); zeige(); return true; };
   if (c) {
+    // Die gezeigte Challenge bleibt stehen, auch wenn sie gerade abgehakt wurde
+    z.wahl = c.id;
     buehne.classList.add('ton', farbe(c));
     if (bewegt && z.von) { const schleier = el('span', `schleier ${z.von.farbe}`); schleier.setAttribute('aria-hidden', 'true'); buehne.classList.add('von-' + z.von.richtung); buehne.append(schleier); }
     z.von = null;
@@ -762,11 +758,9 @@ async function runde(g, z) {
     buehne.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, weiter = quer && Math.abs(dx) > 56; lass(); if (weiter) zu(nr + (dx < 0 ? 1 : -1)); }, { passive: true });
     buehne.addEventListener('touchcancel', lass, { passive: true });
   }
-  // Seitenpunkte unter dem Namen: so viele Challenges gibt es hier, die gewählte ist breit
-  const punkteReihe = () => { const d = el('div', 'seiten'); d.setAttribute('aria-hidden', 'true'); cs.forEach(x => d.append(el('i', farbe(x) + (x === c ? ' hier' : '')))); return d; };
   if (c) {
     const voll = stand.challenges.find(x => x.id === c.id);
-    if (voll) { buehne.append(...gross(voll, c.title)); if (cs.length > 1) buehne.querySelector('.vor.mittig').after(punkteReihe()); if (r.can.edit) { const b = knopf('link', 'Challenge beenden oder löschen', null, () => frageLoeschen(c)); b.classList.add('jetzt'); buehne.append(b); } }
+    if (voll) { buehne.append(...gross(voll, c.title)); }
     else {
       // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
       const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
@@ -783,7 +777,7 @@ async function runde(g, z) {
   const n = z.versatz || 0, wort = ganzerMonat(r) ? monatName(r.start) : 'diesen Zeitraum';
   if (n === 0 || n === 1) {
     if (!r.can.edit) { if (!r.challenges.length) teile.push(hinweisKarte(`Für ${wort} ist noch nichts geplant`, 'Starten können Challenges in dieser Gruppe nur Admins.')); }
-    else if (r.challenges.length) { const b = knopf('leicht', `Noch eine Challenge für ${wort}`, 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b); }
+    else if (r.challenges.length) { const b = knopf('link stark', 'Weitere Challenge', 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b); }
     else teile.push(planen(g, `Für ${wort} ist noch nichts geplant`, n ? 'Such jetzt schon aus, womit es weitergeht.' : 'Such aus, was ihr macht. Es geht von heute bis zum Ende des Zeitraums.', n));
   } else if (!r.challenges.length) teile.push(hinweisKarte(r.state === 'done' ? 'In dem Zeitraum lief nichts' : 'Noch nichts geplant', r.state === 'done' ? 'Blätter weiter oder geh zurück zu jetzt.' : 'Planen kannst du den laufenden und den nächsten Zeitraum.'));
   return teile;
@@ -818,17 +812,18 @@ async function gruppen() {
   }
   const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; entwurf = null; zeige(); });
   plus.setAttribute('aria-pressed', String(neuAuf)); wahl.append(plus);
-  teile.push(el('p', 'vor', stand.groups.length > 1 ? 'Deine Gruppen' : 'Deine Gruppe'), wahl);
+  teile.push(wahl);
   if (neuAuf) { teile.push(neueGruppe()); return fertig(); }
   if (z.tab === 'leute') {
     const b = knopf('link', '‹ Zurück zur Gruppe', null, () => { z.tab = 'runde'; zeige(); });
-    teile.push(b, el('h1', 'gross', g.name), el('p', 'lage', 'Leute und Einstellungen'), ...await verwaltung(g, z));
+    teile.push(b, el('h1', 'gross', g.name), el('p', 'lage', 'Einstellungen'), ...await verwaltung(g, z));
     return fertig();
   }
   const kopf = el('div', 'gkopf'), name = el('div');
-  name.append(el('h1', 'gross', g.name), el('p', 'lage', g.members === 1 ? 'Nur du. Das geht ganz normal, einladen kannst du jederzeit.' : mz(g.members, 'Person', 'Leute')));
+  // Der Name steht schon oben in der Auswahl. Darunter reicht eine Zeile: wie viele Leute, und Einladen.
+  name.append(el('h1', 'unsichtbar', g.name), el('p', 'lage', g.members === 1 ? 'Nur du bisher' : mz(g.members, 'Person', 'Leute')));
   kopf.append(name);
-  if (g.inviteCode) { const b = knopf('haken', 'Einladen', 'plus', () => { z.laden = !z.laden; zeige(); }); b.setAttribute('aria-expanded', String(z.laden)); kopf.append(b); }
+  if (g.inviteCode) { const b = knopf('link stark', 'Einladen', 'plus', () => { z.laden = !z.laden; zeige(); }); b.setAttribute('aria-expanded', String(z.laden)); kopf.append(b); }
   teile.push(kopf);
   if (z.laden && g.inviteCode) teile.push(einladung(g));
   if (!g.inviteCode) teile.push(el('p', 'hinweis', 'Einladen dürfen in dieser Gruppe nur Admins.'));
@@ -873,7 +868,7 @@ function anmeldung() {
     if (wege) for (const [name, text] of [['google', 'Mit Google anmelden'], ['apple', 'Mit Apple anmelden']]) if (wege[name]) {
       const a = el('a', 'haken hell breit', text); a.href = `/api/auth/${name}/start`; andere.push(a);
     }
-    if (kannPasskey()) andere.push(knopf('haken hell breit', 'Mit Passkey anmelden', null, async () => {
+    if (kannPasskey()) andere.push(knopf('haken hell breit', 'Mit Fingerabdruck oder Gesicht', null, async () => {
       try { await passkeyAnmelden(); stand = null; await lade(); location.hash = '#heute'; zeige(); }
       catch (x) { fehler.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; fehler.hidden = false; }
     }));
@@ -911,10 +906,10 @@ function reihe(titel, text, ...tun) {
   return r;
 }
 async function erinnerungen() {
-  if (!kannPush()) return reihe('Erinnerungen', 'Dieses Gerät kann hier keine Mitteilungen bekommen. Auf dem iPhone klappt es, sobald du Discipals über „Teilen“ zum Home-Bildschirm hinzufügst.');
+  if (!kannPush()) return reihe('Erinnerungen', 'Gehen auf diesem Gerät nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.');
   const an = Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
-  const r = reihe('Erinnerungen', an ? 'Du bekommst eine Mitteilung, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.' : 'Lass dich anstupsen, wenn jemand aus deiner Gruppe abhakt und du noch fehlst.',
-    knopf(an ? 'klein rand' : 'klein voll', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }));
+  const r = reihe('Erinnerungen', 'Wenn jemand abhakt und du noch fehlst.',
+    knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }));
   return r;
 }
 // Profil: oben wer du bist und deine Zahlen, dann der Streak-Kalender, unten die Einstellungen in einer Liste
@@ -929,20 +924,17 @@ async function profil() {
   const werte = el('div', 'werte');
   for (const [zahl, text] of [[k.streak, 'in Folge'], [k.record, 'Rekord'], [k.total, 'abgehakt']]) { const w = el('div', 'wert'); w.append(el('div', 'wzahl', String(zahl)), el('div', 'wtext', text)); werte.append(w); }
   const kasten = el('div', 'kalender'), kk = el('div', 'kkopf'), legende = el('div', 'legende'), feld = el('div', 'felder');
-  legende.append(el('span', '', 'weniger'));
-  for (const n of [0, 1, 2, 3]) legende.append(el('span', 'f s' + n));
-  legende.append(el('span', '', 'mehr'));
-  kk.append(el('h2', '', 'Deine letzten 15 Wochen'), legende);
+  kk.append(el('h2', '', 'Deine letzten 15 Wochen'));
   for (const t of k.days) {
     const f = el('span', 'f s' + t.level);
     if (t.day) f.title = `${tagText(t.day)}: ${t.count}`;
     feld.append(f);
   }
   feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
-  kasten.append(kk, feld, el('p', 'wort', 'Eine Spalte ist eine Woche, oben steht der Montag.'));
+  kasten.append(kk, feld);
   const teile = [kopf, ...(geladen ? [werte, kasten] : [el('p', 'hinweis', 'Der Kalender lässt sich gerade nicht laden.')]), el('h2', 'titel', 'Einstellungen')], liste = el('div', 'einst');
   if (ich) {
-    liste.append(reihe('Name', `So sehen dich die anderen: ${ich.name}`, knopf('klein rand', nameAuf ? 'Schließen' : 'Ändern', null, () => { nameAuf = !nameAuf; zeige(); })));
+    liste.append(reihe('Name', ich.name, knopf('link', nameAuf ? 'Schließen' : 'Ändern', null, () => { nameAuf = !nameAuf; zeige(); })));
     if (nameAuf) {
       const form = formular('Neuer Name', 'Dein Name', 'Speichern', name => tu(async () => { ich = await ruf('PUT', '/api/me', { name }); nameAuf = false; }));
       form.classList.add('innen'); form.querySelector('input').value = ich.name; liste.append(form);
@@ -950,13 +942,17 @@ async function profil() {
     liste.append(await erinnerungen());
     if (kannPasskey()) {
       const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 }));
-      const r = reihe(passkeys ? mz(passkeys, 'Passkey eingerichtet', 'Passkeys eingerichtet') : 'Passkey', 'Damit reicht beim Anmelden dein Fingerabdruck oder dein Gesicht.',
-        knopf(passkeys ? 'klein rand' : 'klein voll', passkeys ? 'Weiterer' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); zeige(); } catch (x) { r.sag(x); } }));
+      const r = reihe(passkeys ? 'Fingerabdruck oder Gesicht ist an' : 'Fingerabdruck oder Gesicht', 'Anmelden ohne Code.',
+        knopf('link', passkeys ? 'Weiterer' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); zeige(); } catch (x) { r.sag(x); } }));
       if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { await ruf('DELETE', '/api/passkeys').catch(() => {}); zeige(); }));
       liste.append(r);
     }
   }
-  liste.append(reihe('Abmelden', 'Deine Einträge bleiben, du meldest dich nur auf diesem Gerät ab.', knopf('klein rand', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
+  // Hell oder dunkel: der Schalter drückt den Knopf, der für Gäste oben in der Leiste steht
+  const [dl, dunkel] = schalter('Dunkles Design', document.documentElement.dataset.thema === 'dunkel'); dl.classList.add('reihe');
+  dunkel.addEventListener('change', () => document.getElementById('thema').click());
+  liste.append(dl);
+  liste.append(reihe('Abmelden', 'Nur auf diesem Gerät.', knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
   teile.push(liste);
   if (location.hash === '#profil' && meins === zeigNr) setze(...teile);
 }
