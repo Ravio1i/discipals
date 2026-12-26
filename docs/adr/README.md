@@ -10,3 +10,4 @@ Kurz, eine Seite pro Entscheidung. Neue ADR: `vorlage.md` kopieren, nächste fre
 | [0004](0004-dev-und-prod-mit-versionen.md) | Dev bekommt jeden Merge, prod nur Releases | Angenommen |  |
 | [0005](0005-bezahlmodell.md) | Bezahlt wird für Zusätze, Werbung gibt es nicht | Vorgeschlagen | [#12](https://github.com/Ravio1i/discipals/issues/12) |
 | [0006](0006-rhythmus-der-gruppe.md) | Der Rhythmus der Gruppe gibt den Zeitraum einer Challenge vor | Vorgeschlagen |  |
+| [0007](0007-anti-challenge.md) | Eine Anti-Challenge wird am Folgetag für gestern bestätigt | Vorgeschlagen |  |
