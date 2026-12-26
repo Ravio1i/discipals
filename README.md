@@ -64,4 +64,4 @@ Mit `npx wrangler secret put <NAME> --env dev` (oder `prod`). Fehlt eine Gruppe,
 
 Das Schlüsselpaar für Web Push legt die App beim ersten Gebrauch selbst in der Datenbank an.
 
-Schriften: Unbounded und Inter, beide unter der SIL Open Font License (siehe `licenses/`).
+Schrift: Sora unter der SIL Open Font License (siehe `licenses/`).
