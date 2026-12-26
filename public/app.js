@@ -161,6 +161,13 @@ function kommentar(c) {
   return form;
 }
 
+// Jede Challenge hat ihre Farbe (Klassen f0 bis f5 in app.css). Der Server vergibt sie beim Anlegen, danach bleibt sie.
+// Ältere Challenges ohne gespeicherte Farbe bekommen eine aus ihrer Kennung, auch die ändert sich nie.
+function farbe(c) {
+  if (c.color != null) return 'f' + c.color;
+  let h = 0; for (const z of String(c.id)) h = (h * 31 + z.charCodeAt(0)) >>> 0;
+  return 'f' + h % 6;
+}
 // Zustand eines Tages der Challenge für eine Person: abgehakt, verpasst, noch nicht dabei, heute oder noch nicht dran
 const tagArt = (c, p, t) => t === c.day - 1 ? 'heute' + (p.slip ? ' riss' : p.done ? ' an' : '') : t >= c.day ? 'kommt' : p.days?.[t] === '1' ? 'an' : p.days?.[t] === 'x' ? 'riss' : p.days?.[t] === '-' ? 'vor' : 'aus';
 // Der Ring: ein Strich pro Tag der Challenge, oben geht es los. Bei sehr langen Challenges teilen sich mehrere Tage einen Strich.
@@ -230,14 +237,16 @@ function punktkarte(c) {
 }
 
 // Begrüßung mit Namen, darunter steht, was heute noch offen ist
-function gruss() {
+function gruss(mitLage = true) {
   const cs = stand.challenges, offen = cs.filter(c => !c.done), kasten = el('div', 'gruss'), lage = el('p', 'lage');
   const was = c => c.kind === 'anti' ? `${c.title} für gestern` : c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title;
   lage.textContent = !cs.length ? 'Heute steht noch nichts an.' : !offen.length ? 'Heute ist alles abgehakt.'
-    : offen.length === 1 ? `Heute noch offen: ${was(offen[0])}` : `Heute noch offen: ${offen.length} von ${cs.length} Challenges`;
+    : offen.length === 1 ? `Heute noch offen: ${was(offen[0])}` : `Heute noch offen: ${offen.length} von ${cs.filter(c => !c.waiting).length}`;
   // Begrüßt wird mit dem Vornamen, also dem ersten Wort des Namens
   const vorname = ich?.name?.trim().split(/\s+/)[0];
-  kasten.append(el('h1', 'gross', vorname ? `Hallo ${vorname}` : 'Hallo'), lage);
+  kasten.append(el('h1', 'gross', vorname ? `Hallo ${vorname}` : 'Hallo'));
+  // Mit Tagesring steht die Zahl schon dort, zweimal zählen verwirrt nur
+  if (mitLage) kasten.append(lage);
   const streak = Math.max(0, ...cs.map(c => c.streak));
   if (streak) kasten.append(el('span', 'sticker', `${mz(streak, 'Tag', 'Tage')} in Folge`));
   return kasten;
@@ -258,7 +267,7 @@ function gross(c, ueber = c.group.name) {
   if (c.waiting) links.append(el('p', 'hinweis mittig', 'Läuft seit heute. Morgen bestätigst du, ob du den ersten Tag geschafft hast.'));
   else if (anti && !c.done) {
     const tun = el('div', 'tun mittig');
-    tun.append(el('span', 'frag', 'Gestern geschafft? Tipp auf den Haken.'), knopf('leicht', 'Nicht geschafft', 'kreuz', () => frageAusnahme(c)));
+    tun.append(el('span', 'frag', 'Gestern geschafft? Tipp auf den Haken.'), knopf('leicht', 'Ausnahme', 'kreuz', () => frageAusnahme(c)));
     links.append(tun);
   } else if (c.done) {
     const tun = el('div', 'tun mittig');
@@ -269,24 +278,79 @@ function gross(c, ueber = c.group.name) {
     if (schreibt === c.id) links.append(kommentar(c));
   }
   rechts.append(el('h2', 'titel', c.waiting ? 'Wer dabei ist' : `${anti ? 'Gestern' : 'Heute'} · ${c.members.filter(p => p.done).length} von ${c.members.length} haben ${anti ? 'geantwortet' : 'schon'}`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
-  zwei.append(links, rechts);
+  zwei.append(links, rechts); zwei.classList.add(farbe(c));
   return [zwei];
 }
-// Mehrere Challenges: eine Karte pro Challenge, offene zuerst
-function viele(cs) {
-  const liste = el('ul', 'liste oben');
-  for (const c of cs) {
-    const li = el('li', 'gruppe' + (c.done ? ' erledigt' : '')), text = el('div', 'text');
-    text.append(el('div', 'wer', `${c.group.name} · Tag ${c.day} von ${c.days}`), el('div', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title),
-      el('div', 'wort', `${c.members.filter(p => p.done).length} von ${c.members.length} haben schon · Streak ${c.streak}`));
-    if (c.kind === 'anti') text.querySelector('.was').textContent = c.waiting ? `${c.title}: ab morgen` : `Gestern: ${c.title}?`;
-    if (c.kind === 'anti' && !c.done) { const nein = knopf('rund', '', 'kreuz', () => frageAusnahme(c)); nein.setAttribute('aria-label', `${c.title}: gestern nicht geschafft`); li.append(text, nein); }
-    else li.append(text);
-    if (!c.waiting) li.append(c.done ? knopf('link', 'Rückgängig', null, () => nimmZurueck(c)) : c.needsPhoto ? fotoKnopf(c, 'rund voll', '') : knopf('rund voll', '', 'haken', () => hakeAb(c)));
-    if (!c.done && !c.needsPhoto) li.lastChild.setAttribute('aria-label', c.kind === 'anti' ? `${c.title}: gestern geschafft` : `${c.title} abhaken`);
-    liste.append(li);
+// Der Tagesring: mein Tag über alle Gruppen. Ein Bogen pro Challenge in ihrer Farbe, voll heißt erledigt.
+function tagesring(cs) {
+  const n = cs.length, fertig = cs.filter(c => c.done).length, U = 2 * Math.PI * 90, lang = Math.max(4, U / n - 26), r = el('div', 'tagesring' + (fertig === n ? ' ganz' : ''));
+  const boegen = cs.map((c, i) => {
+    const ich = c.members.find(p => p.me), neu = frisch?.id === c.id && Date.now() - frisch.um < 900;
+    return `<circle class="tseg ${farbe(c)}${ich?.slip ? ' riss' : c.done ? ' an' : ''}${neu ? ' neu' : ''}" cx="110" cy="110" r="90" stroke-dasharray="${lang.toFixed(1)} ${U.toFixed(1)}" transform="rotate(${(-90 + (i * 360 + 13 * 360 / U) / n).toFixed(1)} 110 110)"/>`;
+  });
+  r.innerHTML = `<svg viewBox="0 0 220 220" aria-hidden="true">${boegen.join('')}</svg>`;
+  r.querySelectorAll('.tseg').forEach((b, i) => { b.style.setProperty('--i', i); if (b.classList.contains('neu')) b.style.setProperty('--seit', Date.now() - frisch.um); });
+  const mitte = el('div', 'tmitte');
+  if (fertig === n) { mitte.innerHTML = `<span class="tfertig"><svg aria-hidden="true" viewBox="0 0 20 20">${BILD.haken}</svg></span>`; mitte.append(el('span', 'twort', 'Alles erledigt')); }
+  else { const zahl = el('span', 'tzahl'); zahl.append(String(fertig), el('i', '', `/${n}`)); mitte.append(zahl, el('span', 'twort', 'heute erledigt')); }
+  r.append(mitte); r.setAttribute('role', 'img'); r.setAttribute('aria-label', `${fertig} von ${mz(n, 'Challenge', 'Challenges')} heute erledigt`);
+  return r;
+}
+// Von Heute in die Gruppe, genau zu dieser Challenge
+function oeffne(c) {
+  gewaehlt = c.group.id;
+  const z = zustand[c.group.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null };
+  z.tab = 'runde'; z.versatz = 0; z.wahl = c.id; neuAuf = false;
+  location.hash = '#gruppen';
+}
+// Eine Challenge als Zeile: links führt der Tipp in die Gruppe, rechts wird abgehakt
+function zeile(c) {
+  const ich = c.members.find(p => p.me), anti = c.kind === 'anti', li = el('li', `czeile ${farbe(c)}` + (c.waiting ? ' wartet' : ich?.slip ? ' riss erledigt' : c.done ? ' erledigt' : ''));
+  const zu = el('button', 'zu'), text = el('span', 'text'), dabei = c.members.filter(p => p.done).length, wort = el('span', 'wort');
+  zu.type = 'button'; zu.addEventListener('click', () => oeffne(c));
+  wort.append(c.waiting ? `${c.group.name} · erste Antwort morgen` : ich?.slip ? `${c.group.name} · Ausnahme: ${ich.note}` : `${c.group.name} · ${dabei} von ${c.members.length} ${anti ? 'haben geantwortet' : 'haben schon'}`);
+  const was = el('span', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title);
+  if (anti && !c.waiting) was.append(el('span', 'marke', 'für gestern'));
+  text.append(was, wort);
+  zu.append(el('span', 'tupfer'), text); zu.setAttribute('aria-label', `${c.title} in ${c.group.name} öffnen`);
+  li.append(zu);
+  if (c.waiting) return li;
+  if (c.done) {
+    // Erledigt ist leise. Zurücknehmen braucht zwei Tipps, damit es nicht aus Versehen passiert
+    if (zurueckAuf === c.id) li.append(knopf('link', 'Rückgängig', null, () => { zurueckAuf = null; nimmZurueck(c); }));
+    const b = knopf('kreis voll', '', ich?.slip ? 'kreuz' : 'haken', () => { zurueckAuf = zurueckAuf === c.id ? null : c.id; zeige(); });
+    b.setAttribute('aria-label', `${c.title}: erledigt. Zurücknehmen anbieten`); b.setAttribute('aria-expanded', String(zurueckAuf === c.id)); li.append(b);
+  } else if (anti) {
+    const antwort = el('div', 'antwort');
+    antwort.append(knopf('klein voll', 'Geschafft', 'haken', () => hakeAb(c)), knopf('klein rand', 'Ausnahme', null, () => frageAusnahme(c)));
+    antwort.setAttribute('role', 'group'); antwort.setAttribute('aria-label', `${c.title} gestern`); li.append(antwort);
+  } else if (c.needsPhoto) li.append(fotoKnopf(c, 'kreis', ''));
+  else { const b = knopf('kreis', '', 'haken', () => hakeAb(c)); b.setAttribute('aria-label', `${c.title} abhaken`); li.append(b); }
+  return li;
+}
+// Mehrere Challenges: oben der Tagesring, daneben oder darunter erst das Offene, dann das Erledigte
+let erledigtAuf = null, zurueckAuf = null;
+function meinTag(cs, hinweise) {
+  const zaehlt = cs.filter(c => !c.waiting), offen = zaehlt.filter(c => !c.done), fertig = zaehlt.filter(c => c.done), wartet = cs.filter(c => c.waiting);
+  // Anti-Fragen stehen oben: Sie gehören zu gestern und sind am schnellsten beantwortet
+  offen.sort((a, b) => (b.kind === 'anti') - (a.kind === 'anti'));
+  const links = el('div', 'spalte'), rechts = el('div', 'spalte'), zwei = el('div', 'zwei mein');
+  const reihe = (titel, liste) => { const ul = el('ul', 'liste'); ul.append(...liste.map(zeile)); return [el('h2', 'titel', titel), ul]; };
+  // Im Ring hat jede Challenge ihren festen Platz, egal ob schon erledigt
+  const fest = [...(zaehlt.length ? zaehlt : cs)].sort((a, b) => (a.group.name + a.title + a.id).localeCompare(b.group.name + b.title + b.id, 'de'));
+  links.append(tagesring(fest));
+  if (offen.length) rechts.append(...reihe(`Offen · ${offen.length}`, offen));
+  if (fertig.length) {
+    // Viel Erledigtes klappt ein, solange noch etwas offen ist
+    const auf = erledigtAuf ?? (!offen.length || fertig.length <= 3), kopf = knopf('titel klappt', `Erledigt · ${fertig.length}`, null, () => { erledigtAuf = !auf; zeige(); });
+    kopf.setAttribute('aria-expanded', String(auf));
+    const h = el('h2', 'titel ohne'); h.append(kopf); rechts.append(h);
+    if (auf) { const ul = el('ul', 'liste'); ul.append(...fertig.map(zeile)); rechts.append(ul); }
   }
-  return [liste];
+  if (wartet.length) rechts.append(...reihe('Ab morgen', wartet));
+  const merke = el('div', 'merkliste'); merke.append(...hinweise); rechts.append(merke);
+  zwei.append(links, rechts);
+  return [zwei];
 }
 
 function formular(titel, platz, knopfText, senden) {
@@ -453,11 +517,17 @@ function planen(g, titel, text, lieber = null) {
   return kasten;
 }
 // Hinweis, wenn in einer Gruppe nichts läuft oder die letzte Challenge in den nächsten Tagen endet und danach nichts geplant ist
-function ausblick(g) {
+function ausblick(g, kurzForm = false) {
   if (!g.plan.length) return g.can.edit ? planen(g, `${g.name} hat noch keine Challenge`, 'Such aus, was ihr macht. Es geht von heute bis zum Ende des Zeitraums.', 0) : hinweisKarte(`${g.name} hat noch keine Challenge`, 'Starten können sie in dieser Gruppe nur Admins.');
   const ende = g.plan.map(c => c.endDay).sort().at(-1), rest = tageBis(g.today, ende);
   if (rest > 7) return null;
   const wann = rest === 0 ? 'Heute' : rest === 1 ? 'Morgen' : `Am ${kurz(ende)}`, titel = `${wann} endet die letzte Challenge von ${g.name}`;
+  if (kurzForm) {
+    // Auf Heute nur eine Zeile: Abhaken geht vor Planen
+    const z = el('div', 'merk'); z.append(el('span', '', `${g.name}: nach dem ${kurz(ende)} ist noch nichts geplant.`));
+    if (g.can.edit) z.append(knopf('link', 'Planen', null, () => neueChallenge(g, 1)));
+    return z;
+  }
   return g.can.edit ? planen(g, titel, 'Für danach ist noch nichts geplant. Such jetzt schon aus, womit es weitergeht.', 1) : hinweisKarte(titel, 'Für danach ist noch nichts geplant. Starten können neue Challenges in dieser Gruppe nur Admins.');
 }
 function hinweisKarte(titel, text) { const k = el('div', 'leer'); k.append(el('div', 'titel', titel), el('p', 'wort hell', text)); return k; }
@@ -496,7 +566,7 @@ function heute() {
     if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     teile.push(kasten);
   } else if (cs.length === 1) teile.push(gruss(), ...gross(cs[0]));
-  else if (cs.length) teile.push(gruss(), ...viele(cs));
+  else if (cs.length) teile.push(gruss(false), ...meinTag(cs, echt ? stand.groups.map(g => ausblick(g, g.plan.length > 0)).filter(Boolean) : []));
   else {
     teile.push(gruss());
     const kommt = stand.groups.flatMap(g => g.plan.map(c => ({ ...c, gruppe: g.name }))).sort((a, b) => a.startDay < b.startDay ? -1 : 1)[0];
@@ -504,7 +574,7 @@ function heute() {
     else if (kommt) teile.push(hinweisKarte(`„${kommt.title}“ startet am ${kurz(kommt.startDay)}`, `In ${kommt.gruppe}. Bis dahin gibt es hier nichts abzuhaken.`));
   }
   if (echt && !beitritt) {
-    for (const g of stand.groups) { const a = ausblick(g); if (a) teile.push(a); }
+    if (cs.length < 2) for (const g of stand.groups) { const a = ausblick(g); if (a) teile.push(a); }
     if (!cs.length) for (const g of stand.groups) if (g.inviteCode) teile.push(einladung(g));
     if (!stand.groups.length) teile.push(neueGruppe());
   }
@@ -652,25 +722,51 @@ async function runde(g, z) {
   }
   teile.push(klapp);
   if (z.auf === 'kalender') teile.push(await monat(g, z)); else if (z.auf === 'fotos') teile.push(...await fotoWand(g));
-  // Mehrere Challenges im Zeitraum: eine ist zu sehen, gewechselt wird per Tipp auf den Namen, mit den Pfeiltasten oder per Wischen
+  // Mehrere Challenges im Zeitraum: eine ist zu sehen, gewechselt wird per Tipp auf den Namen, mit den Pfeiltasten oder per Wischen.
+  // Jede hat ihre Farbe, und beim Wechsel schiebt sich die neue von der Seite herein, damit man den Wechsel auch merkt.
   const cs = r.challenges, c = cs.find(x => x.id === z.wahl) || cs.find(x => stand.challenges.some(v => v.id === x.id && !v.done)) || cs[0], buehne = el('div', 'wechsel');
-  const geh = n => { const i = cs.indexOf(c) + n; if (i >= 0 && i < cs.length) { z.wahl = cs[i].id; bewege(); zeige(); } };
+  const nr = cs.indexOf(c), zu = i => { if (i < 0 || i >= cs.length || i === nr) return false; z.von = { farbe: farbe(c), richtung: i > nr ? 'r' : 'l' }; z.wahl = cs[i].id; bewege(); zeige(); return true; };
+  if (c) {
+    buehne.classList.add('ton', farbe(c));
+    if (bewegt && z.von) { const schleier = el('span', `schleier ${z.von.farbe}`); schleier.setAttribute('aria-hidden', 'true'); buehne.classList.add('von-' + z.von.richtung); buehne.append(schleier); }
+    z.von = null;
+  }
   if (cs.length > 1) {
     const namen = el('div', 'wahl rollt reiter'); namen.setAttribute('role', 'tablist'); namen.setAttribute('aria-label', 'Challenges in diesem Zeitraum');
-    for (const x of cs) {
-      const offen = stand.challenges.some(v => v.id === x.id && !v.done), b = knopf('klein hell' + (offen ? ' offen' : ''), x.title, null, () => { z.wahl = x.id; bewege(); zeige(); });
+    cs.forEach((x, i) => {
+      const offen = stand.challenges.some(v => v.id === x.id && !v.done), b = knopf(`klein hell ${farbe(x)}` + (offen ? ' offen' : stand.challenges.some(v => v.id === x.id) ? ' durch' : ''), x.title, null, () => zu(i));
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(x === c)); b.setAttribute('aria-pressed', String(x === c)); b.tabIndex = x === c ? 0 : -1; if (x === c) b.dataset.gewaehlt = '1';
       namen.append(b);
-    }
-    namen.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); z.fokus = true; geh(e.key === 'ArrowRight' ? 1 : -1); } });
+    });
+    namen.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); z.fokus = true; zu(nr + (e.key === 'ArrowRight' ? 1 : -1)); } });
     teile.push(namen);
-    let x0 = null, y0 = 0;
-    buehne.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
-    buehne.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) geh(dx < 0 ? 1 : -1); }, { passive: true });
+    // Am Rand schaut die Farbe der Nachbarn hervor: Da geht es weiter
+    for (const [i, wo] of [[nr - 1, 'l'], [nr + 1, 'r']]) if (cs[i]) { const n = el('span', `nachbar ${wo} ${farbe(cs[i])}`); n.setAttribute('aria-hidden', 'true'); buehne.append(n); }
+    // Wischen: Die Karte geht mit dem Finger mit. Senkrechtes Rollen hat Vorrang, und ganz am Bildschirmrand gehört die Geste dem Browser (Zurück).
+    let x0 = null, y0 = 0, quer = null;
+    const lass = () => { x0 = null; buehne.classList.remove('zieht'); buehne.style.removeProperty('translate'); buehne.style.removeProperty('opacity'); };
+    buehne.addEventListener('touchstart', e => {
+      const t = e.touches[0], rollt = e.target.closest?.('.rollt,.kreise,.punkte');
+      if (e.touches.length > 1 || t.clientX < 24 || t.clientX > innerWidth - 24 || (rollt && rollt.scrollWidth > rollt.clientWidth)) return void (x0 = null);
+      x0 = t.clientX; y0 = t.clientY; quer = null;
+    }, { passive: true });
+    buehne.addEventListener('touchmove', e => {
+      if (x0 === null) return;
+      const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+      if (quer === null && Math.abs(dx) + Math.abs(dy) > 10) { quer = Math.abs(dx) > 1.3 * Math.abs(dy); if (quer) buehne.classList.add('zieht'); }
+      if (!quer) return;
+      // Ohne Nachbarn in der Richtung gibt die Karte nur wenig nach
+      const weit = cs[nr + (dx < 0 ? 1 : -1)] ? dx : dx / 10;
+      buehne.style.setProperty('translate', `${weit.toFixed(0)}px 0`); buehne.style.setProperty('opacity', String(Math.max(.35, 1 - Math.abs(weit) / 320)));
+    }, { passive: true });
+    buehne.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, weiter = quer && Math.abs(dx) > 56; lass(); if (weiter) zu(nr + (dx < 0 ? 1 : -1)); }, { passive: true });
+    buehne.addEventListener('touchcancel', lass, { passive: true });
   }
+  // Seitenpunkte unter dem Namen: so viele Challenges gibt es hier, die gewählte ist breit
+  const punkteReihe = () => { const d = el('div', 'seiten'); d.setAttribute('aria-hidden', 'true'); cs.forEach(x => d.append(el('i', farbe(x) + (x === c ? ' hier' : '')))); return d; };
   if (c) {
     const voll = stand.challenges.find(x => x.id === c.id);
-    if (voll) { buehne.append(...gross(voll, cs.length > 1 ? `${cs.indexOf(c) + 1} von ${cs.length}` : c.title)); if (r.can.edit) { const b = knopf('link', 'Challenge beenden oder löschen', null, () => frageLoeschen(c)); b.classList.add('jetzt'); buehne.append(b); } }
+    if (voll) { buehne.append(...gross(voll, c.title)); if (cs.length > 1) buehne.querySelector('.vor.mittig').after(punkteReihe()); if (r.can.edit) { const b = knopf('link', 'Challenge beenden oder löschen', null, () => frageLoeschen(c)); b.classList.add('jetzt'); buehne.append(b); } }
     else {
       // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
       const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
