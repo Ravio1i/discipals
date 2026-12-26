@@ -358,8 +358,8 @@ button:disabled{opacity:.6}
   .seg.heute:not(.an){animation:rein .4s ease-out backwards,blink .8s ease-in-out 1s infinite alternate}
   .abhak:not(.voll){animation:halo 1.8s ease-out infinite}
   .abhak{transition:background-color .3s}
-  .jubel .abhak{animation:plopp .5s cubic-bezier(.2,1.6,.4,1)}
-  .jubel::after{content:"";position:absolute;inset:60px;border-radius:50%;border:4px solid var(--akz);opacity:0;animation:welle .9s ease-out}
+  .jubel .abhak{animation:plopp .5s cubic-bezier(.2,1.6,.4,1) calc(var(--seit,0)*-1ms)}
+  .jubel::after{content:"";position:absolute;inset:60px;border-radius:50%;border:4px solid var(--akz);opacity:0;animation:welle .9s ease-out calc(var(--seit,0)*-1ms)}
   .person:not(.da) .kern{animation:wackel 1s ease-in-out infinite alternate}
   .bogen .voll{animation:zieh 1.1s ease-out backwards;transition:stroke-dasharray .5s}
   .stupst{animation:zitter .5s ease-in-out}
@@ -374,6 +374,11 @@ button:disabled{opacity:.6}
   .mleer.letzter{animation:blink .5s ease-in-out infinite alternate}
   .da .mpunkt{animation:plopp .4s ease-out backwards}
   .schalter input::after{transition:transform .15s}
+  /* Ruhig: Die Seite wurde nur aufgefrischt. Nichts baut sich neu auf, Endloses läuft im Takt weiter. */
+  .ruhig .wechsel>*,.ruhig .seg,.ruhig .p,.ruhig .bogen .voll{animation:none}
+  .ruhig .seg.heute:not(.an){animation:blink .8s ease-in-out calc(var(--jetzt,0)*-1ms) infinite alternate}
+  .ruhig .abhak:not(.voll),.ruhig .person:not(.da) .kern{animation-delay:calc(var(--jetzt,0)*-1ms)}
+  .ruhig .jubel .seg.heute{animation:plopp .4s ease-out calc(var(--seit,0)*-1ms)}
   @keyframes rein{from{opacity:0}}
   @keyframes blink{to{opacity:.3}}
   @keyframes halo{from{box-shadow:0 0 0 0 rgba(var(--halo),.5)}to{box-shadow:0 0 0 14px rgba(var(--halo),0)}}
