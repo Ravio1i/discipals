@@ -447,3 +447,33 @@ test('Anti-Challenge: bestätigt wird nur gestern, eine Ausnahme braucht einen G
   await assert.rejects(hakeAb(db, 'luka', s.id, { slip: true, note: 'x' }, am('2026-12-04')), e => e.status === 422);
   await assert.rejects(starteChallenge(db, 'luka', g.id, { title: 'Quatsch', kind: 'egal', startDay: '2026-12-04' }, am('2026-12-04')), e => e.status === 422);
 });
+
+test('die großen Ansichten gehen höchstens zweimal zur Datenbank, egal wie viele Gruppen und Challenges', async () => {
+  const { gruppe: lies, zeitraumDer, gruppenKalender } = await import('../src/kern.js');
+  const db = neueDb();
+  for (const p of ['luka', 'mira', 'ben']) await person(db, p, p);
+  const gs = [];
+  for (const name of ['Eins', 'Zwei', 'Drei']) {
+    const g = await neueGruppe(db, 'luka', { name }, am('2026-12-01')); gs.push(g);
+    for (const p of ['mira', 'ben']) await beitreten(db, p, { code: g.inviteCode }, am('2026-12-01'));
+    for (const title of ['Laufen', 'Lesen']) {
+      const c = await starteChallenge(db, 'luka', g.id, { title, startDay: '2026-12-01', days: 31 }, am('2026-12-01'));
+      for (const p of ['luka', 'mira']) await hakeAb(db, p, c.id, {}, am('2026-12-23'));
+    }
+  }
+  // Jeder Gang zur Datenbank zählt einmal, ein Stapel auch
+  let gaenge = 0;
+  const zaehlend = {
+    prepare: sql => { const st = db.prepare(sql), huelle = { st, bind: (...w) => { st.bind(...w); return huelle; }, first: (...a) => { gaenge++; return st.first(...a); }, all: () => { gaenge++; return st.all(); }, run: () => { gaenge++; return st.run(); } }; return huelle; },
+    batch: liste => { gaenge++; return db.batch(liste.map(h => h.st)); },
+  };
+  const miss = async arbeit => { gaenge = 0; const r = await arbeit(); return [gaenge, r]; };
+  const jetzt = am('2026-12-24');
+  const [n, h] = await miss(() => heuteFuer(zaehlend, 'luka', jetzt));
+  assert.equal(n, 1);
+  assert.deepEqual([h.groups.length, h.challenges.length, h.open, h.me], [3, 6, 6, { id: 'luka', name: 'luka' }]);
+  assert.equal(h.challenges[0].members.find(p => p.me).days.slice(20), '0010');
+  assert.equal((await miss(() => lies(zaehlend, 'luka', gs[0].id, jetzt)))[0], 2);
+  assert.equal((await miss(() => zeitraumDer(zaehlend, 'luka', gs[0].id, 0, jetzt)))[0], 2);
+  assert.equal((await miss(() => gruppenKalender(zaehlend, 'luka', gs[0].id, null, jetzt)))[0], 2);
+});
