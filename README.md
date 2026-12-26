@@ -48,10 +48,10 @@ npm test
 
 Dev und Produktion haben eigene Worker, Datenbanken und Geheimnisse, alles mit EU-Vorgabe im Cloudflare-Konto "discipals".
 
-1. Repo-Secret `CLOUDFLARE_API_TOKEN`: ein Token nur für dieses Konto mit den Rechten Workers Editor und D1 Write sowie für die Zone discipals.app Workers Routes Write. Workers Editor legt keine neuen Worker an, der für prod entsteht mit Schritt 2
-2. `AUTH_SECRET` je Umgebung. In dev ist es gesetzt, für prod vor dem ersten Release: `openssl rand -hex 32 | npx wrangler secret put AUTH_SECRET --env prod`
+1. Repo-Secret `CLOUDFLARE_API_TOKEN`: ein Token nur für dieses Konto mit den Rechten Workers Editor und D1 Write sowie für die Zone discipals.app Workers Routes Write. Workers Editor legt keine neuen Worker an, beide gibt es schon
+2. Secrets je Umgebung, siehe unten. `AUTH_SECRET` ist in dev und prod gesetzt
 3. Settings > General > Pull Requests: beim Squash-Merge "Pull request title" als Vorgabe wählen, sonst nimmt GitHub bei nur einem Commit dessen Titel
-4. Fotos: in dev eingerichtet (Speicher `discipals-dev-fotos`, EU). Für prod den Speicher vor dem ersten Release anlegen, wie in `wrangler.jsonc` beschrieben
+4. Fotos: je Umgebung ein Speicher in der EU, `discipals-dev-fotos` und `discipals-fotos`
 
 ## Als Nächstes
 
