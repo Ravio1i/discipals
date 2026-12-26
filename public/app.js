@@ -1,9 +1,25 @@
-// Kein Build: der Browser lädt diese Datei direkt. Ohne Anmeldung zeigt die Heute-Seite Beispieldaten.
+// Kein Build: der Browser lädt diese Datei direkt.
 const LEER = { groups: [], open: 0, challenges: [] };
-const FARBEN = ['#FFD23F', '#9BE7FF', '#B8F5A0', '#E8A0FF', '#FFB199'];
-const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>' };
+const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
+const BILD = { haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
 const seite = document.getElementById('seite'), pille = document.getElementById('tag');
 let stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
+
+// Hell oder dunkel: Die Wahl bleibt auf dem Gerät gespeichert. Ist der Speicher gesperrt, gilt sie bis zum Schließen.
+function thema(wahl) {
+  document.documentElement.dataset.thema = wahl;
+  document.querySelector('meta[name=theme-color]').content = wahl === 'dunkel' ? '#14111F' : '#F7F6FB';
+}
+{
+  let gemerkt = null;
+  try { gemerkt = localStorage.getItem('thema'); } catch (_) {}
+  thema(gemerkt === 'dunkel' ? 'dunkel' : 'hell');
+  document.getElementById('thema').addEventListener('click', () => {
+    const wahl = document.documentElement.dataset.thema === 'dunkel' ? 'hell' : 'dunkel';
+    thema(wahl);
+    try { localStorage.setItem('thema', wahl); } catch (_) {}
+  });
+}
 
 // Baut ein Element. Texte gehen immer über textContent, nie als HTML.
 function el(tag, klasse, text) {
@@ -54,12 +70,16 @@ async function verkleinere(datei) {
   throw new Error('Das Foto ist zu groß.');
 }
 // Öffnet Kamera oder Galerie und hakt mit dem Foto ab
-function fotoKnopf(c, klasse, text) {
+function fotoWahl(c) {
   const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.capture = 'environment'; wahl.hidden = true;
   wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
     const r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: await verkleinere(wahl.files[0]) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Foto kam nicht an.');
   }, () => { meldung = 'Fotos gehen erst mit Anmeldung.'; }));
+  return wahl;
+}
+function fotoKnopf(c, klasse, text) {
+  const wahl = fotoWahl(c);
   const b = knopf(klasse, text, 'foto', () => wahl.click());
   if (!text) b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
   const huelle = el('span', 'huelle'); huelle.append(b, wahl);
@@ -74,9 +94,10 @@ const nimmZurueck = c => tu(() => ruf('DELETE', `/api/challenges/${c.id}/checkin
 });
 
 const gestupst = new Set();
+let schreibt = null;
 function karte(p, nr) {
   const li = el('li', 'karte' + (p.me ? ' ich' : ''));
-  const bild = el('div', 'bild', p.name[0].toUpperCase()); bild.style.background = p.me ? '#fff' : FARBEN[nr % FARBEN.length]; bild.setAttribute('aria-hidden', 'true');
+  const bild = el('div', 'bild', p.name[0].toUpperCase()); bild.style.background = FARBEN[nr % FARBEN.length]; bild.setAttribute('aria-hidden', 'true');
   const text = el('div', 'text'), name = el('div', 'name');
   name.append(el('span', '', p.me ? 'Du' : p.name), el('span', 'zeit', uhr(p.at)));
   text.append(name, el('div', 'wort', p.note || (p.photo ? 'Mit Foto.' : 'Abgehakt.')));
@@ -84,58 +105,104 @@ function karte(p, nr) {
   if (p.photo) li.append(foto(p.photo, p.me ? 'dir' : p.name));
   return li;
 }
-function leute(c) {
-  const liste = el('ul', 'liste'), da = c.members.filter(p => p.done), fehlt = c.members.filter(p => !p.done);
-  c.members.forEach((p, i) => { if (p.done) liste.append(karte(p, i)); });
-  if (fehlt.length) {
-    const li = el('li', 'karte fehlt'), text = el('div', 'text'), namen = fehlt.map(p => p.me ? 'du' : p.name);
-    const satz = namen.length === 1 ? (fehlt[0].me ? 'Du fehlst noch' : `Es fehlt noch ${namen[0]}`) : `Es fehlen ${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}`;
-    text.append(el('div', 'name', satz)); li.append(text); liste.append(li);
-    // Wer selbst durch ist, darf die anderen anstupsen: einmal pro Person und Tag
-    const andere = fehlt.filter(p => !p.me);
-    if (c.teasing && c.done && andere.length) {
-      const reihe = el('div', 'stups');
-      for (const p of andere) {
-        const b = knopf('klein', gestupst.has(c.id + p.id) ? `${p.name} ist angestupst` : `${p.name} anstupsen`, null, async () => {
-          b.disabled = true;
-          try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id }); }
-          catch (x) { if (x.status !== 429) { b.disabled = false; meldung = x.message; return zeige(); } }
-          gestupst.add(c.id + p.id); b.textContent = `${p.name} ist angestupst`; b.classList.add('stupst');
-        });
-        b.disabled = gestupst.has(c.id + p.id);
-        reihe.append(b);
-      }
-      text.append(reihe);
-    }
-  }
-  return [el('h2', 'titel', `${da.length} von ${c.members.length} haben schon`), liste];
+// Anstupsen: Wer selbst durch ist, darf jede fehlende Person einmal am Tag anstupsen
+async function stupse(c, p, sag, b) {
+  if (!c.teasing) return sag('In dieser Challenge wird nicht geneckt.');
+  if (!c.done) return sag('Erst selbst abhaken, dann darfst du anstupsen.');
+  if (gestupst.has(c.id + p.id)) return sag(`${p.name} ist heute schon angestupst.`);
+  try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id }); }
+  catch (x) { if (x.status !== 429) return sag(x.message); }
+  gestupst.add(c.id + p.id); b.classList.add('stupst'); sag(`${p.name} ist angestupst.`);
 }
+function leute(c) {
+  if (!c.members.some(p => p.done)) return [];
+  const liste = el('ul', 'liste');
+  c.members.forEach((p, i) => { if (p.done) liste.append(karte(p, i)); });
+  return [el('h2', 'titel', 'Heute abgehakt'), liste];
+}
+// Das Kommentarfeld klappt nur auf, wenn man es will
 function kommentar(c) {
   const form = el('form', 'zeile'), feld = el('input'), ich = c.members.find(p => p.me);
   feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu'; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || '';
   const senden = el('button', 'rund voll'); senden.type = 'submit'; senden.setAttribute('aria-label', 'Kommentar speichern');
   senden.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg>';
-  form.append(feld, fotoKnopf(c, 'rund', ''), senden);
-  form.addEventListener('submit', e => { e.preventDefault(); hakeAb(c, feld.value); });
+  form.append(feld, senden);
+  form.addEventListener('submit', e => { e.preventDefault(); schreibt = null; hakeAb(c, feld.value); });
   return form;
 }
-function wert(c) { return c.target > 0 ? String(c.target) : '✓'; }
 
-// Eine Challenge: die große Zahl
+// Zustand eines Tages der Challenge für eine Person: abgehakt, verpasst, noch nicht dabei, heute oder noch nicht dran
+const tagArt = (c, p, t) => t === c.day - 1 ? 'heute' + (p.done ? ' an' : '') : t >= c.day ? 'kommt' : p.days?.[t] === '1' ? 'an' : p.days?.[t] === '-' ? 'vor' : 'aus';
+// Der Ring: ein Strich pro Tag der Challenge, oben geht es los. Bei sehr langen Challenges teilen sich mehrere Tage einen Strich.
+function ring(c, ich) {
+  const n = Math.min(c.days, 60), r = el('div', 'ring' + (n > 40 ? ' viele' : '')), striche = el('div', 'huelle');
+  striche.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < n; i++) {
+    const von = Math.floor(i * c.days / n), bis = Math.floor((i + 1) * c.days / n) - 1;
+    const s = el('span', 'seg ' + tagArt(c, ich, c.day - 1 >= von && c.day - 1 <= bis ? c.day - 1 : von));
+    s.style.setProperty('--w', ((i + .5) / n * 360).toFixed(2) + 'deg'); s.style.setProperty('--i', i);
+    striche.append(s);
+  }
+  r.append(striche);
+  return r;
+}
+// Abhaken: ein Tipp auf den Haken genau in der Mitte des Rings. Steht für sich, damit sich die Art des Abhakens leicht tauschen lässt.
+function abhakFlaeche(c) {
+  const b = el('button', 'abhak' + (c.done ? ' voll' : '')), wahl = c.needsPhoto && !c.done ? fotoWahl(c) : null;
+  b.type = 'button'; b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 20 20">${BILD.haken}</svg>`;
+  b.setAttribute('aria-label', c.done ? `${c.title}: heute geschafft` : c.needsPhoto ? `${c.title} mit Foto abhaken` : `${c.title} für heute abhaken`);
+  if (c.done) b.disabled = true; else b.addEventListener('click', () => wahl ? wahl.click() : hakeAb(c));
+  return wahl ? [b, wahl] : [b];
+}
+// Ein Kreis pro Person: Der Bogen zeigt, wie viele ihrer Tage sie geschafft hat, die Mitte ist voll, wenn sie heute schon hat
+function kreise(c, sag) {
+  const reihe = el('div', 'kreise'), U = 2 * Math.PI * 22;
+  for (const p of c.members) {
+    const eigene = [...p.days || ''].filter(z => z !== '-').length || 1, geschafft = [...p.days || ''].filter(z => z === '1').length;
+    const b = el('button', 'person' + (p.done ? ' da' : '')), wer = p.me ? 'Du' : p.name;
+    b.type = 'button';
+    b.innerHTML = `<svg class="bogen" viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="22"/><circle class="voll" cx="27" cy="27" r="22" transform="rotate(-90 27 27)" stroke-dasharray="${(geschafft / eigene * U).toFixed(1)} ${U.toFixed(1)}"/></svg>`;
+    b.append(el('span', 'kern', p.me ? 'Du' : p.name[0].toUpperCase()), el('span', 'wie', wer), el('span', 'anteil', `${geschafft}/${eigene}`));
+    b.setAttribute('aria-label', `${wer}: heute ${p.done ? 'abgehakt' : 'noch offen'}, ${geschafft} von ${mz(eigene, 'Tag', 'Tagen')} geschafft${p.done || p.me ? '' : ', anstupsen'}`);
+    b.addEventListener('click', () => p.done ? sag(`${wer}, ${uhr(p.at)} Uhr: ${p.note || (p.photo ? 'mit Foto abgehakt.' : 'abgehakt.')}`) : p.me ? sag('Du fehlst noch. Tipp auf den Haken im Ring.') : stupse(c, p, sag, b));
+    reihe.append(b);
+  }
+  return reihe;
+}
+// Die Punktkarte: eine Zeile pro Person, ein Punkt pro Tag. Höchstens 31 Tage passen nebeneinander, bei längeren Challenges wandert der Ausschnitt mit.
+function punktkarte(c) {
+  const breite = Math.min(c.days, 31), von = Math.max(0, Math.min(c.day - 25, c.days - breite)), kasten = el('div', 'punkte'), kopf = el('div', 'pkopf');
+  const spaet = c.members.some(p => (p.days || '').slice(von).includes('-'));
+  kopf.append(el('span', '', breite < c.days ? `Tag ${von + 1} bis ${von + breite} von ${c.days}` : `Alle ${c.days} Tage der Challenge`), el('span', '', spaet ? 'klein: noch nicht dabei' : 'umrandet: heute'));
+  kasten.append(kopf);
+  for (const p of c.members) {
+    const zeile = el('div', 'pzeile'), feld = el('div', 'pfeld'), geschafft = [...p.days || ''].filter(z => z === '1').length;
+    feld.style.setProperty('--n', breite); feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `${geschafft} von ${c.day} Tagen abgehakt`);
+    for (let t = von; t < von + breite; t++) { const s = el('span', 'p ' + tagArt(c, p, t)); s.style.setProperty('--i', t - von); feld.append(s); }
+    zeile.append(el('span', 'pname', p.me ? 'Du' : p.name), feld); kasten.append(zeile);
+  }
+  return kasten;
+}
+
+// Eine Challenge: Ring mit Haken, darunter die Leute und die Punktkarte
 function gross(c) {
-  pille.textContent = `Tag ${c.day} von ${c.days}`;
-  const held = el('div', 'held');
-  held.append(el('div', 'zahl', wert(c)), el('div', 'sticker', `${c.streak} ${c.streak === 1 ? 'Tag' : 'Tage'} Streak`));
-  if (c.done) held.append(el('div', 'sticker zwei', `abgehakt um ${uhr(c.members.find(p => p.me)?.at)}`));
-  // Frisch abgehakt: die Zahl hüpft und es regnet Schnipsel
-  if (frisch === c.id) { frisch = null; held.classList.add('jubel'); const regen = el('div', 'regen'); regen.setAttribute('aria-hidden', 'true'); for (let i = 0; i < 14; i++) regen.append(el('span')); held.append(regen); }
-  const tun = el('div', 'tun');
-  if (c.done) tun.append(el('div', 'fertig', c.day < c.days ? 'Erledigt. Morgen geht es weiter.' : 'Erledigt. Das war der letzte Tag.'), knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
-  else if (c.needsPhoto) tun.append(fotoKnopf(c, 'haken', 'Foto und abhaken'));
-  else tun.append(knopf('haken', 'Abhaken', 'haken', () => hakeAb(c)), fotoKnopf(c, 'rund', ''));
-  const teile = [el('p', 'vor', `${c.title}, heute:`), held, tun];
-  if (c.done) teile.push(kommentar(c));
-  return [...teile, ...leute(c)];
+  pille.textContent = `${mz(c.streak, 'Tag', 'Tage')} in Folge`;
+  const ich = c.members.find(p => p.me), sagt = el('p', 'sagt'), sag = t => { sagt.textContent = t; };
+  sagt.setAttribute('role', 'status');
+  const r = ring(c, ich), mitte = el('div', 'mitte'), worum = el('div', 'worum');
+  worum.append(c.target > 0 ? c.unit || c.title : c.title, el('br'), `Tag ${c.day} von ${c.days}`);
+  mitte.append(el('div', 'zahl', c.target > 0 ? String(c.target) : String(c.day)), ...abhakFlaeche(c), worum);
+  r.append(mitte);
+  if (frisch === c.id) { frisch = null; r.classList.add('jubel'); }
+  const teile = [el('h1', 'unsichtbar', `${c.title}, Tag ${c.day} von ${c.days}`), el('p', 'vor', c.group.name), r];
+  if (c.done) {
+    const tun = el('div', 'tun mittig');
+    tun.append(knopf('leicht', 'Kommentar', 'wort', () => { schreibt = schreibt === c.id ? null : c.id; zeige(); }), fotoKnopf(c, 'leicht', 'Foto'), knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
+    teile.push(tun);
+    if (schreibt === c.id) teile.push(kommentar(c));
+  }
+  teile.push(el('h2', 'titel', `Heute · ${c.members.filter(p => p.done).length} von ${c.members.length} haben schon`), kreise(c, sag), sagt, punktkarte(c), ...leute(c));
+  return teile;
 }
 // Mehrere Challenges: eine Karte pro Challenge, offene zuerst
 function viele(cs) {
@@ -521,52 +588,48 @@ async function profil() {
 }
 
 // Startseite für Besucher ohne Anmeldung: zeigt, worum es geht. Nichts davon ist bedienbar, nichts wird geladen.
+const SPRUECHE = ['Die vier Löcher? Alle von Ben.', 'Mira hat ihren Punkt seit 07:12 Uhr.', 'Tessa, heute noch. Nicht nächstes Jahr.', 'Ein Loch sieht jeder. Auch deins.', 'Jonas ist durch. Und du so?'];
 const NECK = ['Mira hat 24 Liegestütze erledigt und grinst gerade sehr.', 'Jonas ist durch. Arme noch im Bett?', 'Tessa wartet auf dich. Das macht sich nicht von allein.', 'Kurze Durchsage: Alle haben schon. Du noch nicht.', 'Mira stupst dich an: Ausreden zählen nicht.'];
-const LAUFBAND = ['Wo bist du?', 'Arme noch im Bett?', 'Und du so?', 'Ausreden zählen nicht', 'Du bist dran', 'Heute noch?'];
 // Zwei gezeichnete Figuren: Mira ist seit dem Morgen durch, Ben legt kurz vor Mitternacht los
 const MEME_MIRA = '<svg viewBox="0 0 160 130" aria-hidden="true"><path class="boden" d="M10 118h140"/><g class="wipp"><ellipse class="koerper gelb" cx="74" cy="80" rx="40" ry="37"/><rect class="brille" x="48" y="62" width="22" height="14" rx="5"/><rect class="brille" x="76" y="62" width="22" height="14" rx="5"/><path class="strich" d="M70 68h6M48 68l-9-4M98 68l9-4"/><path class="strich" d="M60 92q14 11 28 0"/></g><rect class="tasse" x="122" y="92" width="20" height="24" rx="4"/><path class="strich" d="M142 98q9 1 0 12"/><path class="strich dampf" d="M128 84q-5-6 0-12M136 84q-5-6 0-12"/></svg>';
 const MEME_BEN = '<svg viewBox="0 0 160 130" aria-hidden="true"><path class="boden" d="M10 118h140"/><g class="drueck"><path class="strich" d="M48 92v26M112 92v26"/><ellipse class="koerper blau" cx="80" cy="84" rx="48" ry="25"/><circle class="auge" cx="66" cy="78" r="8"/><circle class="auge" cx="94" cy="78" r="8"/><circle class="pupille" cx="67" cy="80" r="2.500"/><circle class="pupille" cx="95" cy="80" r="2.500"/><path class="strich" d="M68 96q4-5 8 0t8 0 8 0"/></g><path class="tropf" d="M30 58q-5 9 0 12 5-3 0-12z"/><path class="tropf zwei" d="M132 50q-5 9 0 12 5-3 0-12z"/><path class="tropf drei" d="M118 30q-5 9 0 12 5-3 0-12z"/></svg>';
 let takt = null;
 function willkommen() {
   const a = el('a', '', 'Anmelden'); a.href = '#anmelden'; pille.replaceChildren(a);
-  const stick = (klasse, text) => el('div', 'sticker ' + klasse, text);
   const los = text => { const l = el('a', 'los', text); l.href = '#anmelden'; l.insertAdjacentHTML('beforeend', '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12M11 5l5 5-5 5"/></svg>'); return l; };
-  const buehne = el('section', 'buehne');
-  const kleber = el('div', 'kleber'); kleber.setAttribute('aria-hidden', 'true');
-  kleber.append(stick('s-a', 'Mira, 07:12'), stick('s-b', 'Jonas, 08:40'), stick('s-c', 'Ben fehlt noch'));
-  const blubber = el('div', 'blubber'); blubber.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 7; i++) blubber.append(el('span'));
-  buehne.append(blubber, el('h1', '', 'Wer hat heute schon?'), kleber,
-    el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Einen Monat lang, jeden Tag, alle zusammen. Und alle sehen, wer schon hat.'), los('Anmelden und mitmachen'));
-  const treppe = el('section', 'treppe'), reihe = el('div', 'stufen');
-  reihe.setAttribute('aria-hidden', 'true');
-  for (const n of [1, 2, 3, 5, 8, 13, 24]) reihe.append(el('span', '', String(n)));
-  treppe.append(el('p', 'vor', 'Liegestütze im Dezember:'), reihe, el('h2', '', 'Jeden Tag eine mehr.'), el('p', 'lang', 'Am ersten Tag eine, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
-  const push = el('section', 'stups-bild'), blase = el('div', 'blase');
-  const spruch = el('div', '', NECK[0]);
-  blase.append(el('div', 'von', 'Die Jungs · jetzt'), spruch);
+  // Oben: ein Feld aus Punkten, das funkelt. Die Löcher sind verpasste Tage.
+  const buehne = el('section', 'buehne'), feld = el('div', 'funkel'), spruch = el('div', 'spruch'), wort = el('div', '', SPRUECHE[0]);
+  feld.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 91; i++) {
+    const p = el('span', [17, 44, 58, 80].includes(i) ? 'loch' : 's' + (1 + i * 7 % 3));
+    p.style.setProperty('--d', (1.2 + i * 37 % 23 / 10).toFixed(1) + 's'); p.style.setProperty('--v', (-(i * 53 % 30) / 10).toFixed(1) + 's');
+    feld.append(p);
+  }
+  spruch.append(wort);
+  buehne.append(feld, spruch, el('h1', '', 'Jeden Tag ein Punkt.'),
+    el('p', 'lang', 'Discipals ist für Challenges mit deinen Leuten. Wer abhakt, füllt seinen Punkt. Wer fehlt, hat ein Loch, und alle sehen es.'), los('Anmelden und loslegen'));
+  // Der Ring, wie er in der App aussieht
+  const kreis = el('section', 'kreis'), r = ring({ days: 31, day: 24 }, { done: false, days: '11111111011111110111111' }), mitte = el('div', 'mitte');
+  r.classList.add('schau'); mitte.setAttribute('aria-hidden', 'true'); mitte.append(el('div', 'zahl', '24')); r.append(mitte);
+  kreis.append(r, el('h2', '', 'Der Ring ist eure Challenge.'), el('p', 'lang', 'Jeder Strich ist ein Tag. Am ersten Tag eine Liegestütze, an Heiligabend vierundzwanzig. Oder lesen, kalt duschen, Treppen steigen: Ihr sucht euch aus, was zählt.'));
+  const push = el('section', 'stups-bild'), blase = el('div', 'blase'), neck = el('div', '', NECK[0]);
+  blase.append(el('div', 'von', 'Die Jungs · jetzt'), neck);
+  push.append(blase, el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
   // Die Sprüche wechseln durch, jeder ploppt neu auf. Wer weniger Bewegung will, sieht nur den ersten.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     let n = 0;
-    takt = setInterval(() => { spruch.textContent = NECK[++n % NECK.length]; blase.classList.remove('plopp'); void blase.offsetWidth; blase.classList.add('plopp'); }, 3200);
+    const neu = (e, t) => { e.textContent = t; e.parentElement.classList.remove('plopp'); void e.offsetWidth; e.parentElement.classList.add('plopp'); };
+    takt = setInterval(() => { n++; neu(wort, SPRUECHE[n % SPRUECHE.length]); neu(neck, NECK[n % NECK.length]); }, 3000);
   }
-  const band = el('div', 'band'), lauf = el('div', 'laeufer'); band.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 2; i++) for (const t of LAUFBAND) lauf.append(el('span', '', t));
-  band.append(lauf);
-  const meme = el('section', 'meme'), bilder = el('div', 'paar');
+  const meme = el('section', 'meme'), bilder = el('div', 'bilder');
   for (const [oben, bild, unten] of [['Mira, 07:12', MEME_MIRA, 'Längst durch.'], ['Ben, 23:58', MEME_BEN, 'Noch 24.']]) {
     const f = el('figure', 'bildwitz'), b = el('div'); b.innerHTML = bild;
     f.append(el('div', 'oben', oben), b, el('figcaption', '', unten)); bilder.append(f);
   }
   meme.append(bilder, el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
-  push.append(blase, stick('s-d', 'Und du so?'), el('h2', '', 'Wer fehlt, hört davon.'), el('p', 'lang', 'Hakt jemand ab, bekommen die anderen einen frechen Spruch aufs Handy. Wer durch ist, darf anstupsen.'));
-  const streak = el('section', 'lauf'), feld = el('div', 'felder');
-  feld.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 105; i++) { const f = el('span', 'f s' + (i < 20 ? (i * 7) % 5 === 0 ? 1 : 0 : i > 100 ? 0 : Math.min(3, 1 + Math.floor(i / 36) + (i * 5) % 3 % 2))); f.style.setProperty('--i', i); feld.append(f); }
-  streak.append(feld, el('h2', '', 'Dranbleiben sieht man.'), el('p', 'lang', 'Jeder abgehakte Tag färbt deinen Kalender. Je mehr an einem Tag, desto dunkler.'));
   const fuss = el('section', 'fuss');
   fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Oder lass dich einladen.'), los('Anmelden und mitmachen'));
-  const lp = el('div', 'lp'); lp.append(buehne, band, treppe, push, meme, streak, fuss);
+  const lp = el('div', 'lp'); lp.append(buehne, kreis, push, meme, fuss);
   seite.replaceChildren(lp);
   // Was ins Bild kommt, legt los
   const teile = lp.querySelectorAll('section');

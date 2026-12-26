@@ -296,3 +296,18 @@ test('eine Challenge beenden lässt die alten Tage stehen und nimmt sie aus Heut
   assert.equal((await k.beende(db, 'luka', b.id, am('2026-12-24'))).removed, true);
   assert.equal(db.roh.prepare('SELECT COUNT(*) n FROM challenges').get().n, 1);
 });
+
+test('der Verlauf zeigt pro Person jeden Tag der Challenge: abgehakt, verpasst oder noch nicht dabei', async () => {
+  const { db, g } = await gruppe(am('2026-12-01'));
+  const c = await starteChallenge(db, 'luka', g.id, { ...dez, startDay: '2026-12-20' }, am('2026-12-01'));
+  await hakeAb(db, 'luka', c.id, {}, am('2026-12-20'));
+  await hakeAb(db, 'luka', c.id, {}, am('2026-12-22'));
+  await hakeAb(db, 'mira', c.id, {}, am('2026-12-21'));
+  // Wer mitten in der Challenge dazukommt, hat davor keine verpassten Tage
+  await person(db, 'spaet', 'Spät');
+  await beitreten(db, 'spaet', { code: g.inviteCode }, am('2026-12-22'));
+  await hakeAb(db, 'spaet', c.id, {}, am('2026-12-23'));
+  const h = (await heuteFuer(db, 'luka', am('2026-12-23'))).challenges[0];
+  assert.equal(h.day, 4);
+  assert.deepEqual(Object.fromEntries(h.members.map(p => [p.name, p.days])), { Luka: '1010', Mira: '0100', 'Spät': '--01' });
+});

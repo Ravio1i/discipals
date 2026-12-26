@@ -215,7 +215,8 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
   const challenges = [];
   for (const g of gruppen) {
     const tag = heute(g.timezone, new Date(jetzt));
-    const leute = (await db.prepare('SELECT u.id, u.name FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(g.id).all()).results;
+    const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(g.id).all()).results;
+    for (const p of leute) p.ab = heute(g.timezone, new Date(p.joined_at));
     const alle = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results;
     for (const zeile of alle) {
       const c = lies(zeile), nr = tagNr(c, tag);
@@ -223,10 +224,14 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
       const da = (await db.prepare('SELECT user_id, note, photo_key, created_at FROM checkins WHERE challenge_id=? AND day=? ORDER BY created_at').bind(c.id, tag).all()).results;
       const meineTage = (await db.prepare('SELECT day FROM checkins WHERE challenge_id=? AND user_id=? AND day>=?').bind(c.id, userId, plus(tag, -400)).all()).results.map(r => r.day);
       const wer = new Map(da.map(d => [d.user_id, d]));
+      // Verlauf für Ring und Punktkarte: pro Person ein Zeichen je Tag der Challenge bis heute.
+      // 1 = abgehakt, 0 = verpasst, - = da war die Person noch nicht in der Gruppe.
+      const bisher = new Set((await db.prepare('SELECT user_id, day FROM checkins WHERE challenge_id=?').bind(c.id).all()).results.map(e => e.user_id + ' ' + e.day));
+      const verlauf = p => Array.from({ length: nr }, (_, i) => { const t = plus(c.startDay, i); return bisher.has(p.id + ' ' + t) ? '1' : t < p.ab ? '-' : '0'; }).join('');
       challenges.push({
         id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, day: nr, days: c.days, target: ziel(c, tag),
         needsPhoto: c.needsPhoto, teasing: c.teasing, done: wer.has(userId), streak: serie(meineTage, tag),
-        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null })),
+        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
       });
     }
   }
