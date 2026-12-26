@@ -1,5 +1,9 @@
 # Discipals
 
+[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](LICENSE) [![Sponsern](https://img.shields.io/badge/Sponsern-GitHub-ea4aaa)](https://github.com/sponsors/Ravio1i)
+
+*Challenges with friends: groups, streaks and cheeky reminders. An installable web app on Cloudflare Workers, in German.*
+
 Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag abhaken. Mit Streaks, Fotos und frechen Erinnerungen.
 
 ## Stand
@@ -65,3 +69,11 @@ Mit `npx wrangler secret put <NAME> --env dev` (oder `prod`). Fehlt eine Gruppe,
 Das Schlüsselpaar für Web Push legt die App beim ersten Gebrauch selbst in der Datenbank an.
 
 Schrift: Sora unter der SIL Open Font License (siehe `licenses/`).
+
+## Mitmachen
+
+Fragen und Ideen gehören in die [Discussions](https://github.com/Ravio1i/discipals/discussions), Fehler in die [Issues](https://github.com/Ravio1i/discipals/issues/new/choose). Wie du mitentwickelst, steht in [CONTRIBUTING.md](CONTRIBUTING.md), der Umgang miteinander im [Verhaltenskodex](CODE_OF_CONDUCT.md). Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md). Wenn dir die App hilft, freue ich mich über [Unterstützung](https://github.com/sponsors/Ravio1i).
+
+## Lizenz
+
+[AGPL-3.0](LICENSE), Name und Logo ausgenommen. Die Schrift Sora steht unter der SIL Open Font License (`licenses/Sora-OFL.txt`).
