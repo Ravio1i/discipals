@@ -430,22 +430,55 @@ const monatLang = t => new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7), 0)).get
 // Ein Zeitraum in Worten: der Monat, wenn er genau einen Kalendermonat füllt, sonst von bis
 const ganzerMonat = z => z.start.slice(8) === '01' && z.start.slice(0, 7) === z.end.slice(0, 7) && tagPlus(z.end, 1).slice(8) === '01';
 const zeitText = z => ganzerMonat(z) ? monatName(z.start) : `${kurz(z.start)} bis ${kurz(z.end)}`;
-// Wann eine neue Challenge laufen kann: im laufenden Zeitraum der Gruppe (dann von heute bis zu dessen Ende) oder im nächsten
+// Wann eine neue Challenge laufen kann: im laufenden Zeitraum der Gruppe (dann von heute bis zu dessen Ende), in einem der kommenden
+// oder an frei gewählten Tagen. lage sagt, was in der Zeit schon läuft und ob es dieselbe Challenge dort schon gibt.
+const monatKurz = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', { month: 'short' }).replace('.', '');
+const spanne = (a, b) => a === b ? kurz(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}. bis ${kurz(b)}` : `${kurz(a)} bis ${kurz(b)}`;
+function lage(g, p, x) {
+  x.monat = ganzerMonat({ start: x.startDay, end: x.endDay }) ? monatName(x.startDay) : null;
+  const dabei = g.plan.filter(c => c.startDay <= x.endDay && c.endDay >= x.startDay);
+  x.doppelt = dabei.some(c => (p.id && c.template === p.id) || c.title.toLowerCase() === p.title.toLowerCase());
+  x.dazu = x.doppelt ? [] : dabei;
+  return x;
+}
 function zeitraeume(g, p) {
-  const z = g.periods.map((x, n) => ({ period: n, startDay: n ? x.start : g.today, endDay: x.end, text: n ? `Nächster Zeitraum` : 'Jetzt' }));
-  for (const x of z) {
-    x.monat = ganzerMonat({ start: x.startDay, end: x.endDay }) ? monatName(x.startDay) : null;
-    if (x.period && x.monat) x.text = `Ab ${x.monat}`;
-    const dabei = g.plan.filter(c => c.startDay <= x.endDay && c.endDay >= x.startDay);
-    x.doppelt = dabei.some(c => (p.id && c.template === p.id) || c.title.toLowerCase() === p.title.toLowerCase());
-    x.dazu = x.doppelt ? [] : dabei;
+  return g.periods.map((x, n) => {
+    const z = lage(g, p, { period: n, startDay: n ? x.start : g.today, endDay: x.end });
+    z.text = !n ? 'Jetzt' : z.monat ? z.monat + (x.start.slice(0, 4) !== g.today.slice(0, 4) && x.start.slice(5, 7) === g.today.slice(5, 7) ? ' ' + x.start.slice(0, 4) : '')
+      : `${+x.start.slice(8)}. ${monatKurz(x.start)} bis ${+x.end.slice(8)}. ${monatKurz(x.end)}`;
+    return z;
+  });
+}
+// Monatsblatt zum Antippen: erster Tipp ist der erste Tag, der zweite der letzte. Höchstens ein Jahr lang und ein Jahr voraus.
+function tageWahl(g, f, neu) {
+  const kasten = el('div', 'tagwahl'), kopf = el('div', 'tkopf'), gitter = el('div', 'tgitter'), letzter = tagPlus(g.today, 366);
+  const m = f.monat, erster = m + '-01', leer = (new Date(erster + 'T12:00:00').getDay() + 6) % 7;
+  const zurueck = knopf('rund flach', '‹', null, () => { f.monat = monatPlus(m, -1); neu(); }), vor = knopf('rund flach', '›', null, () => { f.monat = monatPlus(m, 1); neu(); });
+  zurueck.setAttribute('aria-label', 'Monat davor'); vor.setAttribute('aria-label', 'Monat danach');
+  zurueck.disabled = m <= g.today.slice(0, 7); vor.disabled = m >= letzter.slice(0, 7);
+  kopf.append(zurueck, el('span', 'name', monatText(m)), vor);
+  for (const w of ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']) gitter.append(el('span', 'wt', w));
+  for (let i = 0; i < leer; i++) gitter.append(el('span'));
+  for (let n = 1; n <= monatLang(erster); n++) {
+    const t = `${m}-${String(n).padStart(2, '0')}`, b = knopf('tg', String(n), null, () => {
+      if (!f.von || f.bis || t < f.von) { f.von = t; f.bis = null; } else f.bis = t;
+      neu();
+    });
+    b.disabled = t < g.today || t > letzter || (f.von && !f.bis && tageBis(f.von, t) > 365);
+    if (t === g.today) b.classList.add('heute');
+    if (f.von && (t === f.von || t === f.bis)) { b.classList.add('rand'); if (f.bis) b.classList.add(...[t === f.von && 'von', t === f.bis && 'bis'].filter(Boolean)); b.setAttribute('aria-pressed', 'true'); }
+    else if (f.von && f.bis && t > f.von && t < f.bis) b.classList.add('drin');
+    b.setAttribute('aria-label', kurz(t));
+    gitter.append(b);
   }
-  return z;
+  const n = f.von && f.bis ? tageBis(f.von, f.bis) + 1 : 0;
+  kasten.append(kopf, gitter, el('p', 'wort', n ? (n === 1 ? '1 Tag' : `${n} Tage`) : f.von ? 'Jetzt den letzten Tag antippen' : 'Ersten Tag antippen'));
+  return kasten;
 }
 // Neue Challenge in Schritten: Was (aus der Liste oder eine eigene), bei einer eigenen die Art und die Einzelheiten, dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
 function neueChallenge(g, lieber = null) {
-  const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null };
+  const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   const male = () => {
     const teile = [];
@@ -478,25 +511,32 @@ function neueChallenge(g, lieber = null) {
       form.addEventListener('submit', ev => { ev.preventDefault(); lies(); e.p = { title: x.title.trim(), eigen: true, kind: x.kind }; e.schritt = 'wann'; male(); });
       teile.push(form);
     } else {
-      const zs = zeitraeume(g, e.p), wahl = el('div', 'optionen'), warn = el('p', 'hinweis'), fehler = el('p', 'meldung'), reihe = el('div', 'tun');
+      const zs = zeitraeume(g, e.p), wahl = el('div', 'chips zeiten rollt'), warn = el('p', 'hinweis'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), f = e.frei;
       e.z = zs.find(x => x.period === e.z?.period) || zs.find(x => x.period === lieber && !x.doppelt) || zs.find(x => !x.doppelt && !x.dazu.length) || zs.find(x => !x.doppelt) || zs[0];
-      const z = e.z, anti = (e.p.kind || 'streak') === 'anti';
-      for (const x of zs) wahl.append(wahlKnopf(x.text, x.startDay === x.endDay ? `nur ${kurz(x.startDay)}` : `${x.period ? kurz(x.startDay) : 'heute'} bis ${kurz(x.endDay)}`, x === z, () => { e.z = x; male(); }));
-      warn.textContent = z.doppelt ? `„${e.p.title}“ läuft in dem Zeitraum schon. Such dir einen anderen aus.`
-        : z.dazu.length ? `In dem Zeitraum läuft schon ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}. „${e.p.title}“ käme zusätzlich dazu.` : '';
+      // Eigene Tage: gilt erst, wenn erster und letzter Tag gewählt sind
+      const z = f.an ? (f.von && f.bis ? lage(g, e.p, { startDay: f.von, endDay: f.bis }) : null) : e.z, anti = (e.p.kind || 'streak') === 'anti';
+      const chip = (text, an, tun) => { const b = knopf('chip', text, null, tun); b.setAttribute('aria-pressed', String(an)); return b; };
+      for (const x of zs) wahl.append(chip(x.text, !f.an && x === e.z, () => { f.an = false; e.z = x; male(); }));
+      wahl.prepend(chip('Eigene Tage', f.an, () => { f.an = true; male(); }));
+      wahl.prepend(wahl.children[1]);
+      warn.textContent = !z ? '' : z.doppelt ? `„${e.p.title}“ läuft in der Zeit schon.`
+        : z.dazu.length ? `Dann läuft auch ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}.` : '';
       warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
         const x = e.eigen, was = e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id };
-        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, period: z.period }); merke.clear(); d.close(); await lade(); zeige(); }
-        catch (f) { fehler.textContent = f.message; fehler.hidden = false; ja.disabled = false; }
+        const wann = f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
+        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, ...wann }); merke.clear(); d.close(); await lade(); zeige(); }
+        catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; ja.disabled = false; }
       });
-      ja.disabled = z.doppelt;
+      ja.disabled = !z || z.doppelt;
       reihe.append(ja, knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }));
-      teile.push(el('p', 'satz', `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : `vom ${kurz(z.startDay)} bis ${kurz(z.endDay)}`} hinzufügen?`),
-        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, warn, fehler, reihe);
+      teile.push(el('p', 'satz', !z ? `Wann läuft „${e.p.title}“?` : `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : z.startDay === z.endDay ? `am ${kurz(z.startDay)}` : `vom ${spanne(z.startDay, z.endDay)}`} hinzufügen?`),
+        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, ...(f.an ? [tageWahl(g, f, male)] : []), warn, fehler, reihe);
     }
+    const links = d.querySelector('.zeiten')?.scrollLeft;
     d.replaceChildren(...teile);
+    if (links) d.querySelector('.zeiten')?.scrollTo(links, 0);
   };
   d.addEventListener('close', () => d.remove());
   male(); document.body.append(d); d.showModal();
@@ -766,7 +806,7 @@ async function runde(g, z) {
       const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
       klein.classList.add('mini');
       const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
-      text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `Startet am ${kurz(c.startDay)}, ${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
+      text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `${c.startDay === r.start && c.endDay === r.end ? '' : spanne(c.startDay, c.endDay) + ', '}${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
       li.append(klein, text);
       if (r.can.edit) li.append(knopf('link', c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
       buehne.append(li);

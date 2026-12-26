@@ -220,6 +220,8 @@ export async function loesche(db, userId, challengeId) {
   return { deleted: true, photoKeys };
 }
 
+// So viele kommende Zeiträume bietet die Oberfläche für eine neue Challenge an
+const VORAUS = 12;
 export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date.now()) {
   const g = await mitRecht(db, userId, groupId, 'edit');
   const vorlage = eingabe?.template == null ? null : POOL.find(p => p.id === eingabe.template);
@@ -335,7 +337,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     g.plan = derGruppe.map(c => ({ title: c.title, template: c.template, startDay: c.start_day, endDay: plus(c.start_day, c.days - 1) })).filter(c => c.endDay >= tag);
   }
   challenges.sort((a, b) => a.done - b.done);
-  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: [0, 1].map(n => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length, me: { id: userId, name: ichZeile[0]?.name ?? '' } };
+  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: Array.from({ length: VORAUS + 1 }, (_, n) => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length, me: { id: userId, name: ichZeile[0]?.name ?? '' } };
 }
 
 // Streak-Kalender: die letzten Wochen (ab einem Montag) über alle Challenges. Ein Feld wird dunkler, je mehr an dem Tag abgehakt wurde.

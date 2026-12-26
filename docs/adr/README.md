@@ -12,3 +12,4 @@ Kurz, eine Seite pro Entscheidung. Neue ADR: `vorlage.md` kopieren, nächste fre
 | [0006](0006-rhythmus-der-gruppe.md) | Der Rhythmus der Gruppe gibt den Zeitraum einer Challenge vor | Vorgeschlagen |  |
 | [0007](0007-anti-challenge.md) | Eine Anti-Challenge wird am Folgetag für gestern bestätigt | Vorgeschlagen |  |
 | [0008](0008-lizenz-agpl.md) | Discipals steht unter der AGPL-3.0 | Vorgeschlagen | [#10](https://github.com/Ravio1i/discipals/issues/10) |
+| [0009](0009-zeitraum-frei-waehlbar.md) | Eine Challenge kann auch an frei gewählten Tagen laufen | Vorgeschlagen |  |
