@@ -10,7 +10,15 @@ Schön, dass du helfen willst. Deutsch und Englisch sind beide willkommen. *Issu
 
 Bitte nie Namen, Fotos, E-Mail-Adressen oder Einladungslinks in Issues, Screenshots, Tests oder Pull Requests, auch nicht die eigenen.
 
+## Persönliche Daten
+
+`npm ci` richtet eine Prüfung ein, die vor jedem Commit und Push nach Zugangscodes, E-Mail-Adressen, Telefonnummern und Geheimnisdateien sucht. Die CI prüft dasselbe noch einmal. Personen in Tests heißen „Test“ oder sind erfunden.
+
+Echte Namen erkennt sie nur mit einer eigenen Liste auf deinem Gerät, ein Name je Zeile in `~/.config/datenschutz/namen.txt`. Diese Liste gehört nie ins Repo. Schlägt die Prüfung an, nie mit `--no-verify` umgehen.
+
 ## Lokal starten
+
+Du brauchst Node ab Version 22, die CI nutzt 26. Ein Cloudflare-Konto ist nicht nötig.
 
 ```bash
 npm ci
@@ -36,6 +44,10 @@ Worauf wir achten:
 
 ## Lizenz deiner Beiträge
 
-Discipals steht unter der [AGPL-3.0](LICENSE). Mit einem Pull Request bestätigst du, dass der Beitrag von dir ist oder du ihn weitergeben darfst, und stellst ihn unter diese Lizenz. Du erlaubst außerdem dem Betreiber (@Ravio1i), ihn zusätzlich unter anderen Bedingungen zu veröffentlichen, zum Beispiel in den App-Stores. Deine Rechte an deinem Beitrag behältst du.
+Discipals steht unter der [AGPL-3.0](LICENSE). Dein Beitrag steht unter derselben Lizenz.
+
+Damit Discipals auch in App-Stores oder mit bezahlten Funktionen angeboten werden kann, räumst du dem Betreiber (@Ravio1i) zusätzlich ein einfaches, unentgeltliches, unwiderrufliches, weltweites, zeitlich unbegrenztes, übertragbares und unterlizenzierbares Recht ein, deinen Beitrag in allen bekannten Nutzungsarten zu nutzen, zu bearbeiten, zu verbreiten, öffentlich zugänglich zu machen und unter beliebigen, auch kommerziellen und proprietären Lizenzen anzubieten. Deine Rechte an deinem Beitrag behältst du, du darfst ihn auch anderswo verwenden.
+
+Du bestätigst, dass der Beitrag von dir stammt, dass weder Arbeitgeber noch andere Rechte daran haben und dass du fremden Code samt Lizenz im Pull Request nennst. Vor der ersten Übernahme bitten wir dich, das im Pull Request als Kommentar zu bestätigen: „Ich stimme den Bedingungen für Beiträge in CONTRIBUTING.md zu.“
 
 Es gilt der [Verhaltenskodex](CODE_OF_CONDUCT.md).

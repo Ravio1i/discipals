@@ -9,6 +9,12 @@ Discipals, Aufbau und Betrieb: siehe `README.md`. Texte, Kommentare und Commits 
 - Neue Bindungen in `wrangler.jsonc` für lokal, `env.dev` und `env.prod` eintragen, eine Umgebung erbt sie nicht.
 - Geheimnisse und Daten echter Personen gehören nicht ins Repository, auch nicht in Tests oder Pull Requests.
 
+## Datenschutz, geht vor allem anderen
+
+- Nie Namen echter Personen, Zugangscodes (auch nicht als Hash), E-Mail-Adressen oder Gesundheitsdaten in Code, Tests, Konfiguration, Commit-Texte, Branch-Namen, Issues, Pull Requests oder Release-Notizen. Personen heißen „Test“ oder sind erfunden. Personenlisten gehören in ein Cloudflare-Secret.
+- Vor dem ersten Commit `git config core.hooksPath .githooks`. Die Prüfung nie umgehen (`--no-verify`, Regeln lockern). Schlägt sie an: Wert entfernen, auch aus schon gemachten Commits, und Luka fragen.
+- Ist etwas schon auf GitHub, reicht Löschen nicht: sofort Luka sagen, Code oder Schlüssel ersetzen.
+
 ## Entscheidungen und Issues
 
 - Vor größerer Arbeit `docs/adr/README.md` lesen, dazu das passende Issue (`gh api repos/Ravio1i/discipals/issues?state=open`).

@@ -6,6 +6,8 @@ name: security
 
 on:
   pull_request:
+    # edited: auch der Text des Pull Requests wird geprüft
+    types: [opened, synchronize, reopened, edited]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -29,6 +31,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Namen, Zugangscodes, Adressen. Dieselbe Prüfung läuft schon vor dem Push (.githooks)
+      - name: Persönliche Daten
+        if: github.event_name == 'pull_request'
+        env:
+          PRIVATE_NAMEN: ${{ secrets.PRIVATE_NAMEN }}
+          PR_TEXT: |
+            ${{ github.event.pull_request.title }}
+            ${{ github.head_ref }}
+            ${{ github.event.pull_request.body }}
+          BEREICH: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/datenschutz.mjs --bereich "$BEREICH"
 
       # Das Programm aus dem GitHub-Release, geprüft gegen seine Prüfsumme. Neue Version heißt auch neue Prüfsumme
       - name: gitleaks installieren
