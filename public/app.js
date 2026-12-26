@@ -207,7 +207,9 @@ function gruss() {
   const was = c => c.kind === 'anti' ? `${c.title} für gestern` : c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title;
   lage.textContent = !cs.length ? 'Heute steht noch nichts an.' : !offen.length ? 'Heute ist alles abgehakt.'
     : offen.length === 1 ? `Heute noch offen: ${was(offen[0])}` : `Heute noch offen: ${offen.length} von ${cs.length} Challenges`;
-  kasten.append(el('h1', 'gross', ich?.name ? `Hallo ${ich.name}` : 'Hallo'), lage);
+  // Begrüßt wird mit dem Vornamen, also dem ersten Wort des Namens
+  const vorname = ich?.name?.trim().split(/\s+/)[0];
+  kasten.append(el('h1', 'gross', vorname ? `Hallo ${vorname}` : 'Hallo'), lage);
   const streak = Math.max(0, ...cs.map(c => c.streak));
   if (streak) kasten.append(el('span', 'sticker', `${mz(streak, 'Tag', 'Tage')} in Folge`));
   return kasten;
