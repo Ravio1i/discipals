@@ -311,3 +311,27 @@ test('der Verlauf zeigt pro Person jeden Tag der Challenge: abgehakt, verpasst o
   assert.equal(h.day, 4);
   assert.deepEqual(Object.fromEntries(h.members.map(p => [p.name, p.days])), { Luka: '1010', Mira: '0100', 'Spät': '--01' });
 });
+
+test('dieselbe Challenge gibt es in einem Zeitraum nur einmal, eine andere darf dazu', async () => {
+  const { db, g } = await gruppe(am('2026-12-01'));
+  await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', startDay: '2026-12-20' }, am('2026-12-01')), e => e.status === 409 && e.code === 'challenge_duplicate');
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { title: 'liegestütz-dezember', startDay: '2026-12-31', days: 3 }, am('2026-12-01')), e => e.code === 'challenge_duplicate');
+  // Nach dem letzten Tag geht dieselbe wieder, und eine andere geht auch mittendrin
+  await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', startDay: '2027-01-01' }, am('2026-12-01'));
+  await starteChallenge(db, 'luka', g.id, { template: 'plank', startDay: '2026-12-10' }, am('2026-12-01'));
+});
+
+test('Heute nennt pro Gruppe, was läuft oder geplant ist, aber nichts Vergangenes', async () => {
+  const { db, g } = await gruppe(am('2026-11-01'));
+  await starteChallenge(db, 'luka', g.id, { title: 'Alt', startDay: '2026-11-01', days: 5 }, am('2026-11-01'));
+  await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01'));
+  await starteChallenge(db, 'luka', g.id, { template: 'plank', startDay: '2027-01-01', days: 31 }, am('2026-12-01'));
+  const h = await heuteFuer(db, 'luka', am('2026-12-26'));
+  assert.equal(h.groups[0].today, '2026-12-26');
+  assert.equal(h.groups[0].members, 2);
+  assert.deepEqual(h.groups[0].plan, [
+    { title: 'Liegestütz-Dezember', template: 'liegestuetze', startDay: '2026-12-01', endDay: '2026-12-31' },
+    { title: 'Plank', template: 'plank', startDay: '2027-01-01', endDay: '2027-01-31' },
+  ]);
+});
