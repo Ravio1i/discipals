@@ -22,7 +22,9 @@ function zahl(wert, min, max, feld) {
   if (!Number.isInteger(wert) || wert < min || wert > max) throw new Fehler(422, 'field_invalid', `${feld} passt nicht.`);
   return wert;
 }
-const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing, kind: c.kind });
+// So viele Farben kennt die Oberfläche (Klassen f0 bis f5)
+const FARBEN = 6;
+const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing, kind: c.kind, color: c.color ?? null });
 
 // Mehrere Abfragen in einem Gang zur Datenbank: Jeder Gang kostet Zeit, egal wie klein die Abfrage ist.
 const zusammen = async (db, ...abfragen) => (await db.batch(abfragen)).map(r => r.results);
@@ -108,7 +110,7 @@ export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date
   for (const c of cs) {
     const ende = plus(c.startDay, c.days - 1), bis = tag < ende ? tag : ende, meine = new Map(eigene.filter(e => e.challenge_id === c.id).map(e => [e.day, e.slip]));
     const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? (meine.get(t) ? 'x' : '1') : t < dabei ? '-' : '0'; }).join('');
-    challenges.push({ id: c.id, title: c.title, unit: c.unit, kind: c.kind, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
+    challenges.push({ id: c.id, title: c.title, unit: c.unit, kind: c.kind, color: c.color, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
   }
   return { offset: versatz, start: z.start, end: z.end, today: tag, state: z.start > tag ? 'upcoming' : z.end < tag ? 'done' : 'running', can: rechte(g), challenges };
 }
@@ -246,11 +248,15 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
   if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
   // Dieselbe Challenge gibt es in einem Zeitraum nur einmal, sonst steht sie nach einem doppelten Tipp zweimal da. Andere dürfen sich überschneiden.
   const ende = plus(c.startDay, c.days - 1);
-  const gleiche = (await db.prepare('SELECT template, title, start_day, days FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
-    .find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
+  const nebenan = (await db.prepare('SELECT template, title, start_day, days, color FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
+    .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
+  const gleiche = nebenan.find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
   if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
-  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind).run();
+  // Die Farbe bleibt für immer bei der Challenge. Genommen wird die, die im selben Zeitraum der Gruppe am seltensten vorkommt, bei Gleichstand die erste.
+  const oft = Array.from({ length: FARBEN }, (_, f) => nebenan.filter(a => a.color === f).length);
+  c.color = oft.indexOf(Math.min(...oft));
+  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color).run();
   return c;
 }
 
@@ -317,7 +323,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
       const bisher = new Map(alle.map(e => [e.user_id + ' ' + e.day, e.slip]));
       const verlauf = p => Array.from({ length: nr ?? 0 }, (_, i) => { const t = plus(c.startDay, i), k = p.id + ' ' + t; return bisher.has(k) ? (bisher.get(k) ? 'x' : '1') : t < p.ab ? '-' : '0'; }).join('');
       challenges.push({
-        id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, reportDay: mTag, waiting: wartet,
+        id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, color: c.color, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, reportDay: mTag, waiting: wartet,
         needsPhoto: c.needsPhoto, teasing: c.teasing, done: wartet || wer.has(userId), streak: serie(meineTage, mTag),
         members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), slip: !!wer.get(p.id)?.slip, at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
       });

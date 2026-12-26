@@ -477,3 +477,22 @@ test('die großen Ansichten gehen höchstens zweimal zur Datenbank, egal wie vie
   assert.equal((await miss(() => zeitraumDer(zaehlend, 'luka', gs[0].id, 0, jetzt)))[0], 2);
   assert.equal((await miss(() => gruppenKalender(zaehlend, 'luka', gs[0].id, null, jetzt)))[0], 2);
 });
+
+test('jede Challenge bekommt beim Anlegen eine feste Farbe, in der Gruppe möglichst verschieden', async () => {
+  const { db, g } = await gruppe(am('2026-12-01'));
+  const jetzt = am('2026-12-10');
+  const a = await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', startDay: '2026-12-10', days: 10 }, jetzt);
+  const b = await starteChallenge(db, 'luka', g.id, { template: 'plank', startDay: '2026-12-10', days: 10 }, jetzt);
+  assert.deepEqual([a.color, b.color], [0, 1]);
+  // Kommt eine dazu, behalten die anderen ihre Farbe
+  const c = await starteChallenge(db, 'luka', g.id, { title: 'Lesen', startDay: '2026-12-10', days: 10 }, jetzt);
+  const h = await heuteFuer(db, 'luka', jetzt);
+  assert.deepEqual(Object.fromEntries(h.challenges.map(x => [x.id, x.color])), { [a.id]: 0, [b.id]: 1, [c.id]: 2 });
+  // Was vorbei ist, gibt seine Farbe wieder frei: Im Januar geht es wieder mit der ersten los
+  const j = await starteChallenge(db, 'luka', g.id, { template: 'kniebeugen', startDay: '2027-01-01', days: 10 }, jetzt);
+  assert.equal(j.color, 0);
+  // Ab der siebten im selben Zeitraum wiederholt sich die seltenste Farbe
+  for (const t of ['Eins', 'Zwei', 'Drei']) await starteChallenge(db, 'luka', g.id, { title: t, startDay: '2026-12-10', days: 10 }, jetzt);
+  const siebte = await starteChallenge(db, 'luka', g.id, { title: 'Sieben', startDay: '2026-12-10', days: 10 }, jetzt);
+  assert.equal(siebte.color, 0);
+});
