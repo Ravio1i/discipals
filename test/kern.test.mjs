@@ -379,3 +379,24 @@ test('den Rhythmus ändern nur Admins, er gilt ab dem nächsten Zeitraum und lä
   assert.equal(h.challenges[0].days, alt.days);
   assert.deepEqual(await k.stelleRhythmus(db, 'luka', g.id, { period: 'month' }, am('2026-12-26')), { id: g.id, period: 'month', periodDays: 7 });
 });
+
+test('ein Zeitraum zeigt seine Challenges mit Zustand und meinem Verlauf, auch davor und danach', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe(am('2026-11-10'));
+  const nov = await starteChallenge(db, 'luka', g.id, { template: 'plank', period: 0 }, am('2026-11-28'));
+  await hakeAb(db, 'luka', nov.id, {}, am('2026-11-29'));
+  const dez = await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', period: 0 }, am('2026-12-24'));
+  await hakeAb(db, 'luka', dez.id, {}, am('2026-12-24'));
+  await starteChallenge(db, 'luka', g.id, { template: 'lesen', period: 1 }, am('2026-12-26'));
+  const jetzt = await k.zeitraumDer(db, 'luka', g.id, 0, am('2026-12-26'));
+  assert.deepEqual([jetzt.start, jetzt.end, jetzt.state], ['2026-12-01', '2026-12-31', 'running']);
+  assert.deepEqual(jetzt.challenges.map(c => [c.title, c.state, c.day, c.days, c.mine]), [['Liegestütze', 'running', 3, 8, '100']]);
+  const davor = await k.zeitraumDer(db, 'luka', g.id, -1, am('2026-12-26'));
+  assert.deepEqual(davor.challenges.map(c => [c.title, c.state, c.day, c.mine]), [['Plank', 'done', null, '010']]);
+  assert.equal(davor.state, 'done');
+  const danach = await k.zeitraumDer(db, 'luka', g.id, 1, am('2026-12-26'));
+  assert.deepEqual(danach.challenges.map(c => [c.title, c.state, c.startDay, c.endDay, c.mine]), [['10 Seiten lesen', 'upcoming', '2027-01-01', '2027-01-31', '']]);
+  assert.deepEqual((await k.zeitraumDer(db, 'luka', g.id, 2, am('2026-12-26'))).challenges, []);
+  await assert.rejects(k.zeitraumDer(db, 'fremd', g.id, 0), e => e.status === 404);
+  await assert.rejects(k.zeitraumDer(db, 'luka', g.id, 99), e => e.status === 422);
+});

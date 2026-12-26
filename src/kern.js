@@ -88,6 +88,22 @@ export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
       .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
   };
 }
+// Ein Zeitraum der Gruppe mit seinen Challenges: der laufende (versatz 0), frühere (negativ) oder kommende (positiv).
+// mine ist mein Verlauf in der Challenge bis heute: 1 = abgehakt, 0 = verpasst, - = da war ich noch nicht dabei.
+export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date.now()) {
+  if (!Number.isInteger(versatz) || versatz < -120 || versatz > 24) throw new Fehler(422, 'field_invalid', 'Der Zeitraum passt nicht.');
+  const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt)), z = zeitraum(rhythmus(g), tag, versatz);
+  const dabei = heute(g.timezone, new Date((await db.prepare('SELECT joined_at FROM members WHERE group_id=? AND user_id=?').bind(groupId, userId).first('joined_at'))));
+  const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND start_day<=? ORDER BY start_day, created_at').bind(groupId, z.end).all()).results.map(lies)
+    .filter(c => plus(c.startDay, c.days - 1) >= z.start);
+  const challenges = [];
+  for (const c of cs) {
+    const ende = plus(c.startDay, c.days - 1), bis = tag < ende ? tag : ende, meine = new Set((await db.prepare('SELECT day FROM checkins WHERE challenge_id=? AND user_id=?').bind(c.id, userId).all()).results.map(e => e.day));
+    const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? '1' : t < dabei ? '-' : '0'; }).join('');
+    challenges.push({ id: c.id, title: c.title, unit: c.unit, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
+  }
+  return { offset: versatz, start: z.start, end: z.end, today: tag, state: z.start > tag ? 'upcoming' : z.end < tag ? 'done' : 'running', can: rechte(g), challenges };
+}
 export async function benenneUm(db, userId, groupId, eingabe) {
   await mitRecht(db, userId, groupId, 'edit');
   const name = text(eingabe?.name, 40, 'Der Name');
