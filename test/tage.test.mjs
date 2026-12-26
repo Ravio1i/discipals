@@ -55,3 +55,14 @@ test('der Streak-Kalender wird dunkler, je mehr Challenges am Tag abgehakt sind'
 test('der Wochentag zählt ab Montag', () => {
   assert.deepEqual(['2026-12-21', '2026-12-24', '2026-12-27'].map(wochentag), [0, 3, 6]);
 });
+
+test('Zeitraum: Kalendermonat oder Abschnitte fester Länge ab dem Anker', async () => {
+  const { zeitraum } = await import('../src/tage.js');
+  assert.deepEqual(zeitraum({ kind: 'month' }, '2027-02-14'), { start: '2027-02-01', end: '2027-02-28' });
+  assert.deepEqual(zeitraum({ kind: 'month' }, '2026-12-26', 1), { start: '2027-01-01', end: '2027-01-31' });
+  assert.deepEqual(zeitraum({ kind: 'month' }, '2027-01-31', -1), { start: '2026-12-01', end: '2026-12-31' });
+  const r = { kind: 'days', days: 14, anchor: '2026-12-26' };
+  assert.deepEqual(zeitraum(r, '2026-12-26'), { start: '2026-12-26', end: '2027-01-08' });
+  assert.deepEqual(zeitraum(r, '2027-01-08', 1), { start: '2027-01-09', end: '2027-01-22' });
+  assert.deepEqual(zeitraum(r, '2026-12-25'), { start: '2026-12-12', end: '2026-12-25' });
+});

@@ -58,3 +58,14 @@ export function stufen(eintraege, von, bis) {
   }
   return out;
 }
+
+// Zeitraum einer Gruppe, in dem ein Tag liegt, mit versatz der davor (-1) oder danach (1).
+// Monatlich ist das der Kalendermonat, sonst ein Abschnitt fester Länge, gezählt ab dem Anker.
+export function zeitraum(rhythmus, tag, versatz = 0) {
+  if (rhythmus.kind === 'days') {
+    const start = plus(rhythmus.anchor, (Math.floor(abstand(rhythmus.anchor, tag) / rhythmus.days) + versatz) * rhythmus.days);
+    return { start, end: plus(start, rhythmus.days - 1) };
+  }
+  const jahr = +tag.slice(0, 4), monat = +tag.slice(5, 7) - 1 + versatz;
+  return { start: text(Date.UTC(jahr, monat, 1)), end: text(Date.UTC(jahr, monat + 1, 0)) };
+}

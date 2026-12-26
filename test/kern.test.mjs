@@ -335,3 +335,47 @@ test('Heute nennt pro Gruppe, was läuft oder geplant ist, aber nichts Vergangen
     { title: 'Plank', template: 'plank', startDay: '2027-01-01', endDay: '2027-01-31' },
   ]);
 });
+
+test('monatliche Gruppe: im laufenden Monat geht eine Challenge von heute bis Monatsende, im nächsten über den ganzen Monat', async () => {
+  const { db, g } = await gruppe(am('2026-12-26'));
+  const a = await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', period: 0 }, am('2026-12-26'));
+  assert.deepEqual([a.startDay, a.days], ['2026-12-26', 6]);
+  const b = await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', period: 1 }, am('2026-12-26'));
+  assert.deepEqual([b.startDay, b.days], ['2027-01-01', 31]);
+  const f = await starteChallenge(db, 'luka', g.id, { template: 'plank', period: 2 }, am('2026-12-26'));
+  assert.deepEqual([f.startDay, f.days], ['2027-02-01', 28]);
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { template: 'plank', period: -1 }, am('2026-12-26')), e => e.status === 422);
+  const h = await heuteFuer(db, 'luka', am('2026-12-26'));
+  assert.deepEqual(h.groups[0].period, { kind: 'month', days: 14 });
+  assert.deepEqual(h.groups[0].periods, [{ start: '2026-12-01', end: '2026-12-31' }, { start: '2027-01-01', end: '2027-01-31' }]);
+});
+
+test('geführtes Anlegen: Rhythmus, Einladen und die erste Challenge kommen in einem Schritt', async () => {
+  const db = neueDb(); await person(db, 'luka', 'Luka');
+  const g = await neueGruppe(db, 'luka', { name: 'Zwei Wochen', period: 'days', periodDays: 14, inviteBy: 'admins', challenge: { template: 'plank' } }, am('2026-12-26'));
+  assert.deepEqual([g.period, g.periodDays, g.inviteBy, g.challenge.startDay, g.challenge.days], ['days', 14, 'admins', '2026-12-26', 14]);
+  // Der nächste Abschnitt schließt direkt an
+  const c = await starteChallenge(db, 'luka', g.id, { template: 'plank', period: 1 }, am('2026-12-30'));
+  assert.deepEqual([c.startDay, c.days], ['2027-01-09', 14]);
+  // Ohne Angaben: monatlich, alle dürfen einladen, keine Challenge
+  const m = await neueGruppe(db, 'luka', { name: 'Normal' }, am('2026-12-26'));
+  assert.deepEqual([m.period, m.inviteBy, m.challenge], ['month', 'all', undefined]);
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-26'))).challenges.length, 1);
+  // Passt die Challenge nicht, entsteht auch die Gruppe nicht
+  await assert.rejects(neueGruppe(db, 'luka', { name: 'Kaputt', challenge: { template: 'unsinn' } }, am('2026-12-26')), e => e.code === 'template_unknown');
+  await assert.rejects(neueGruppe(db, 'luka', { name: 'Kaputt', period: 'days', periodDays: 1 }, am('2026-12-26')), e => e.status === 422);
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-26'))).groups.length, 2);
+});
+
+test('den Rhythmus ändern nur Admins, er gilt ab dem nächsten Zeitraum und lässt laufende Challenges in Ruhe', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe(am('2026-12-01'));
+  const alt = await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', period: 0 }, am('2026-12-01'));
+  await assert.rejects(k.stelleRhythmus(db, 'mira', g.id, { period: 'days', periodDays: 7 }, am('2026-12-26')), e => e.status === 403);
+  assert.deepEqual(await k.stelleRhythmus(db, 'luka', g.id, { period: 'days', periodDays: 7 }, am('2026-12-26')), { id: g.id, period: 'days', periodDays: 7 });
+  // Der Dezember läuft zu Ende, danach kommen Wochen ab dem 1. Januar
+  const h = await heuteFuer(db, 'luka', am('2026-12-26'));
+  assert.deepEqual(h.groups[0].periods, [{ start: '2026-12-25', end: '2026-12-31' }, { start: '2027-01-01', end: '2027-01-07' }]);
+  assert.equal(h.challenges[0].days, alt.days);
+  assert.deepEqual(await k.stelleRhythmus(db, 'luka', g.id, { period: 'month' }, am('2026-12-26')), { id: g.id, period: 'month', periodDays: 7 });
+});

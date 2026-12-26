@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, setzeAdmin, entferne, neuerLink, verlasse, beende, fotoPlatz, darfFoto, fotos } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, stelleRhythmus, setzeAdmin, entferne, neuerLink, verlasse, beende, fotoPlatz, darfFoto, fotos } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -102,6 +102,7 @@ export async function api(req, env, ctx) {
       const e = await koerper(req), out = {};
       if (e.name != null) Object.assign(out, await benenneUm(db, ich, t[1], e));
       if (e.inviteBy != null || e.editBy != null) Object.assign(out, await stelleEin(db, ich, t[1], e));
+      if (e.period != null || e.periodDays != null) Object.assign(out, await stelleRhythmus(db, ich, t[1], e));
       return json(out);
     }
   }

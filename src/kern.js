@@ -1,6 +1,6 @@
 // Gruppen, Challenges und Abhaken. Jede Funktion bekommt die Datenbank und die Kennung der angemeldeten Person.
 import { POOL } from './pool.js';
-import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag } from './tage.js';
+import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag, zeitraum } from './tage.js';
 
 export class Fehler extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -25,26 +25,41 @@ function zahl(wert, min, max, feld) {
 const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing });
 
 async function mitglied(db, userId, groupId) {
-  const g = await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
+  const g = await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
   // Wer nicht dazugehört, erfährt nicht, ob es die Gruppe gibt
   if (!g) throw new Fehler(404, 'group_not_found', 'Diese Gruppe gibt es nicht.');
   return g;
 }
 // Rechte wie in einer Chat-Gruppe: Admins dürfen alles. Ob alle einladen und bearbeiten (Name, Challenges) dürfen, stellen die Admins ein.
 const rechte = g => ({ admin: g.role === 'admin', invite: g.role === 'admin' || g.invite_by === 'all', edit: g.role === 'admin' || g.edit_by === 'all' });
+// Der Rhythmus gibt vor, von wann bis wann eine Challenge läuft: monatlich oder in Abschnitten fester Länge
+const rhythmus = g => ({ kind: g.period, days: g.period_days, anchor: g.period_anchor });
+const rhythmusWahl = (eingabe, alt) => {
+  const kind = eingabe?.period ?? alt.kind, days = eingabe?.periodDays ?? alt.days;
+  if (kind !== 'month' && kind !== 'days') throw new Fehler(422, 'field_invalid', 'Der Rhythmus passt nicht.');
+  return { kind, days: kind === 'days' ? zahl(days, 2, 366, 'Die Länge des Zeitraums') : alt.days };
+};
 async function mitRecht(db, userId, groupId, was) {
   const g = await mitglied(db, userId, groupId);
   if (!rechte(g)[was]) throw new Fehler(403, 'admin_only', 'Das dürfen in dieser Gruppe nur Admins.');
   return g;
 }
 
+// Neue Gruppe aus dem geführten Anlegen: Name, Rhythmus, wer einladen darf und auf Wunsch gleich die Challenge für den ersten Zeitraum
 export async function neueGruppe(db, userId, eingabe, jetzt = Date.now()) {
-  const name = text(eingabe?.name, 40, 'Der Name');
-  const g = { id: zufall(), name, inviteCode: code() };
+  const name = text(eingabe?.name, 40, 'Der Name'), r = rhythmusWahl(eingabe, { kind: 'month', days: 14 });
+  const inviteBy = eingabe?.inviteBy ?? 'all';
+  if (inviteBy !== 'all' && inviteBy !== 'admins') throw new Fehler(422, 'field_invalid', 'Die Einstellung passt nicht.');
+  const g = { id: zufall(), name, inviteCode: code(), period: r.kind, periodDays: r.days, inviteBy };
+  // Abschnitte fester Länge zählen ab dem Tag, an dem die Gruppe entsteht
   await db.batch([
-    db.prepare('INSERT INTO groups(id, name, invite_code, created_by, created_at) VALUES(?,?,?,?,?)').bind(g.id, name, g.inviteCode, userId, jetzt),
+    db.prepare('INSERT INTO groups(id, name, invite_code, created_by, created_at, invite_by, period, period_days, period_anchor) VALUES(?,?,?,?,?,?,?,?,?)').bind(g.id, name, g.inviteCode, userId, jetzt, inviteBy, r.kind, r.days, heute('Europe/Berlin', new Date(jetzt))),
     db.prepare("INSERT INTO members(group_id, user_id, joined_at, role) VALUES(?,?,?,'admin')").bind(g.id, userId, jetzt),
   ]);
+  if (eingabe?.challenge) {
+    try { g.challenge = await starteChallenge(db, userId, g.id, { ...eingabe.challenge, period: 0, startDay: undefined, days: undefined }, jetzt); }
+    catch (e) { await db.batch([db.prepare('DELETE FROM members WHERE group_id=?').bind(g.id), db.prepare('DELETE FROM groups WHERE id=?').bind(g.id)]); throw e; }
+  }
   return g;
 }
 
@@ -68,6 +83,7 @@ export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
   return {
     id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
     members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n, since: seit(p) })),
+    period: { kind: g.period, days: g.period_days },
     challenges: cs.map(c => ({ id: c.id, title: c.title, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
       .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
   };
@@ -85,6 +101,14 @@ export async function stelleEin(db, userId, groupId, eingabe) {
   const inviteBy = wahl(eingabe?.inviteBy, g.invite_by), editBy = wahl(eingabe?.editBy, g.edit_by);
   await db.prepare('UPDATE groups SET invite_by=?, edit_by=? WHERE id=?').bind(inviteBy, editBy, groupId).run();
   return { id: groupId, inviteBy, editBy };
+}
+// Rhythmus ändern: monatlich oder alle n Tage. Laufende Challenges bleiben, wie sie sind.
+// Abschnitte fester Länge beginnen nach dem Zeitraum, der gerade läuft, die Änderung gilt also ab dem nächsten.
+export async function stelleRhythmus(db, userId, groupId, eingabe, jetzt = Date.now()) {
+  const g = await mitRecht(db, userId, groupId, 'admin'), alt = rhythmus(g), neu = rhythmusWahl(eingabe, alt);
+  const anker = neu.kind === 'days' && (alt.kind !== 'days' || alt.days !== neu.days) ? plus(zeitraum(alt, heute(g.timezone, new Date(jetzt))).end, 1) : alt.anchor;
+  await db.prepare('UPDATE groups SET period=?, period_days=?, period_anchor=? WHERE id=?').bind(neu.kind, neu.days, anker, groupId).run();
+  return { id: groupId, period: neu.kind, periodDays: neu.days };
 }
 const admins = (db, groupId) => db.prepare("SELECT COUNT(*) AS n FROM members WHERE group_id=? AND role='admin'").bind(groupId).first('n');
 async function anderes(db, groupId, zielId) {
@@ -161,18 +185,23 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
   const g = await mitRecht(db, userId, groupId, 'edit');
   const vorlage = eingabe?.template == null ? null : POOL.find(p => p.id === eingabe.template);
   if (eingabe?.template != null && !vorlage) throw new Fehler(422, 'template_unknown', 'Diese Challenge gibt es im Pool nicht.');
+  const jetztTag = heute(g.timezone, new Date(jetzt));
+  // Mit period (0 = laufender Zeitraum, 1 = nächster) gibt der Rhythmus der Gruppe Start und Ende vor: Im laufenden Zeitraum geht es von heute bis zu dessen Ende.
+  if (eingabe?.period != null) {
+    const z = zeitraum(rhythmus(g), jetztTag, zahl(eingabe.period, 0, 24, 'Der Zeitraum')), start = z.start < jetztTag ? jetztTag : z.start;
+    eingabe = { ...eingabe, startDay: start, days: abstand(start, z.end) + 1 };
+  }
   const c = {
     id: zufall(), groupId,
     title: text(eingabe.title ?? vorlage?.title, 60, 'Der Titel'),
     unit: text(eingabe.unit ?? vorlage?.unit ?? '', 20, 'Die Einheit', false),
-    startDay: eingabe.startDay ?? heute(g.timezone, new Date(jetzt)),
+    startDay: eingabe.startDay ?? jetztTag,
     days: zahl(eingabe.days ?? vorlage?.days ?? 31, 1, 366, 'Die Dauer'),
     startAmount: zahl(eingabe.startAmount ?? vorlage?.startAmount ?? 0, 0, 1e6, 'Das Ziel'),
     step: zahl(eingabe.step ?? vorlage?.step ?? 0, 0, 1e5, 'Der Zuwachs'),
     needsPhoto: !!(eingabe.needsPhoto ?? vorlage?.needsPhoto ?? false),
     teasing: eingabe.teasing !== false,
   };
-  const jetztTag = heute(g.timezone, new Date(jetzt));
   if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
   // Dieselbe Challenge gibt es in einem Zeitraum nur einmal, sonst steht sie nach einem doppelten Tipp zweimal da. Andere dürfen sich überschneiden.
   const ende = plus(c.startDay, c.days - 1);
@@ -216,7 +245,7 @@ export async function nimmZurueck(db, userId, challengeId, jetzt = Date.now()) {
 
 // Die Heute-Seite: jede laufende Challenge aus allen Gruppen, offene zuerst
 export async function heuteFuer(db, userId, jetzt = Date.now()) {
-  const gruppen = (await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY m.joined_at').bind(userId).all()).results;
+  const gruppen = (await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY m.joined_at').bind(userId).all()).results;
   const challenges = [];
   for (const g of gruppen) {
     const tag = heute(g.timezone, new Date(jetzt));
@@ -248,7 +277,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     g.plan = (await db.prepare('SELECT title, template, start_day, days FROM challenges WHERE group_id=? ORDER BY start_day, created_at').bind(g.id).all()).results
       .map(c => ({ title: c.title, template: c.template, startDay: c.start_day, endDay: plus(c.start_day, c.days - 1) })).filter(c => c.endDay >= g.tag);
   }
-  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan })), challenges, open: challenges.filter(c => !c.done).length };
+  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: [0, 1].map(n => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length };
 }
 
 // Streak-Kalender: die letzten Wochen (ab einem Montag) über alle Challenges. Ein Feld wird dunkler, je mehr an dem Tag abgehakt wurde.

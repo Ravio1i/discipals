@@ -191,6 +191,18 @@ button:disabled{opacity:.6}
 .frage .hinweis{margin:12px 0 0;color:var(--ink);background:var(--bg);border-radius:14px;padding:10px 12px}
 .frage .hinweis[hidden],.frage .meldung[hidden]{display:none}
 
+/* Geführtes Anlegen einer Gruppe */
+.fuehrung h2{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0 0 6px}
+.stufen{display:flex;gap:6px;margin-bottom:14px}
+.stufen span{width:10px;height:10px;border-radius:50%;background:var(--aus)}
+.stufen .an{background:var(--akz)}
+.wort.hell.unter{margin:-4px 56px 8px 0}
+.eigen-takt{background:var(--bg);border-radius:18px;padding:12px;margin:4px 0 10px}
+.eigen-takt[hidden]{display:none}
+.eigen-takt input:not([type=checkbox]){background:var(--fl)}
+.chip[aria-pressed=true]{background:var(--akz);color:var(--auf)}
+.leer select{width:100%;height:46px;border:0;border-radius:23px;background:var(--bg);color:var(--ink);font:400 16px Sora,system-ui,sans-serif;padding:0 16px;margin-bottom:10px}
+
 /* Mehrere Challenges */
 .zahl{font-size:96px;line-height:1;font-weight:700;letter-spacing:-.05em}
 .dazu{font-size:16px;font-weight:500;color:var(--leise)}
