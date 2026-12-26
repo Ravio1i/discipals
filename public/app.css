@@ -490,3 +490,24 @@ button:disabled{opacity:.6}
   @keyframes bibber{0%,100%{translate:-1.5px 0}50%{translate:1.5px 0}}
   @keyframes tropf{from{opacity:1;translate:0 0}to{opacity:0;translate:0 20px}}
 }
+
+/* Neue Challenge: Zeiträume in einer Zeile zum Schieben, eigene Tage auf einem Monatsblatt */
+.frage .zeiten{flex-wrap:nowrap;overflow-x:auto;margin:0 -20px 6px;padding:2px 20px;scrollbar-width:none}
+.frage .zeiten::-webkit-scrollbar{display:none}
+.zeiten .chip{flex:none;white-space:nowrap}
+.tagwahl{margin:8px 0 4px}
+.tkopf{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.tkopf .name{font-size:15px;font-weight:600}
+.tkopf .rund.flach{background:transparent;font-size:24px;font-weight:600;color:var(--ink)}
+.tkopf .rund.flach:disabled{opacity:.25}
+.tgitter{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px}
+.tgitter .wt{font-size:11px;color:var(--leise);text-align:center;padding:4px 0}
+.tg{height:40px;border:0;background:transparent;color:var(--ink);font-size:14px;font-weight:500;border-radius:20px;padding:0}
+.tg:disabled{color:var(--leise);opacity:.4}
+.tg.heute{box-shadow:inset 0 0 0 1.5px var(--linie)}
+.tg.drin{background:color-mix(in srgb,var(--akz) 22%,var(--fl));border-radius:0}
+.tg.rand{background:var(--akz);color:var(--auf)}
+.tagwahl .wort{margin:8px 0 0;text-align:center;color:var(--leise)}
+.frage .chip[aria-pressed=true]{background:var(--akz);color:var(--auf)}
+.tg.rand.von:not(.bis){border-radius:20px 0 0 20px}
+.tg.rand.bis:not(.von){border-radius:0 20px 20px 0}

@@ -347,7 +347,7 @@ test('monatliche Gruppe: im laufenden Monat geht eine Challenge von heute bis Mo
   await assert.rejects(starteChallenge(db, 'luka', g.id, { template: 'plank', period: -1 }, am('2026-12-26')), e => e.status === 422);
   const h = await heuteFuer(db, 'luka', am('2026-12-26'));
   assert.deepEqual(h.groups[0].period, { kind: 'month', days: 14 });
-  assert.deepEqual(h.groups[0].periods, [{ start: '2026-12-01', end: '2026-12-31' }, { start: '2027-01-01', end: '2027-01-31' }]);
+  assert.deepEqual(h.groups[0].periods.slice(0, 2), [{ start: '2026-12-01', end: '2026-12-31' }, { start: '2027-01-01', end: '2027-01-31' }]);
 });
 
 test('geführtes Anlegen: Rhythmus, Einladen und die erste Challenge kommen in einem Schritt', async () => {
@@ -375,7 +375,7 @@ test('den Rhythmus ändern nur Admins, er gilt ab dem nächsten Zeitraum und lä
   assert.deepEqual(await k.stelleRhythmus(db, 'luka', g.id, { period: 'days', periodDays: 7 }, am('2026-12-26')), { id: g.id, period: 'days', periodDays: 7 });
   // Der Dezember läuft zu Ende, danach kommen Wochen ab dem 1. Januar
   const h = await heuteFuer(db, 'luka', am('2026-12-26'));
-  assert.deepEqual(h.groups[0].periods, [{ start: '2026-12-25', end: '2026-12-31' }, { start: '2027-01-01', end: '2027-01-07' }]);
+  assert.deepEqual(h.groups[0].periods.slice(0, 2), [{ start: '2026-12-25', end: '2026-12-31' }, { start: '2027-01-01', end: '2027-01-07' }]);
   assert.equal(h.challenges[0].days, alt.days);
   assert.deepEqual(await k.stelleRhythmus(db, 'luka', g.id, { period: 'month' }, am('2026-12-26')), { id: g.id, period: 'month', periodDays: 7 });
 });
@@ -499,4 +499,25 @@ test('jede Challenge bekommt beim Anlegen eine feste Farbe, in der Gruppe mögli
   for (const t of ['Eins', 'Zwei', 'Drei']) await starteChallenge(db, 'luka', g.id, { title: t, startDay: '2026-12-10', days: 10 }, jetzt);
   const siebte = await starteChallenge(db, 'luka', g.id, { title: 'Sieben', startDay: '2026-12-10', days: 10 }, jetzt);
   assert.equal(siebte.color, 0);
+});
+
+test('eine Challenge kann Monate im Voraus starten oder an frei gewählten Tagen über die Monatsgrenze laufen', async () => {
+  const { db, g } = await gruppe(am('2026-12-26'));
+  const h = await heuteFuer(db, 'luka', am('2026-12-26'));
+  assert.equal(h.groups[0].periods.length, 13);
+  assert.deepEqual(h.groups[0].periods[12], { start: '2027-12-01', end: '2027-12-31' });
+  const m = await starteChallenge(db, 'luka', g.id, { template: 'plank', period: 4 }, am('2026-12-26'));
+  assert.deepEqual([m.startDay, m.days], ['2027-04-01', 30]);
+  // Zwei Wochen ab dem 25. Januar: steht im Januar und im Februar, davor und danach nicht
+  const f = await starteChallenge(db, 'luka', g.id, { template: 'liegestuetze', startDay: '2027-01-25', days: 14 }, am('2026-12-26'));
+  assert.deepEqual([f.startDay, f.days], ['2027-01-25', 14]);
+  const k = await import('../src/kern.js');
+  const in_ = async n => (await k.zeitraumDer(db, 'luka', g.id, n, am('2026-12-26'))).challenges.map(c => [c.id, c.startDay, c.endDay]);
+  assert.deepEqual(await in_(0), []);
+  assert.deepEqual(await in_(1), [[f.id, '2027-01-25', '2027-02-07']]);
+  assert.deepEqual(await in_(2), [[f.id, '2027-01-25', '2027-02-07']]);
+  assert.deepEqual(await in_(3), []);
+  const plan = (await heuteFuer(db, 'luka', am('2026-12-26'))).groups[0].plan.map(c => [c.startDay, c.endDay]);
+  assert.deepEqual(plan, [['2027-01-25', '2027-02-07'], ['2027-04-01', '2027-04-30']]);
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { template: 'kalt', startDay: '2028-02-01', days: 14 }, am('2026-12-26')), e => e.status === 422);
 });
