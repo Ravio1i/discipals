@@ -69,3 +69,6 @@ export function zeitraum(rhythmus, tag, versatz = 0) {
   const jahr = +tag.slice(0, 4), monat = +tag.slice(5, 7) - 1 + versatz;
   return { start: text(Date.UTC(jahr, monat, 1)), end: text(Date.UTC(jahr, monat + 1, 0)) };
 }
+
+// Der Tag, für den man heute abhakt: bei einer Anti-Challenge gestern, sonst heute
+export const meldeTag = (challenge, tag) => challenge.kind === 'anti' ? plus(tag, -1) : tag;

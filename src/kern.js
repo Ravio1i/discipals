@@ -1,6 +1,6 @@
 // Gruppen, Challenges und Abhaken. Jede Funktion bekommt die Datenbank und die Kennung der angemeldeten Person.
 import { POOL } from './pool.js';
-import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag, zeitraum } from './tage.js';
+import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag, zeitraum, meldeTag } from './tage.js';
 
 export class Fehler extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -22,7 +22,7 @@ function zahl(wert, min, max, feld) {
   if (!Number.isInteger(wert) || wert < min || wert > max) throw new Fehler(422, 'field_invalid', `${feld} passt nicht.`);
   return wert;
 }
-const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing });
+const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing, kind: c.kind });
 
 async function mitglied(db, userId, groupId) {
   const g = await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
@@ -74,7 +74,7 @@ export async function beitreten(db, userId, eingabe, jetzt = Date.now()) {
 // Alles zu einer Gruppe: wer dabei ist und welche Challenges laufen, kommen oder vorbei sind
 export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
   const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt));
-  const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at, m.role, (SELECT COUNT(*) FROM checkins k WHERE k.group_id=m.group_id AND k.user_id=u.id) AS n FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
+  const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at, m.role, (SELECT COUNT(*) FROM checkins k WHERE k.group_id=m.group_id AND k.user_id=u.id AND k.slip=0) AS n FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
   const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day DESC, created_at DESC').bind(groupId).all()).results.map(lies);
   const zustand = c => c.startDay > tag ? 'upcoming' : tagNr(c, tag) === null ? 'done' : 'running';
   // Wer erst in eine laufende Challenge eingestiegen ist: an welchem Tag von welcher (die am längsten läuft).
@@ -84,7 +84,7 @@ export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
     id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
     members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n, since: seit(p) })),
     period: { kind: g.period, days: g.period_days },
-    challenges: cs.map(c => ({ id: c.id, title: c.title, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
+    challenges: cs.map(c => ({ id: c.id, title: c.title, kind: c.kind, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
       .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
   };
 }
@@ -98,9 +98,9 @@ export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date
     .filter(c => plus(c.startDay, c.days - 1) >= z.start);
   const challenges = [];
   for (const c of cs) {
-    const ende = plus(c.startDay, c.days - 1), bis = tag < ende ? tag : ende, meine = new Set((await db.prepare('SELECT day FROM checkins WHERE challenge_id=? AND user_id=?').bind(c.id, userId).all()).results.map(e => e.day));
-    const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? '1' : t < dabei ? '-' : '0'; }).join('');
-    challenges.push({ id: c.id, title: c.title, unit: c.unit, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
+    const ende = plus(c.startDay, c.days - 1), bis = tag < ende ? tag : ende, meine = new Map((await db.prepare('SELECT day, slip FROM checkins WHERE challenge_id=? AND user_id=?').bind(c.id, userId).all()).results.map(e => [e.day, e.slip]));
+    const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? (meine.get(t) ? 'x' : '1') : t < dabei ? '-' : '0'; }).join('');
+    challenges.push({ id: c.id, title: c.title, unit: c.unit, kind: c.kind, entries: await db.prepare('SELECT COUNT(*) AS n FROM checkins WHERE challenge_id=?').bind(c.id).first('n'), state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
   }
   return { offset: versatz, start: z.start, end: z.end, today: tag, state: z.start > tag ? 'upcoming' : z.end < tag ? 'done' : 'running', can: rechte(g), challenges };
 }
@@ -197,6 +197,19 @@ export async function beende(db, userId, challengeId, jetzt = Date.now()) {
   return { ended: true, removed: weg, photoKeys };
 }
 
+// Challenge ganz löschen, mit allen Einträgen, Fotos und Stupsern dazu. Das lässt sich nicht zurückholen.
+export async function loesche(db, userId, challengeId) {
+  const c = await meine(db, userId, challengeId);
+  await mitRecht(db, userId, c.group_id, 'edit');
+  const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND photo_key IS NOT NULL').bind(challengeId).all()).results.map(z => z.photo_key);
+  await db.batch([
+    db.prepare('DELETE FROM checkins WHERE challenge_id=?').bind(challengeId),
+    db.prepare('DELETE FROM teases WHERE challenge_id=?').bind(challengeId),
+    db.prepare('DELETE FROM challenges WHERE id=?').bind(challengeId),
+  ]);
+  return { deleted: true, photoKeys };
+}
+
 export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date.now()) {
   const g = await mitRecht(db, userId, groupId, 'edit');
   const vorlage = eingabe?.template == null ? null : POOL.find(p => p.id === eingabe.template);
@@ -217,15 +230,19 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
     step: zahl(eingabe.step ?? vorlage?.step ?? 0, 0, 1e5, 'Der Zuwachs'),
     needsPhoto: !!(eingabe.needsPhoto ?? vorlage?.needsPhoto ?? false),
     teasing: eingabe.teasing !== false,
+    kind: eingabe.kind ?? vorlage?.kind ?? 'streak',
   };
+  if (c.kind !== 'streak' && c.kind !== 'anti') throw new Fehler(422, 'field_invalid', 'Die Art passt nicht.');
+  // Etwas lassen hat keine Zahl und kein Foto
+  if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false });
   if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
   // Dieselbe Challenge gibt es in einem Zeitraum nur einmal, sonst steht sie nach einem doppelten Tipp zweimal da. Andere dürfen sich überschneiden.
   const ende = plus(c.startDay, c.days - 1);
   const gleiche = (await db.prepare('SELECT template, title, start_day, days FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
     .find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
   if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
-  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt).run();
+  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind).run();
   return c;
 }
 
@@ -236,24 +253,28 @@ async function meine(db, userId, challengeId) {
   return c;
 }
 
-// Abhaken gilt immer für heute (Kalendertag der Gruppe). Nochmal abhaken ändert nur Kommentar und Foto.
+// Abhaken gilt für heute (Kalendertag der Gruppe), bei einer Anti-Challenge für gestern. Nochmal abhaken ändert nur Kommentar und Foto.
+// Anti-Challenge: slip heißt, es hat gestern nicht geklappt. Das ist eine Ausnahme mit Grund, die die Gruppe sieht.
 export async function hakeAb(db, userId, challengeId, eingabe, jetzt = Date.now()) {
-  const c = await meine(db, userId, challengeId);
-  const tag = heute(c.timezone, new Date(jetzt));
-  if (tagNr(lies(c), tag) === null) throw new Fehler(409, 'challenge_not_running', 'Diese Challenge läuft heute nicht.');
-  // Ohne Kommentar in der Eingabe bleibt ein vorhandener stehen
-  const note = eingabe?.note == null ? null : text(eingabe.note, 200, 'Der Kommentar', false);
+  const c = await meine(db, userId, challengeId), anti = c.kind === 'anti';
+  const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
+  if (tagNr(lies(c), tag) === null) throw new Fehler(409, 'challenge_not_running', anti ? 'Für gestern gibt es hier nichts zu bestätigen.' : 'Diese Challenge läuft heute nicht.');
+  const slip = anti && eingabe?.slip === true;
+  if (!anti && eingabe?.slip) throw new Fehler(422, 'field_invalid', 'Ausnahmen gibt es nur bei Anti-Challenges.');
+  // Ohne Kommentar in der Eingabe bleibt ein vorhandener stehen. Eine Ausnahme braucht ihren Grund.
+  const note = eingabe?.note == null ? null : text(eingabe.note, 200, slip ? 'Der Grund' : 'Der Kommentar', slip);
+  if (slip && note == null) throw new Fehler(422, 'field_required', 'Der Grund fehlt.');
   const photoKey = eingabe?.photoKey ?? null;
   const alt = await db.prepare('SELECT note, photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag).first();
   if (c.needs_photo && !photoKey && !alt?.photo_key) throw new Fehler(422, 'photo_required', 'Diese Challenge braucht ein Foto.');
-  await db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at) VALUES(?,?,?,?,COALESCE(?,''),?,?) ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key)")
-    .bind(c.group_id, challengeId, userId, tag, note, photoKey, jetzt, note).run();
-  return { day: tag, note: note ?? alt?.note ?? '', first: !alt, replaced: photoKey && alt?.photo_key ? alt.photo_key : null };
+  await db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip) VALUES(?,?,?,?,COALESCE(?,''),?,?,?) ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip")
+    .bind(c.group_id, challengeId, userId, tag, note, photoKey, jetzt, +slip, note).run();
+  return { day: tag, note: note ?? alt?.note ?? '', ...(slip ? { slip } : {}), first: !alt, replaced: photoKey && alt?.photo_key ? alt.photo_key : null };
 }
 
 export async function nimmZurueck(db, userId, challengeId, jetzt = Date.now()) {
   const c = await meine(db, userId, challengeId);
-  const tag = heute(c.timezone, new Date(jetzt));
+  const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
   const alt = await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag).first();
   const r = await db.prepare('DELETE FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag).run();
   return { day: tag, removed: r.meta.changes === 1, photoKey: alt?.photo_key ?? null };
@@ -270,19 +291,21 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     g.leute = leute.length;
     const alle = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results;
     for (const zeile of alle) {
-      const c = lies(zeile), nr = tagNr(c, tag);
-      if (nr === null) continue;
-      const da = (await db.prepare('SELECT user_id, note, photo_key, created_at FROM checkins WHERE challenge_id=? AND day=? ORDER BY created_at').bind(c.id, tag).all()).results;
-      const meineTage = (await db.prepare('SELECT day FROM checkins WHERE challenge_id=? AND user_id=? AND day>=?').bind(c.id, userId, plus(tag, -400)).all()).results.map(r => r.day);
+      // Anti-Challenge: Heute geht es um gestern. Am ersten Tag gibt es noch nichts zu bestätigen, am Tag nach dem Ende noch den letzten.
+      const c = lies(zeile), mTag = meldeTag(c, tag), nr = tagNr(c, mTag), wartet = nr === null && c.kind === 'anti' && tag === c.startDay;
+      if (nr === null && !wartet) continue;
+      const da = (await db.prepare('SELECT user_id, note, photo_key, created_at, slip FROM checkins WHERE challenge_id=? AND day=? ORDER BY created_at').bind(c.id, mTag).all()).results;
+      const meineTage = (await db.prepare('SELECT day FROM checkins WHERE challenge_id=? AND user_id=? AND slip=0 AND day>=?').bind(c.id, userId, plus(tag, -400)).all()).results.map(r => r.day);
       const wer = new Map(da.map(d => [d.user_id, d]));
       // Verlauf für Ring und Punktkarte: pro Person ein Zeichen je Tag der Challenge bis heute.
       // 1 = abgehakt, 0 = verpasst, - = da war die Person noch nicht in der Gruppe.
-      const bisher = new Set((await db.prepare('SELECT user_id, day FROM checkins WHERE challenge_id=?').bind(c.id).all()).results.map(e => e.user_id + ' ' + e.day));
-      const verlauf = p => Array.from({ length: nr }, (_, i) => { const t = plus(c.startDay, i); return bisher.has(p.id + ' ' + t) ? '1' : t < p.ab ? '-' : '0'; }).join('');
+      // x = Ausnahme bei einer Anti-Challenge
+      const bisher = new Map((await db.prepare('SELECT user_id, day, slip FROM checkins WHERE challenge_id=?').bind(c.id).all()).results.map(e => [e.user_id + ' ' + e.day, e.slip]));
+      const verlauf = p => Array.from({ length: nr ?? 0 }, (_, i) => { const t = plus(c.startDay, i), k = p.id + ' ' + t; return bisher.has(k) ? (bisher.get(k) ? 'x' : '1') : t < p.ab ? '-' : '0'; }).join('');
       challenges.push({
-        id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, day: nr, days: c.days, target: ziel(c, tag),
-        needsPhoto: c.needsPhoto, teasing: c.teasing, done: wer.has(userId), streak: serie(meineTage, tag),
-        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
+        id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, reportDay: mTag, waiting: wartet,
+        needsPhoto: c.needsPhoto, teasing: c.teasing, done: wartet || wer.has(userId), streak: serie(meineTage, mTag),
+        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), slip: !!wer.get(p.id)?.slip, at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
       });
     }
   }
@@ -300,7 +323,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
 export async function kalender(db, userId, jetzt = Date.now(), wochen = 15) {
   const tag = heute('Europe/Berlin', new Date(jetzt));
   const von = plus(tag, -wochentag(tag) - 7 * (wochen - 1));
-  const alle = (await db.prepare('SELECT day FROM checkins WHERE user_id=?').bind(userId).all()).results;
+  const alle = (await db.prepare('SELECT day FROM checkins WHERE user_id=? AND slip=0').bind(userId).all()).results;
   const tage = alle.map(e => e.day);
   return { today: tag, from: von, days: stufen(alle.filter(e => e.day >= von), von, tag), streak: serie(tage, tag), record: rekord(tage), total: alle.length };
 }
@@ -316,7 +339,7 @@ export async function gruppenKalender(db, userId, groupId, monat, jetzt = Date.n
   const leute = (await db.prepare('SELECT u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id=? ORDER BY m.joined_at').bind(groupId).all()).results;
   for (const p of leute) p.ab = heute(g.timezone, new Date(p.joined_at));
   const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? ORDER BY start_day, created_at').bind(groupId).all()).results.map(lies);
-  const da = (await db.prepare('SELECT k.challenge_id, k.user_id, k.day, k.note, k.photo_key, k.created_at FROM checkins k WHERE k.group_id=? AND k.day>=? AND k.day<=? ORDER BY k.created_at').bind(groupId, von, bis).all()).results;
+  const da = (await db.prepare('SELECT k.challenge_id, k.user_id, k.day, k.note, k.photo_key, k.created_at FROM checkins k WHERE k.group_id=? AND k.slip=0 AND k.day>=? AND k.day<=? ORDER BY k.created_at').bind(groupId, von, bis).all()).results;
   const name = new Map(leute.map(p => [p.id, p.name])), titel = new Map(cs.map(c => [c.id, c.title]));
   // Einträge bleiben, auch wenn jemand gegangen ist: Die Namen dazu kommen aus den Konten.
   const weg = [...new Set(da.map(e => e.user_id).filter(id => !name.has(id)))];

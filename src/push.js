@@ -1,7 +1,7 @@
 // Web Push und Necken. Hakt jemand ab, bekommen alle, die heute noch fehlen, einen frechen Spruch.
 // Der Push hat keinen Inhalt: Namen und Texte laufen nie über den Push-Dienst, das Gerät holt sie sich selbst ab.
 import { Fehler, zufall } from './kern.js';
-import { heute, tagNr, ziel } from './tage.js';
+import { heute, plus, tagNr, ziel, meldeTag } from './tage.js';
 
 const te = new TextEncoder();
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -35,8 +35,9 @@ export const ABEND = [
 ];
 export const ABEND_STUNDE = 20;
 const fuelle = (liste, wer, was, wuerfel) => liste[Math.floor(wuerfel() * liste.length) % liste.length].replace('{wer}', wer).replace('{was}', was);
-const wasText = (c, tag) => { const z = ziel(c, tag); return z > 0 ? `${z} ${c.unit || c.title}` : c.title; };
-const lies = c => ({ title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step });
+// Bei einer Anti-Challenge geht es immer um gestern
+const wasText = (c, tag) => { if (c.kind === 'anti') return `„${c.title}“ für gestern`; const z = ziel(c, tag); return z > 0 ? `${z} ${c.unit || c.title}` : c.title; };
+const lies = c => ({ title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, kind: c.kind });
 
 // Das Schlüsselpaar für Web Push entsteht beim ersten Gebrauch und bleibt in der Datenbank
 async function schluessel(db) {
@@ -105,7 +106,7 @@ export async function nachAbhaken(db, userId, challengeId, opt = {}) {
   const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random;
   const c = await db.prepare('SELECT c.*, g.timezone, g.name AS gruppe FROM challenges c JOIN groups g ON g.id=c.group_id WHERE c.id=?').bind(challengeId).first();
   if (!c || !c.teasing) return 0;
-  const tag = heute(c.timezone, new Date(jetzt)), wer = await db.prepare('SELECT name FROM users WHERE id=?').bind(userId).first('name');
+  const tag = meldeTag(c, heute(c.timezone, new Date(jetzt))), wer = await db.prepare('SELECT name FROM users WHERE id=?').bind(userId).first('name');
   const { results } = await db.prepare('SELECT m.user_id FROM members m WHERE m.group_id=? AND m.user_id<>? AND NOT EXISTS (SELECT 1 FROM checkins k WHERE k.challenge_id=? AND k.user_id=m.user_id AND k.day=?)').bind(c.group_id, userId, challengeId, tag).all();
   return melde(db, results.map(z => ({ userId: z.user_id, groupId: c.group_id, title: c.gruppe, body: fuelle(SPRUECHE, wer, wasText(lies(c), tag), wuerfel) })), { ...opt, jetzt });
 }
@@ -115,7 +116,7 @@ export async function stupse(db, userId, challengeId, eingabe, opt = {}) {
   const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random, ziel_ = String(eingabe?.userId ?? '');
   const c = await db.prepare('SELECT c.*, g.timezone, g.name AS gruppe FROM challenges c JOIN groups g ON g.id=c.group_id JOIN members m ON m.group_id=c.group_id AND m.user_id=? WHERE c.id=?').bind(userId, challengeId).first();
   if (!c) throw new Fehler(404, 'challenge_not_found', 'Diese Challenge gibt es nicht.');
-  const tag = heute(c.timezone, new Date(jetzt));
+  const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
   if (!c.teasing) throw new Fehler(409, 'teasing_off', 'In dieser Challenge wird nicht geneckt.');
   if (tagNr(lies(c), tag) === null) throw new Fehler(409, 'challenge_not_running', 'Diese Challenge läuft heute nicht.');
   if (ziel_ === userId || !await db.prepare('SELECT 1 AS da FROM members WHERE group_id=? AND user_id=?').bind(c.group_id, ziel_).first('da')) throw new Fehler(404, 'member_not_found', 'Diese Person ist nicht in der Gruppe.');
@@ -135,13 +136,13 @@ export async function abend(db, opt = {}) {
     const stunde = +new Intl.DateTimeFormat('en-GB', { timeZone: g.timezone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(jetzt));
     if (stunde !== ABEND_STUNDE) continue;
     const tag = heute(g.timezone, new Date(jetzt));
-    const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND teasing=1 AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results.filter(c => tagNr(lies(c), tag) !== null);
+    const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND teasing=1 AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results.filter(c => tagNr(lies(c), meldeTag(c, tag)) !== null);
     if (!cs.length) continue;
     if ((await db.prepare('INSERT OR IGNORE INTO evening_reminders VALUES(?,?)').bind(g.id, tag).run()).meta.changes !== 1) continue;
     const leute = (await db.prepare('SELECT user_id FROM members WHERE group_id=?').bind(g.id).all()).results;
-    const da = new Set((await db.prepare('SELECT challenge_id, user_id FROM checkins WHERE group_id=? AND day=?').bind(g.id, tag).all()).results.map(e => e.challenge_id + '|' + e.user_id));
+    const da = new Set((await db.prepare('SELECT challenge_id, user_id, day FROM checkins WHERE group_id=? AND day>=?').bind(g.id, plus(tag, -1)).all()).results.map(e => e.challenge_id + '|' + e.user_id + '|' + e.day));
     for (const { user_id } of leute) {
-      const offen = cs.filter(c => !da.has(c.id + '|' + user_id)).map(c => wasText(lies(c), tag));
+      const offen = cs.filter(c => !da.has(c.id + '|' + user_id + '|' + meldeTag(c, tag))).map(c => wasText(lies(c), tag));
       if (!offen.length) continue;
       const was = offen.length === 1 ? offen[0] : offen.slice(0, -1).join(', ') + ' und ' + offen.at(-1);
       meldungen.push({ userId: user_id, groupId: g.id, title: g.name, body: fuelle(ABEND, '', was, wuerfel) });

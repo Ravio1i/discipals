@@ -400,3 +400,50 @@ test('ein Zeitraum zeigt seine Challenges mit Zustand und meinem Verlauf, auch d
   await assert.rejects(k.zeitraumDer(db, 'fremd', g.id, 0), e => e.status === 404);
   await assert.rejects(k.zeitraumDer(db, 'luka', g.id, 99), e => e.status === 422);
 });
+
+test('eine Challenge lässt sich ganz löschen, dann sind auch ihre Einträge und Fotos weg', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe(am('2026-12-01'));
+  const a = await starteChallenge(db, 'luka', g.id, dez, am('2026-12-01')), b = await starteChallenge(db, 'luka', g.id, { template: 'plank', startDay: '2026-12-01' }, am('2026-12-01'));
+  await hakeAb(db, 'luka', a.id, { photoKey: 'g/x/foto' }, am('2026-12-02')); await hakeAb(db, 'mira', a.id, {}, am('2026-12-02')); await hakeAb(db, 'luka', b.id, {}, am('2026-12-02'));
+  await assert.rejects(k.loesche(db, 'fremd', a.id), e => e.status === 404);
+  await k.stelleEin(db, 'luka', g.id, { editBy: 'admins' });
+  await assert.rejects(k.loesche(db, 'mira', a.id), e => e.status === 403);
+  assert.deepEqual(await k.loesche(db, 'luka', a.id), { deleted: true, photoKeys: ['g/x/foto'] });
+  const h = await heuteFuer(db, 'luka', am('2026-12-02'));
+  assert.deepEqual(h.challenges.map(c => c.title), ['Plank']);
+  assert.equal((await kalender(db, 'luka', am('2026-12-02'))).total, 1);
+});
+
+test('Anti-Challenge: bestätigt wird nur gestern, eine Ausnahme braucht einen Grund und bricht die Serie', async () => {
+  const k = await import('../src/kern.js');
+  const { db, g } = await gruppe(am('2026-12-01'));
+  const c = await starteChallenge(db, 'luka', g.id, { template: 'kein-fleisch', startDay: '2026-12-01', days: 3, needsPhoto: true, startAmount: 5 }, am('2026-12-01'));
+  assert.deepEqual([c.kind, c.needsPhoto, c.startAmount], ['anti', false, 0]);
+  // Am ersten Tag gibt es noch nichts zu bestätigen
+  let h = await heuteFuer(db, 'luka', am('2026-12-01'));
+  assert.deepEqual([h.challenges[0].waiting, h.challenges[0].done, h.open], [true, true, 0]);
+  await assert.rejects(hakeAb(db, 'luka', c.id, {}, am('2026-12-01')), e => e.code === 'challenge_not_running');
+  // Am zweiten Tag für den ersten
+  assert.equal((await hakeAb(db, 'luka', c.id, {}, am('2026-12-02'))).day, '2026-12-01');
+  await assert.rejects(hakeAb(db, 'mira', c.id, { slip: true }, am('2026-12-02')), e => e.code === 'field_required');
+  await assert.rejects(hakeAb(db, 'mira', c.id, { slip: true, note: ' ' }, am('2026-12-02')), e => e.code === 'field_required');
+  assert.deepEqual(await hakeAb(db, 'mira', c.id, { slip: true, note: 'Omas Braten' }, am('2026-12-02')), { day: '2026-12-01', note: 'Omas Braten', slip: true, first: true, replaced: null });
+  h = await heuteFuer(db, 'luka', am('2026-12-02'));
+  assert.deepEqual([h.challenges[0].reportDay, h.challenges[0].day, h.challenges[0].done, h.challenges[0].streak], ['2026-12-01', 1, true, 1]);
+  assert.deepEqual(h.challenges[0].members.map(p => [p.name, p.done, p.slip, p.note, p.days]), [['Luka', true, false, '', '1'], ['Mira', true, true, 'Omas Braten', 'x']]);
+  // Die Ausnahme zählt nicht als abgehakt und bricht Miras Serie
+  await hakeAb(db, 'mira', c.id, {}, am('2026-12-03'));
+  assert.equal((await heuteFuer(db, 'mira', am('2026-12-03'))).challenges[0].streak, 1);
+  assert.equal((await kalender(db, 'mira', am('2026-12-03'))).total, 1);
+  // Am Tag nach dem Ende wird noch der letzte Tag bestätigt, danach ist Schluss
+  h = await heuteFuer(db, 'luka', am('2026-12-04'));
+  assert.deepEqual([h.challenges[0].reportDay, h.challenges[0].day, h.open], ['2026-12-03', 3, 1]);
+  await hakeAb(db, 'luka', c.id, {}, am('2026-12-04'));
+  assert.equal((await heuteFuer(db, 'luka', am('2026-12-05'))).challenges.length, 0);
+  // Zurücknehmen gilt auch für gestern, Ausnahmen gibt es nur bei Anti-Challenges
+  assert.deepEqual(await nimmZurueck(db, 'luka', c.id, am('2026-12-04')), { day: '2026-12-03', removed: true, photoKey: null });
+  const s = await starteChallenge(db, 'luka', g.id, { template: 'plank', startDay: '2026-12-04' }, am('2026-12-04'));
+  await assert.rejects(hakeAb(db, 'luka', s.id, { slip: true, note: 'x' }, am('2026-12-04')), e => e.status === 422);
+  await assert.rejects(starteChallenge(db, 'luka', g.id, { title: 'Quatsch', kind: 'egal', startDay: '2026-12-04' }, am('2026-12-04')), e => e.status === 422);
+});

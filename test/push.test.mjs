@@ -135,3 +135,20 @@ test('am Abend um acht bekommt jede Person, der noch etwas fehlt, genau eine Eri
   await worker.scheduled({}, env, { waitUntil: p => warten.push(p) });
   await Promise.all(warten);
 });
+
+test('Anti-Challenge: die Erinnerung am Abend fragt nach gestern und lässt in Ruhe, wer schon geantwortet hat', async () => {
+  const k = await import('../src/kern.js'), { abend } = await import('../src/push.js'), { neueDb, person } = await import('./d1.mjs');
+  const db = neueDb(), am = (tag, uhr) => Date.parse(`${tag}T${uhr}:00+01:00`);
+  await person(db, 'luka', 'Luka'); await person(db, 'mira', 'Mira'); await person(db, 'ben', 'Ben');
+  const g = await k.neueGruppe(db, 'luka', { name: 'Die Jungs' }, am('2026-12-01', '09:00'));
+  await k.beitreten(db, 'mira', { code: g.inviteCode }, am('2026-12-01', '09:00')); await k.beitreten(db, 'ben', { code: g.inviteCode }, am('2026-12-01', '09:00'));
+  const c = await k.starteChallenge(db, 'luka', g.id, { template: 'kein-fleisch', startDay: '2026-12-01', days: 5 }, am('2026-12-01', '09:00'));
+  // Am ersten Abend gibt es noch nichts zu bestätigen
+  assert.equal((await abend(db, { jetzt: am('2026-12-01', '20:10') })).reminded, 0);
+  await k.hakeAb(db, 'luka', c.id, {}, am('2026-12-02', '08:00'));
+  await k.hakeAb(db, 'mira', c.id, { slip: true, note: 'Grillabend' }, am('2026-12-02', '08:00'));
+  assert.equal((await abend(db, { jetzt: am('2026-12-02', '20:10') })).reminded, 1);
+  const z = db.roh.prepare('SELECT user_id, body FROM notifications').all();
+  assert.deepEqual(z.map(x => x.user_id), ['ben']);
+  assert.ok(z[0].body.includes('„Kein Fleisch“ für gestern'), z[0].body);
+});
