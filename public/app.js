@@ -1,7 +1,7 @@
 // Kein Build: der Browser lädt diese Datei direkt.
 const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
-const BILD = { kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
+const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
 const seite = document.getElementById('seite'), konto = document.getElementById('konto');
 const zustand = {};
 let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
@@ -44,19 +44,41 @@ async function ruf(methode, pfad, body) {
   return o;
 }
 async function lade() {
-  try { stand = await ruf('GET', '/api/today'); echt = true; if (!pool.length) pool = (await ruf('GET', '/api/pool')).pool; if (!ich) ich = await ruf('GET', '/api/me').catch(() => null); }
-  catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; } }
+  // Was sich nie ändert (Pool, eigener Name), wird nur einmal geholt, und alles gleichzeitig statt nacheinander
+  try {
+    const [s, p, i] = await Promise.all([ruf('GET', '/api/today'), pool.length ? null : ruf('GET', '/api/pool').catch(() => null), ich ? null : ruf('GET', '/api/me').catch(() => null)]);
+    stand = s; echt = true; if (p) pool = p.pool; if (i) ich = i;
+  } catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; } }
 }
-// Führt eine Änderung aus und zeigt danach den neuen Stand. Mit Beispieldaten ändert sich nur die Anzeige.
+// Schon Geladenes wird sofort gezeigt. Ist es älter als ein paar Sekunden, kommt dahinter der neue Stand, und nur wenn er anders ist, baut sich die Seite neu.
+const merke = new Map();
+async function hol(pfad) {
+  const da = merke.get(pfad);
+  if (!da) { const wert = await ruf('GET', pfad); merke.set(pfad, { wert, um: Date.now() }); return wert; }
+  if (Date.now() - da.um > 15000 && !da.laeuft) {
+    da.laeuft = true;
+    ruf('GET', pfad).then(wert => { const anders = JSON.stringify(wert) !== JSON.stringify(da.wert); merke.set(pfad, { wert, um: Date.now() }); if (anders) zeige(); }).catch(() => { da.laeuft = false; da.um = Date.now(); });
+  }
+  return da.wert;
+}
+const veraltet = () => { for (const e of merke.values()) e.um = 0; };
+// Führt eine Änderung aus. Mit probe steht das Ergebnis sofort da, die Anfrage läuft dahinter; geht sie schief, kommt der echte Stand zurück.
 async function tu(aendern, probe) {
   meldung = '';
-  try { if (echt) { await aendern(); await lade(); } else probe?.(); }
-  catch (e) { meldung = e.message; }
-  zeige();
+  const bild = () => JSON.stringify(stand, (k, v) => k === 'at' ? undefined : v);
+  let vorab = null;
+  if (echt && probe) { probe(); vorab = bild(); zeige(); }
+  try { if (echt) { await aendern(); veraltet(); await lade(); } else probe?.(); }
+  catch (e) { meldung = e.message; if (echt) await lade(); }
+  // Stimmt der echte Stand mit dem überein, was schon zu sehen ist, bleibt die Seite stehen
+  if (vorab === null || meldung || bild() !== vorab) zeige();
 }
 let frisch = null;
-const hakeAb = (c, note) => tu(async () => { const r = await ruf('PUT', `/api/challenges/${c.id}/checkin`, note == null ? {} : { note }); if (r.first) frisch = c.id; }, () => {
-  const ich = c.members.find(p => p.me); ich.done = true; ich.at = uhr(Date.now()); ich.note = note || ''; c.done = true; c.streak++; stand.open--;
+const letzter = (p, z) => { if (p.days) p.days = p.days.slice(0, -1) + z; };
+const hakeAb = (c, note) => tu(() => ruf('PUT', `/api/challenges/${c.id}/checkin`, note == null ? {} : { note }), () => {
+  const ich = c.members.find(p => p.me);
+  if (!ich.done) { frisch = c.id; c.streak++; stand.open--; ich.at = Date.now(); }
+  ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
 });
 // Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
 async function verkleinere(datei) {
@@ -91,7 +113,9 @@ function foto(key, name, klasse = 'mini') {
   return i;
 }
 const nimmZurueck = c => tu(() => ruf('DELETE', `/api/challenges/${c.id}/checkin`), () => {
-  const ich = c.members.find(p => p.me); ich.done = false; ich.note = ''; c.done = false; c.streak--; stand.open++;
+  const ich = c.members.find(p => p.me);
+  if (ich.done && !ich.slip) c.streak = Math.max(0, c.streak - 1);
+  ich.done = false; ich.slip = false; ich.note = ''; c.done = false; stand.open++; letzter(ich, '0');
 });
 
 const gestupst = new Set();
@@ -166,7 +190,7 @@ function frageAusnahme(c) {
   reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close())); form.append(reihe, fehler); d.append(form);
   form.addEventListener('submit', async e => {
     e.preventDefault(); ja.disabled = true;
-    try { if (echt) await ruf('PUT', `/api/challenges/${c.id}/checkin`, { slip: true, note: grund.value }); d.close(); await lade(); zeige(); }
+    try { if (echt) await ruf('PUT', `/api/challenges/${c.id}/checkin`, { slip: true, note: grund.value }); veraltet(); d.close(); await lade(); zeige(); }
     catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
   });
   d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
@@ -312,7 +336,7 @@ function neueGruppe() {
     try {
       const g = await ruf('POST', '/api/groups', { name: e.name, period: e.monatlich ? 'month' : 'days', periodDays: e.monatlich ? undefined : e.tage, inviteBy: e.alle ? 'all' : 'admins', challenge: e.vorlage ? { template: e.vorlage } : undefined });
       // Danach direkt in die neue Gruppe, mit offenem Einladungslink
-      entwurf = null; neuAuf = false; gewaehlt = g.id; zustand[g.id] = { tab: 'kalender', wer: 'ich', monat: null, tag: null, neu: false, laden: true };
+      entwurf = null; neuAuf = false; gewaehlt = g.id; zustand[g.id] = { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: true, auf: null };
       await lade(); location.hash === '#gruppen' ? zeige() : (location.hash = '#gruppen');
     } catch (f) { fehler.textContent = f.message; fehler.hidden = false; weiter.disabled = false; }
   });
@@ -404,7 +428,7 @@ function neueChallenge(g, lieber = null) {
       const ja = knopf('haken', 'Ja, hinzufügen', 'haken', async () => {
         ja.disabled = true;
         const x = e.eigen, was = e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id };
-        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, period: z.period }); d.close(); await lade(); zeige(); }
+        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, period: z.period }); merke.clear(); d.close(); await lade(); zeige(); }
         catch (f) { fehler.textContent = f.message; fehler.hidden = false; ja.disabled = false; }
       });
       ja.disabled = z.doppelt;
@@ -438,7 +462,7 @@ function frageLoeschen(c) {
   let weg = vorbei;
   const ja = knopf('haken', '', null, async () => {
     ja.disabled = true;
-    try { await ruf('DELETE', `/api/challenges/${c.id}${weg ? '?entries=delete' : ''}`); d.close(); await lade(); zeige(); }
+    try { await ruf('DELETE', `/api/challenges/${c.id}${weg ? '?entries=delete' : ''}`); merke.clear(); d.close(); await lade(); zeige(); }
     catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
   });
   const male = () => {
@@ -499,7 +523,7 @@ const WOCHE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const monatText = m => new Date(m + '-15T12:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
 const monatPlus = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 async function monat(g, z) {
-  const k = await ruf('GET', `/api/groups/${g.id}/calendar${z.monat ? '?month=' + z.monat : ''}`).catch(() => null), kasten = el('div', 'kalender');
+  const k = await hol(`/api/groups/${g.id}/calendar${z.monat ? '?month=' + z.monat : ''}`).catch(() => null), kasten = el('div', 'kalender');
   if (!k) { kasten.append(el('p', 'wort', 'Der Kalender lässt sich gerade nicht laden.')); return kasten; }
   z.monat = k.month;
   const kopf = el('div', 'kkopf'), blatt = el('div', 'tun eng'), wahl = el('div', 'wahl'), raster = el('div', 'monat');
@@ -529,7 +553,7 @@ async function monat(g, z) {
   return kasten;
 }
 async function fotoWand(g) {
-  const { photos } = await ruf('GET', `/api/groups/${g.id}/photos`).catch(() => ({ photos: [] })), teile = [];
+  const { photos } = await hol(`/api/groups/${g.id}/photos`).catch(() => ({ photos: [] })), teile = [];
   teile.push(el('p', 'wort', photos.length ? mz(photos.length, 'Foto', 'Fotos') : 'Noch keine Fotos. Sie erscheinen hier, sobald jemand mit Bild abhakt.'));
   for (const tag of [...new Set(photos.map(f => f.day))]) {
     const raster = el('div', 'raster');
@@ -546,7 +570,7 @@ async function fotoWand(g) {
 const datum = ms => new Date(ms).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
 const ZUSTAND = { running: 'läuft', upcoming: 'kommt', done: 'vorbei' };
 async function verwaltung(g, z) {
-  const d = await ruf('GET', `/api/groups/${g.id}`).catch(() => null);
+  const d = await hol(`/api/groups/${g.id}`).catch(() => null);
   if (!d) return [el('p', 'wort', 'Die Gruppe lässt sich gerade nicht laden.')];
   const leute = el('ul', 'liste');
   d.members.forEach((p, i) => {
@@ -605,7 +629,9 @@ async function verwaltung(g, z) {
 // was kommt oder vorbei ist, einen kleinen. Ein leerer Zeitraum lädt zum Planen ein.
 const STAND = { running: 'läuft', upcoming: 'kommt', done: 'vorbei' };
 async function runde(g, z) {
-  const r = await ruf('GET', `/api/groups/${g.id}/periods/${z.versatz || 0}`).catch(() => null);
+  const r = await hol(`/api/groups/${g.id}/periods/${z.versatz || 0}`).catch(() => null);
+  // Die Nachbarn schon mal holen, damit das Blättern sofort da ist
+  for (const n of [-1, 1]) hol(`/api/groups/${g.id}/periods/${(z.versatz || 0) + n}`).catch(() => {});
   if (!r) return [el('p', 'hinweis', 'Der Zeitraum lässt sich gerade nicht laden.')];
   const kopf = el('div', 'rkopf'), mitte = el('div', 'rmitte'), teile = [kopf];
   const blatt = (text, n, marke) => { const b = knopf('rund flach', text, null, () => { z.versatz = (z.versatz || 0) + n; z.neu = false; zeige(); }); b.setAttribute('aria-label', marke); return b; };
@@ -613,17 +639,44 @@ async function runde(g, z) {
   mitte.append(el('h2', '', ganzerMonat(r) ? `${monatName(r.start)} ${r.start.slice(0, 4)}` : zeitText(r)), el('div', 'wort', wie));
   kopf.append(blatt('‹', -1, 'Zeitraum davor'), mitte, blatt('›', 1, 'Zeitraum danach'));
   if (z.versatz) { const b = knopf('link', 'Zurück zu jetzt', null, () => { z.versatz = 0; zeige(); }); b.classList.add('jetzt'); teile.push(b); }
-  for (const c of r.challenges) {
+  // Kalender und Fotos klappen direkt unter dem Zeitraum auf
+  const klapp = el('div', 'wahl klapp');
+  for (const [was, text] of [['kalender', 'Kalender'], ['fotos', 'Fotos']]) {
+    const b = knopf('klein hell', text, null, () => { z.auf = z.auf === was ? null : was; if (z.auf === 'kalender') { z.monat = r.start.slice(0, 7); z.tag = null; } zeige(); });
+    b.setAttribute('aria-expanded', String(z.auf === was)); b.setAttribute('aria-pressed', String(z.auf === was)); klapp.append(b);
+  }
+  teile.push(klapp);
+  if (z.auf === 'kalender') teile.push(await monat(g, z)); else if (z.auf === 'fotos') teile.push(...await fotoWand(g));
+  // Mehrere Challenges im Zeitraum: eine ist zu sehen, gewechselt wird per Tipp auf den Namen, mit den Pfeiltasten oder per Wischen
+  const cs = r.challenges, c = cs.find(x => x.id === z.wahl) || cs.find(x => stand.challenges.some(v => v.id === x.id && !v.done)) || cs[0], buehne = el('div', 'wechsel');
+  const geh = n => { const i = cs.indexOf(c) + n; if (i >= 0 && i < cs.length) { z.wahl = cs[i].id; zeige(); } };
+  if (cs.length > 1) {
+    const namen = el('div', 'wahl rollt reiter'); namen.setAttribute('role', 'tablist'); namen.setAttribute('aria-label', 'Challenges in diesem Zeitraum');
+    for (const x of cs) {
+      const offen = stand.challenges.some(v => v.id === x.id && !v.done), b = knopf('klein hell' + (offen ? ' offen' : ''), x.title, null, () => { z.wahl = x.id; zeige(); });
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(x === c)); b.setAttribute('aria-pressed', String(x === c)); b.tabIndex = x === c ? 0 : -1; if (x === c) b.dataset.gewaehlt = '1';
+      namen.append(b);
+    }
+    namen.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); z.fokus = true; geh(e.key === 'ArrowRight' ? 1 : -1); } });
+    teile.push(namen);
+    let x0 = null, y0 = 0;
+    buehne.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    buehne.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) geh(dx < 0 ? 1 : -1); }, { passive: true });
+  }
+  if (c) {
     const voll = stand.challenges.find(x => x.id === c.id);
-    if (voll) { teile.push(...gross(voll, c.title)); if (r.can.edit) { const b = knopf('link', 'Challenge beenden oder löschen', null, () => frageLoeschen(c)); b.classList.add('jetzt'); teile.push(b); } continue; }
-    // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
-    const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
-    klein.classList.add('mini');
-    const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
-    text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `Startet am ${kurz(c.startDay)}, ${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
-    li.append(klein, text);
-    if (r.can.edit) li.append(knopf('link', c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
-    teile.push(li);
+    if (voll) { buehne.append(...gross(voll, cs.length > 1 ? `${cs.indexOf(c) + 1} von ${cs.length}` : c.title)); if (r.can.edit) { const b = knopf('link', 'Challenge beenden oder löschen', null, () => frageLoeschen(c)); b.classList.add('jetzt'); buehne.append(b); } }
+    else {
+      // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
+      const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
+      klein.classList.add('mini');
+      const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
+      text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `Startet am ${kurz(c.startDay)}, ${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
+      li.append(klein, text);
+      if (r.can.edit) li.append(knopf('link', c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
+      buehne.append(li);
+    }
+    teile.push(buehne);
   }
   // Planen geht für jetzt und für den nächsten Zeitraum
   const n = z.versatz || 0, wort = ganzerMonat(r) ? monatName(r.start) : 'diesen Zeitraum';
@@ -640,18 +693,38 @@ async function gruppen() {
   if (!stand.groups.length) return seite.replaceChildren(el('h1', 'gross', 'Gruppen'), hinweisKarte('Noch keine Gruppe', 'Leg eine an, allein oder mit deinen Leuten. Oder lass dir einen Einladungslink schicken.'), neueGruppe());
   const g = stand.groups.find(x => x.id === gewaehlt) || stand.groups[0], teile = [];
   if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); meldung = ''; }
-  // Wechseln und anlegen stehen immer ganz oben
+  // Wechseln und anlegen stehen immer ganz oben. Ein Tipp auf die gewählte Gruppe zeigt den Stift zu Leuten und Einstellungen,
+  // lange drücken führt direkt hin. Am großen Bildschirm ist der Stift immer da.
+  const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null }, meins = zeigNr;
+  const fertig = () => { if (location.hash === '#gruppen' && meins === zeigNr) { seite.replaceChildren(...teile); if (z.fokus) { z.fokus = false; seite.querySelector('[data-gewaehlt]')?.focus(); } } };
+  const optionen = () => { z.tab = 'leute'; z.stift = false; neuAuf = false; zeige(); };
   const wahl = el('div', 'wahl breit rollt');
   wahl.setAttribute('role', 'group'); wahl.setAttribute('aria-label', 'Gruppe wechseln');
   for (const x of stand.groups) {
-    const b = knopf('klein hell', x.name, null, () => { gewaehlt = x.id; neuAuf = false; zeige(); });
-    b.setAttribute('aria-pressed', String(x.id === g.id && !neuAuf)); wahl.append(b);
+    const hier = x.id === g.id && !neuAuf;
+    let lang = false, uhrwerk;
+    const b = knopf('klein hell', x.name, null, () => { if (lang) return void (lang = false); if (hier) z.stift = !z.stift; else { gewaehlt = x.id; neuAuf = false; } zeige(); });
+    b.setAttribute('aria-pressed', String(hier)); wahl.append(b);
+    if (hier) {
+      b.addEventListener('pointerdown', () => { uhrwerk = setTimeout(() => { lang = true; optionen(); }, 550); });
+      for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, () => clearTimeout(uhrwerk));
+      b.addEventListener('contextmenu', e => e.preventDefault());
+      if (z.stift || z.tab === 'leute' || matchMedia('(min-width:860px)').matches) {
+        const stift = knopf('rund flach stift', '', 'stift', optionen);
+        stift.setAttribute('aria-label', `${x.name} bearbeiten: Leute und Einstellungen`); stift.setAttribute('aria-pressed', String(z.tab === 'leute')); wahl.append(stift);
+      }
+    }
   }
   const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; entwurf = null; zeige(); });
   plus.setAttribute('aria-pressed', String(neuAuf)); wahl.append(plus);
   teile.push(el('p', 'vor', stand.groups.length > 1 ? 'Deine Gruppen' : 'Deine Gruppe'), wahl);
-  if (neuAuf) { teile.push(neueGruppe()); if (location.hash === '#gruppen') seite.replaceChildren(...teile); return; }
-  const z = zustand[g.id] ||= { tab: 'kalender', wer: 'ich', monat: null, tag: null, neu: false, laden: false }, reiter = el('div', 'wahl breit'), kopf = el('div', 'gkopf'), name = el('div');
+  if (neuAuf) { teile.push(neueGruppe()); return fertig(); }
+  if (z.tab === 'leute') {
+    const b = knopf('link', '‹ Zurück zur Gruppe', null, () => { z.tab = 'runde'; zeige(); });
+    teile.push(b, el('h1', 'gross', g.name), el('p', 'lage', 'Leute und Einstellungen'), ...await verwaltung(g, z));
+    return fertig();
+  }
+  const kopf = el('div', 'gkopf'), name = el('div');
   name.append(el('h1', 'gross', g.name), el('p', 'lage', g.members === 1 ? 'Nur du. Das geht ganz normal, einladen kannst du jederzeit.' : mz(g.members, 'Person', 'Leute')));
   kopf.append(name);
   if (g.inviteCode) { const b = knopf('haken', 'Einladen', 'plus', () => { z.laden = !z.laden; zeige(); }); b.setAttribute('aria-expanded', String(z.laden)); kopf.append(b); }
@@ -659,14 +732,7 @@ async function gruppen() {
   if (z.laden && g.inviteCode) teile.push(einladung(g));
   if (!g.inviteCode) teile.push(el('p', 'hinweis', 'Einladen dürfen in dieser Gruppe nur Admins.'));
   teile.push(...await runde(g, z));
-  teile.push(el('h2', 'titel abstand', 'Mehr aus der Gruppe'));
-  for (const [tab, text] of [['kalender', 'Kalender'], ['fotos', 'Fotos'], ['leute', 'Leute und Einstellungen']]) {
-    const b = knopf('klein hell', text, null, () => { z.tab = tab; zeige(); });
-    b.setAttribute('aria-pressed', String(z.tab === tab)); reiter.append(b);
-  }
-  teile.push(reiter);
-  if (z.tab === 'kalender') teile.push(await monat(g, z)); else if (z.tab === 'fotos') teile.push(...await fotoWand(g)); else teile.push(...await verwaltung(g, z));
-  if (location.hash === '#gruppen') seite.replaceChildren(...teile);
+  fertig();
 }
 // Passkey: Fingerabdruck oder Gesicht statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
 const b64 = p => btoa(String.fromCharCode(...new Uint8Array(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -754,7 +820,7 @@ async function erinnerungen() {
 let nameAuf = false;
 async function profil() {
   // Lädt der Kalender nicht, bleiben Name, Einstellungen und Abmelden trotzdem erreichbar
-  const geladen = await ruf('GET', '/api/calendar').catch(() => null), k = geladen || { streak: 0, record: 0, total: 0, days: [] };
+  const meins = zeigNr, geladen = await hol('/api/calendar').catch(() => null), k = geladen || { streak: 0, record: 0, total: 0, days: [] };
   const kopf = el('div', 'pkopf2'), bild = el('div', 'bild riesig', (ich?.name || '?')[0].toUpperCase()), wer = el('div');
   bild.style.background = FARBEN[0]; bild.setAttribute('aria-hidden', 'true');
   wer.append(el('h1', 'gross', ich?.name || 'Profil'), el('p', 'lage', k.streak ? `${mz(k.streak, 'Tag', 'Tage')} in Folge. Bleib dran.` : 'Heute ist ein guter Tag für Tag eins.'));
@@ -791,7 +857,7 @@ async function profil() {
   }
   liste.append(reihe('Abmelden', 'Deine Einträge bleiben, du meldest dich nur auf diesem Gerät ab.', knopf('klein rand', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
   teile.push(liste);
-  if (location.hash === '#profil') seite.replaceChildren(...teile);
+  if (location.hash === '#profil' && meins === zeigNr) seite.replaceChildren(...teile);
 }
 
 // Startseite für Besucher ohne Anmeldung: zeigt, worum es geht. Nichts davon ist bedienbar, nichts wird geladen.
@@ -861,7 +927,9 @@ function kontoKnopf() {
   hier === 'profil' && echt ? konto.setAttribute('aria-current', 'page') : konto.removeAttribute('aria-current');
 }
 const SEITEN = { heute, gruppen, profil };
+let zeigNr = 0;
 function zeige() {
+  zeigNr++;
   clearInterval(takt);
   document.body.classList.toggle('gast', !echt);
   kontoKnopf();

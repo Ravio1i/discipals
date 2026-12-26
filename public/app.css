@@ -236,6 +236,19 @@ button:disabled{opacity:.6}
 .person.riss .kern{border:0;background:var(--ink);color:var(--bg)}
 .karte.riss{box-shadow:inset 0 0 0 1.5px var(--ink)}
 
+/* Gruppe: Stift an der gewählten Gruppe, Kalender und Fotos zum Ausklappen, eine Challenge zur Zeit */
+.rund.flach.stift{width:38px;height:38px;flex:none;color:var(--akzt)}
+.rund.flach.stift svg{width:17px;height:17px}
+.rund.flach.stift[aria-pressed=true]{background:var(--akz);color:var(--auf)}
+.wahl.klapp{justify-content:center;margin-top:8px}
+.wahl.klapp .klein{height:34px;font-weight:500}
+.wahl.klapp .klein::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 3px 8px;border-right:2px solid;border-bottom:2px solid;rotate:45deg}
+.wahl.klapp .klein[aria-expanded=true]::after{rotate:-135deg;margin-bottom:-2px}
+.wahl.reiter{margin-top:14px}
+.klein.offen::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--akzt);margin-right:7px}
+.klein.offen[aria-pressed=true]::before{background:var(--auf)}
+.wechsel{display:flex;flex-direction:column;touch-action:pan-y}
+
 /* Mehrere Challenges */
 .zahl{font-size:96px;line-height:1;font-weight:700;letter-spacing:-.05em}
 .dazu{font-size:16px;font-weight:500;color:var(--leise)}
@@ -337,6 +350,8 @@ button:disabled{opacity:.6}
 
 /* Bewegung nur, wenn sie erwünscht ist. Ohne sie steht alles an seinem Platz. */
 @media (prefers-reduced-motion:no-preference){
+  .wechsel>*{animation:rein .2s ease-out}
+  .klein:active,.chip:active,.option:active,.nav a:active{transform:scale(.96)}
   body,.karte,.punkte,.leer,.nav{transition:background-color .3s,color .3s}
   .haken:active,.rund:active,.leicht:active,.abhak:active{transform:scale(.95)}
   .seg,.p{animation:rein .4s ease-out backwards;animation-delay:calc(var(--i,0)*18ms)}
