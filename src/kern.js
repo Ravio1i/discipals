@@ -252,8 +252,11 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
     .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
   const gleiche = nebenan.find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
   if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
-  // Die Farbe bleibt für immer bei der Challenge. Genommen wird die, die im selben Zeitraum der Gruppe am seltensten vorkommt, bei Gleichstand die erste.
-  const oft = Array.from({ length: FARBEN }, (_, f) => nebenan.filter(a => a.color === f).length);
+  // Die Farbe bleibt für immer bei der Challenge. Genommen wird die, die im selben Zeitraum der Gruppe am seltensten vorkommt.
+  // Bei Gleichstand zählt, was in den anderen Gruppen der Person gerade läuft, damit sich auf ihrer Heute-Seite möglichst nichts gleicht.
+  const sonst = (await db.prepare('SELECT c.start_day, c.days, c.color FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE m.user_id=? AND c.group_id<>? AND c.start_day<=?').bind(userId, groupId, ende).all()).results
+    .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
+  const oft = Array.from({ length: FARBEN }, (_, f) => 100 * nebenan.filter(a => a.color === f).length + sonst.filter(a => a.color === f).length);
   c.color = oft.indexOf(Math.min(...oft));
   await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color).run();

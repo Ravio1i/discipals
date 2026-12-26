@@ -491,6 +491,10 @@ test('jede Challenge bekommt beim Anlegen eine feste Farbe, in der Gruppe mögli
   // Was vorbei ist, gibt seine Farbe wieder frei: Im Januar geht es wieder mit der ersten los
   const j = await starteChallenge(db, 'luka', g.id, { template: 'kniebeugen', startDay: '2027-01-01', days: 10 }, jetzt);
   assert.equal(j.color, 0);
+  // In einer zweiten Gruppe derselben Person fängt es nicht wieder bei der ersten Farbe an
+  const zweite = await neueGruppe(db, 'luka', { name: 'Familie' }, jetzt);
+  const f = await starteChallenge(db, 'luka', zweite.id, { template: 'plank', startDay: '2026-12-10', days: 10 }, jetzt);
+  assert.equal(f.color, 3);
   // Ab der siebten im selben Zeitraum wiederholt sich die seltenste Farbe
   for (const t of ['Eins', 'Zwei', 'Drei']) await starteChallenge(db, 'luka', g.id, { title: t, startDay: '2026-12-10', days: 10 }, jetzt);
   const siebte = await starteChallenge(db, 'luka', g.id, { title: 'Sieben', startDay: '2026-12-10', days: 10 }, jetzt);
