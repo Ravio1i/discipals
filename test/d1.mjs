@@ -13,6 +13,7 @@ export function neueDb() {
       bind(...w) { werte = w; return st; },
       async first(spalte) { const z = db.prepare(sql).get(...werte); return z == null ? null : spalte ? z[spalte] : { ...z }; },
       async all() { return { results: db.prepare(sql).all(...werte).map(z => ({ ...z })) }; },
+      async stapel() { const p = db.prepare(sql); return /^\s*(SELECT|WITH)\b/i.test(sql) ? { results: p.all(...werte).map(z => ({ ...z })), meta: { changes: 0 } } : { results: [], meta: { changes: Number(p.run(...werte).changes) } }; },
       async run() { const r = db.prepare(sql).run(...werte); return { meta: { changes: Number(r.changes) } }; },
     };
     return st;
@@ -21,7 +22,8 @@ export function neueDb() {
     prepare,
     async batch(liste) {
       db.exec('BEGIN');
-      try { const out = []; for (const s of liste) out.push(await s.run()); db.exec('COMMIT'); return out; }
+      // Wie bei D1: jede Abfrage liefert ihre Zeilen, auch im Stapel
+      try { const out = []; for (const s of liste) out.push(await s.stapel()); db.exec('COMMIT'); return out; }
       catch (e) { db.exec('ROLLBACK'); throw e; }
     },
     roh: db,

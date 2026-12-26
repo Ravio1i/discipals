@@ -9,6 +9,9 @@
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
   "observability": { "enabled": true },
+  // Der Worker läuft nahe an der Datenbank statt nahe am Handy: Eine Anfrage geht mehrmals zur Datenbank, der Weg
+  // dorthin zählt also mehr als der zum Gerät. Die Dateien der App kommen weiter vom nächsten Standort.
+  "placement": { "mode": "smart" },
   // Öffentlich sind nur die Domains unten, keine Adressen unter workers.dev
   "workers_dev": false,
   "preview_urls": false,
@@ -23,6 +26,7 @@
   "env": {
     "dev": {
       "name": "discipals-dev",
+      "placement": { "mode": "smart" },
       "routes": [{ "pattern": "dev.discipals.app", "custom_domain": true }],
       "triggers": { "crons": ["0 * * * *"] },
       "vars": { "APP_ORIGIN": "https://dev.discipals.app" },
@@ -31,6 +35,7 @@
     },
     "prod": {
       "name": "discipals",
+      "placement": { "mode": "smart" },
       "routes": [{ "pattern": "discipals.app", "custom_domain": true }],
       "triggers": { "crons": ["0 * * * *"] },
       "vars": { "APP_ORIGIN": "https://discipals.app" },
