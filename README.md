@@ -70,7 +70,7 @@ Font: Sora under the SIL Open Font License (see `licenses/`).
 
 ## Contributing
 
-Questions and ideas belong in the [Discussions](https://github.com/Ravio1i/discipals/discussions), bugs in the [Issues](https://github.com/Ravio1i/discipals/issues/new/choose). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help with development, the [Code of Conduct](CODE_OF_CONDUCT.md) how we treat each other. Please report security vulnerabilities privately, see [SECURITY.md](SECURITY.md). If the app helps you, I appreciate your [support](https://github.com/sponsors/Ravio1i).
+Questions and ideas belong in the [Discussions](https://github.com/trashures/discipals/discussions), bugs in the [Issues](https://github.com/trashures/discipals/issues/new/choose). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help with development, the [Code of Conduct](CODE_OF_CONDUCT.md) how we treat each other. Please report security vulnerabilities privately, see [SECURITY.md](SECURITY.md). If the app helps you, I appreciate your [support](https://github.com/sponsors/Ravio1i).
 
 ## Licence
 

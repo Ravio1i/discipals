@@ -1,6 +1,6 @@
 # ADR-0008: Discipals steht unter der AGPL-3.0
 
-Status: **Vorgeschlagen** · 2026-12-26 · Issue [#10](https://github.com/Ravio1i/discipals/issues/10)
+Status: **Vorgeschlagen** · 2026-12-26 · Issue [#10](https://github.com/trashures/discipals/issues/10)
 
 ## Kontext
 

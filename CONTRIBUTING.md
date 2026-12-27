@@ -4,8 +4,8 @@ Great that you want to help. Please write issues, pull requests and commits in E
 
 ## Where to go
 
-- **Question or loose idea:** [Discussions](https://github.com/Ravio1i/discipals/discussions)
-- **Bug or concrete suggestion:** [Issue](https://github.com/Ravio1i/discipals/issues/new/choose), please check for an existing one first
+- **Question or loose idea:** [Discussions](https://github.com/trashures/discipals/discussions)
+- **Bug or concrete suggestion:** [Issue](https://github.com/trashures/discipals/issues/new/choose), please check for an existing one first
 - **Security vulnerability:** never in public, see [SECURITY.md](SECURITY.md)
 
 Please never put names, photos, email addresses or invitation links in issues, screenshots, tests or pull requests, not even your own.
