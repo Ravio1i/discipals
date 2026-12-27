@@ -18,3 +18,16 @@ test('Abschnitte der Startseite teilen ihre Klassen nicht mit Bausteinen der App
   // Und umgekehrt: Was in app.css mit lp- beginnt, gehört einem Abschnitt
   for (const m of css.matchAll(/\.(lp-[a-z]+)/g)) assert.ok(abschnitte.includes(m[1]), `Regel für unbekannten Abschnitt ${m[1]}`);
 });
+
+// Luka fand am Mac den Weg zum Löschen nicht, er lag nur hinter dem Stift der Gruppe. Er gehört an die Challenge selbst,
+// führt über die Rückfrage (Einträge behalten oder nicht) und ist nur da, wenn man die Gruppe bearbeiten darf.
+test('Beenden und Löschen liegt an der gezeigten Challenge, nur mit dem Recht dazu', () => {
+  const js = lies('app.js'), css = lies('app.css');
+  const zeile = js.split('\n').find(z => z.includes("knopf('rund flach tonne'"));
+  assert.ok(zeile, 'Knopf an der Challenge fehlt');
+  assert.match(zeile, /if \(r\.can\.edit\)/, 'nur für die, die bearbeiten dürfen');
+  assert.match(zeile, /frageLoeschen\(c\)/, 'führt über die Rückfrage');
+  assert.match(zeile, /aria-label/, 'braucht einen Namen für Vorleseprogramme');
+  assert.match(js, /BILD = \{[^\n]*tonne:/, 'Bild für den Knopf fehlt');
+  assert.match(css, /\.rund\.flach\.tonne\{[^}]*position:absolute/, 'sitzt in der Ecke der Bühne');
+});
