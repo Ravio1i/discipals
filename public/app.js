@@ -489,7 +489,7 @@ function neueChallenge(g, lieber = null) {
       teile.push(el('p', 'satz', 'Inspiration'));
       for (const [art, titel] of [['streak', 'Etwas tun'], ['anti', 'Etwas lassen']]) {
         const liste = el('div', 'chips');
-        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { Object.assign(e.eigen, { title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto }); e.schritt = 'eigen'; male(); }));
+        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { Object.assign(e.eigen, { ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto }); e.schritt = 'eigen'; male(); }));
         teile.push(el('div', 'marke oben', titel), liste);
       }
       const reihe = el('div', 'tun'); reihe.append(knopf('link', 'Zurück', null, () => { e.schritt = 'eigen'; male(); }));
@@ -498,14 +498,34 @@ function neueChallenge(g, lieber = null) {
       const form = el('form'), x = e.eigen, arten = el('div', 'optionen'), mehr = el('div');
       form.append(el('p', 'satz', 'Neue Challenge'));
       const titel = feld(form, 'Name', 'text', x.title, { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
-      const paar = el('div', 'paar'), l2 = el('div'), r2 = el('div');
-      const menge = feld(l2, 'Zahl am ersten Tag', 'number', x.startAmount, { min: 0, max: 1000000, inputMode: 'numeric', placeholder: 'leer: nur abhaken' });
-      const schritt = feld(r2, 'Jeden Tag mehr', 'number', x.step, { min: 0, max: 100000, inputMode: 'numeric', placeholder: '0' });
-      paar.append(l2, r2); mehr.append(paar);
-      const einheit = feld(mehr, 'Einheit', 'text', x.unit, { maxLength: 20, placeholder: 'z. B. Stockwerke' });
+      // Das Ziel als Wahl und als Satz zum Ausfüllen: nur abhaken, jeden Tag dieselbe Zahl oder jeden Tag mehr
+      x.ziel = x.ziel || (x.startAmount ? (+x.step ? 'mehr' : 'fest') : 'ohne');
+      const ziele = el('div', 'chips gleich'), satz = el('div', 'zielsatz'), schau = el('p', 'wort schau');
+      const zahlFeld = (wert, name, mehr2) => { const i = el('input', 'kurzfeld'); Object.assign(i, { type: 'number', value: wert, min: 1, inputMode: 'numeric', required: true, ...mehr2 }); i.setAttribute('aria-label', name); return i; };
+      let menge = null, schritt = null, einheit = null;
+      const vorschau = () => {
+        const a = +menge?.value, k = x.ziel === 'mehr' ? +schritt?.value || 0 : 0, was = einheit?.value.trim() || titel.value.trim() || '…';
+        schau.textContent = !a ? '' : k ? `Tag 1: ${a}, Tag 2: ${a + k}, Tag 3: ${a + 2 * k} … Tag 30: ${a + 29 * k} ${was}` : `Jeden Tag ${a} ${was}`;
+      };
+      const zeigZiel = () => {
+        const alt = { a: menge?.value ?? x.startAmount, k: schritt?.value ?? x.step, e: einheit?.value ?? x.unit };
+        ziele.replaceChildren(...[['ohne', 'Nur abhaken'], ['fest', 'Feste Zahl'], ['mehr', 'Jeden Tag mehr']].map(([wert, name]) => { const b = knopf('chip', name, null, () => { x.ziel = wert; zeigZiel(); }); b.setAttribute('aria-pressed', String(x.ziel === wert)); return b; }));
+        menge = schritt = einheit = null;
+        if (x.ziel === 'ohne') { satz.replaceChildren(); schau.textContent = ''; return; }
+        menge = zahlFeld(alt.a, x.ziel === 'mehr' ? 'Zahl am ersten Tag' : 'Zahl pro Tag', { max: 1000000, placeholder: '10' });
+        einheit = el('input', 'wasfeld'); Object.assign(einheit, { type: 'text', value: alt.e, maxLength: 20, placeholder: 'was? z. B. Minuten' }); einheit.setAttribute('aria-label', 'Einheit');
+        const z1 = el('div', 'zeile1'); z1.append(el('span', '', x.ziel === 'mehr' ? 'Start mit' : 'Jeden Tag'), menge, einheit);
+        satz.replaceChildren(z1);
+        if (x.ziel === 'mehr') { schritt = zahlFeld(+alt.k ? alt.k : '1', 'Jeden Tag mehr', { max: 100000 }); const z2 = el('div', 'zeile1'); z2.append(el('span', '', 'und jeden Tag'), schritt, el('span', '', 'mehr')); satz.append(z2); }
+        for (const f of [menge, schritt, einheit]) f?.addEventListener('input', vorschau);
+        vorschau();
+      };
+      titel.addEventListener('input', vorschau);
+      mehr.append(el('div', 'marke oben', 'Ziel'), ziele, satz, schau);
+      zeigZiel();
       const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Necken erlaubt', x.teasing);
       mehr.append(fl);
-      const lies = () => Object.assign(x, { title: titel.value, startAmount: menge.value, step: schritt.value, unit: einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
+      const lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
       const weiter = el('button', 'haken', 'Weiter'), reihe = el('div', 'tun'); weiter.type = 'submit';
