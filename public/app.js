@@ -1,7 +1,7 @@
 // Kein Build: der Browser lädt diese Datei direkt.
 const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
-const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>', funke: '<path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z"/>', daumen: '<path d="M7 9l3-5.500c1.200 0 2 .900 1.800 2.100L11.300 8H15c.900 0 1.500.800 1.300 1.700l-1 4.600c-.200.700-.800 1.200-1.500 1.200H7z"/><path d="M4 9h3v6.500H4z"/>' };
+const BILD = { tonne: '<path d="M4 6h12M8 6V4h4v2M5.500 6l.800 10h7.400l.800-10M8.500 9v4M11.500 9v4"/>', stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>', funke: '<path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z"/>', daumen: '<path d="M7 9l3-5.500c1.200 0 2 .900 1.800 2.100L11.300 8H15c.900 0 1.500.800 1.300 1.700l-1 4.600c-.200.700-.800 1.200-1.500 1.200H7z"/><path d="M4 9h3v6.500H4z"/>' };
 const seite = document.getElementById('seite'), konto = document.getElementById('konto');
 const zustand = {};
 let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], themen = [], meldung = '', vorgang = null, wege = null;
@@ -833,7 +833,11 @@ async function runde(g, z) {
   }
   if (c) {
     const voll = stand.challenges.find(x => x.id === c.id);
-    if (voll) { buehne.append(...gross(voll, c.title)); }
+    if (voll) {
+      buehne.append(...gross(voll, c.title));
+      // Läuft sie, liegt Beenden und Löschen direkt an ihr, oben rechts in der Ecke. Nur für die, die es dürfen.
+      if (r.can.edit) { const weg = knopf('rund flach tonne', '', 'tonne', () => frageLoeschen(c)); weg.setAttribute('aria-label', `„${c.title}“ beenden oder löschen`); weg.title = 'Beenden oder löschen'; buehne.append(weg); }
+    }
     else {
       // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
       const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
