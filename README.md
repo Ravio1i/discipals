@@ -11,6 +11,7 @@ The core works locally: create a group, join via link, start a challenge from th
 - `src/worker.js`: the API under `/api/`, session via cookie, writes only from its own site
 - `src/anmeldung.js`: sign-in by email code (six digits, ten minutes, five attempts, limits per address and IP) and sessions
 - `src/passkey.js`, `src/oidc.js`: passkey as well as Google and Apple
+- `src/wege.js`: the sign-in methods of an account: list, connect, disconnect. Only within ten minutes of signing in, and the last one stays (ADR-0013)
 - `src/push.js`: Web Push. When someone checks in, everyone still missing gets a quip; plus one nudge per person per day. The push is empty, the device fetches the text itself
 - `src/kern.js`: groups, invitations, challenges, check-ins and the Today page
 - `src/tage.js`: calculating with days: goal of the day, streak, record, levels for the streak calendar

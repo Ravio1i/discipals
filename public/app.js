@@ -995,6 +995,16 @@ async function passkeyAnlegen(ich) {
   await ruf('POST', '/api/passkeys', { id: c.id, client: b64(c.response.clientDataJSON), spki: b64(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm() });
 }
 // Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail. Darunter die anderen Wege.
+// Woher jemand von Google oder Apple zurückkommt, steht in der Adresse und bleibt stehen, bis man die Seite wechselt
+const RUECKKEHR = { failed: 'Das hat nicht geklappt. Versuch es nochmal.', confirm: 'Zu dieser Adresse gibt es schon ein Konto. Melde dich mit dem Code aus der Mail an, dann kannst du den anderen Weg im Profil verbinden.',
+  connected: 'Verbunden. Damit kannst du dich ab jetzt anmelden.', taken: 'Damit ist schon ein anderes Konto verbunden.', exists: 'Dieser Anbieter ist schon verbunden. Trenne ihn erst.' };
+let zurueckText = '';
+function rueckkehr() {
+  const grund = new URLSearchParams(location.search).get('login');
+  if (!grund) return zurueckText;
+  history.replaceState(null, '', '/#profil');
+  return zurueckText = Object.hasOwn(RUECKKEHR, grund) ? RUECKKEHR[grund] : '';
+}
 function anmeldung() {
   const form = el('form', 'leer anmeld'), feld = el('input'), label = el('label', 'marke'), b = el('button', 'haken breit'), fehler = el('p', 'meldung');
   fehler.setAttribute('role', 'alert'); fehler.hidden = true; feld.id = 'anmelden'; label.htmlFor = 'anmelden'; feld.required = true; b.type = 'submit';
@@ -1008,7 +1018,8 @@ function anmeldung() {
     form.append(el('h1', '', 'Anmelden'), el('p', 'wort lang', 'Wir schicken dir einen Code per Mail. Ein Passwort brauchst du nicht.'));
   }
   form.append(label, feld, b, fehler);
-  if (new URLSearchParams(location.search).get('login') === 'failed') { fehler.textContent = 'Die Anmeldung hat nicht geklappt. Versuch es nochmal.'; fehler.hidden = false; history.replaceState(null, '', '/#profil'); }
+  const zurueck = rueckkehr();
+  if (zurueck) { fehler.textContent = zurueck; fehler.hidden = false; }
   if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; zeige(); }));
   else {
     // Google und Apple erscheinen nur, wenn sie für diese Adresse eingerichtet sind
@@ -1060,11 +1071,42 @@ async function erinnerungen() {
     knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }));
   return r;
 }
+// Anmeldewege im Profil: verbinden und trennen. Der Server erlaubt beides nur kurz nach einer Anmeldung und sagt das dann.
+let mailWeg = null;
+async function anmeldewege() {
+  if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
+  const da = (await ruf('GET', '/api/auth/ways').catch(() => null))?.ways;
+  if (!da) return [reihe('Anmeldewege', 'Lassen sich gerade nicht laden.')];
+  const zeilen = [];
+  for (const [name, titel] of [['email', 'E-Mail'], ['google', 'Google'], ['apple', 'Apple']]) {
+    const w = da.find(x => x.provider === name);
+    if (!w && !wege?.[name]) continue;
+    const r = reihe(titel, w ? w.email || 'Verbunden.' : 'Als weiteren Weg zum Anmelden verbinden.', w
+      ? sicher('Trennen', 'Wirklich trennen?', async () => { try { await ruf('DELETE', '/api/auth/ways/' + name); zeige(); } catch (x) { r.sag(x); } })
+      : knopf('link', name === 'email' && mailWeg ? 'Schließen' : 'Verbinden', null, async () => {
+        if (name === 'email') { mailWeg = mailWeg ? null : {}; return zeige(); }
+        try { location.href = (await ruf('POST', `/api/auth/${name}/connect`, {})).url; } catch (x) { r.sag(x); }
+      }));
+    zeilen.push(r);
+    if (name === 'email' && !w && mailWeg) {
+      const schritt = mailWeg.challenge, form = formular(schritt ? `Code aus der Mail an ${mailWeg.email}` : 'E-Mail-Adresse', schritt ? '6 Ziffern' : 'du@beispiel.de', schritt ? 'Verbinden' : 'Code schicken', async wert => {
+        try {
+          if (schritt) { await ruf('POST', '/api/auth/email/connect', { challenge: schritt, code: wert }); mailWeg = null; }
+          else mailWeg = { email: wert.trim(), ...await ruf('POST', '/api/auth/email/start', { email: wert }) };
+          zeige();
+        } catch (x) { r.sag(x); }
+      }), feld = form.querySelector('input');
+      Object.assign(feld, schritt ? { inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, value: mailWeg.devCode || '' } : { type: 'email', autocomplete: 'email', maxLength: 254 });
+      form.classList.add('innen'); zeilen.push(form);
+    }
+  }
+  return zeilen;
+}
 // Profil: oben wer du bist und deine Zahlen, dann der Streak-Kalender, unten die Einstellungen in einer Liste
 let nameAuf = false;
 async function profil() {
   // Lädt der Kalender nicht, bleiben Name, Einstellungen und Abmelden trotzdem erreichbar
-  const meins = zeigNr, geladen = await hol('/api/calendar').catch(() => null), k = geladen || { streak: 0, record: 0, total: 0, days: [] };
+  const hinweis = rueckkehr(), meins = zeigNr, geladen = await hol('/api/calendar').catch(() => null), k = geladen || { streak: 0, record: 0, total: 0, days: [] };
   const kopf = el('div', 'pkopf2'), bild = el('div', 'bild riesig', (ich?.name || '?')[0].toUpperCase()), wer = el('div');
   bild.style.background = FARBEN[0]; bild.setAttribute('aria-hidden', 'true');
   wer.append(el('h1', 'gross', ich?.name || 'Profil'), el('p', 'lage', k.streak ? `${mz(k.streak, 'Tag', 'Tage')} in Folge. Bleib dran.` : 'Heute ist ein guter Tag für Tag eins.'));
@@ -1081,18 +1123,19 @@ async function profil() {
   feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
   kasten.append(kk, feld);
   const teile = [kopf, ...(geladen ? [werte, kasten] : [el('p', 'hinweis', 'Der Kalender lässt sich gerade nicht laden.')]), el('h2', 'titel', 'Einstellungen')], liste = el('div', 'einst');
+  if (hinweis) { const h = el('p', 'hinweis', hinweis); h.setAttribute('role', 'status'); teile.unshift(h); }
   if (ich) {
     liste.append(reihe('Name', ich.name, knopf('link', nameAuf ? 'Schließen' : 'Ändern', null, () => { nameAuf = !nameAuf; zeige(); })));
     if (nameAuf) {
       const form = formular('Neuer Name', 'Dein Name', 'Speichern', name => tu(async () => { ich = await ruf('PUT', '/api/me', { name }); nameAuf = false; }));
       form.classList.add('innen'); form.querySelector('input').value = ich.name; liste.append(form);
     }
-    liste.append(await erinnerungen());
+    liste.append(await erinnerungen(), ...await anmeldewege());
     if (kannPasskey()) {
       const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 }));
       const r = reihe(passkeys ? 'Fingerabdruck oder Gesicht ist an' : 'Fingerabdruck oder Gesicht', 'Anmelden ohne Code.',
         knopf('link', passkeys ? 'Weiterer' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); zeige(); } catch (x) { r.sag(x); } }));
-      if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { await ruf('DELETE', '/api/passkeys').catch(() => {}); zeige(); }));
+      if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { try { await ruf('DELETE', '/api/passkeys'); zeige(); } catch (x) { r.sag(x); } }));
       liste.append(r);
     }
   }
@@ -1282,6 +1325,6 @@ function zeige() {
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   SEITEN[name]();
 }
-addEventListener('hashchange', () => { bewege(); zeige(); });
+addEventListener('hashchange', () => { zurueckText = ''; bewege(); zeige(); });
 lade().then(zeige);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
