@@ -19,15 +19,17 @@ test('Abschnitte der Startseite teilen ihre Klassen nicht mit Bausteinen der App
   for (const m of css.matchAll(/\.(lp-[a-z]+)/g)) assert.ok(abschnitte.includes(m[1]), `Regel für unbekannten Abschnitt ${m[1]}`);
 });
 
-// Luka fand am Mac den Weg zum Löschen nicht, er lag nur hinter dem Stift der Gruppe. Er gehört an die Challenge selbst,
-// führt über die Rückfrage (Einträge behalten oder nicht) und ist nur da, wenn man die Gruppe bearbeiten darf.
-test('Beenden und Löschen liegt an der gezeigten Challenge, nur mit dem Recht dazu', () => {
+// Luka fand am Mac den Weg zum Löschen nicht, er lag nur hinter dem Stift der Gruppe. Ein Mülleimer an der Challenge wirkte fehl am Platz.
+// Jetzt sitzt ein Stift am Namen der Challenge, er öffnet die Maske zum Bearbeiten, und Löschen steht dort unten.
+test('der Stift an der Challenge ist nur mit dem Recht da und führt über Bearbeiten zum Löschen', () => {
   const js = lies('app.js'), css = lies('app.css');
-  const zeile = js.split('\n').find(z => z.includes("knopf('rund flach tonne'"));
-  assert.ok(zeile, 'Knopf an der Challenge fehlt');
-  assert.match(zeile, /if \(r\.can\.edit\)/, 'nur für die, die bearbeiten dürfen');
-  assert.match(zeile, /frageLoeschen\(c\)/, 'führt über die Rückfrage');
-  assert.match(zeile, /aria-label/, 'braucht einen Namen für Vorleseprogramme');
-  assert.match(js, /BILD = \{[^\n]*tonne:/, 'Bild für den Knopf fehlt');
-  assert.match(css, /\.rund\.flach\.tonne\{[^}]*position:absolute/, 'sitzt in der Ecke der Bühne');
+  const stellen = js.split('\n').filter(z => z.includes('cstift(g, c)') && !z.startsWith('function'));
+  assert.equal(stellen.length, 2, 'Stift an der laufenden und an der kommenden Challenge');
+  for (const z of stellen) assert.match(z, /r\.can\.edit/, 'nur für die, die bearbeiten dürfen');
+  const bau = js.slice(js.indexOf('function cstift('), js.indexOf('function frageLoeschen('));
+  assert.match(bau, /neueChallenge\(g, null, null, null, c\)/); assert.match(bau, /aria-label/);
+  assert.match(js, /bearb \? knopf\('leicht', [^\n]*frageLoeschen\(bearb\)/, 'Löschen steht im Dialog');
+  assert.match(js, /ruf\('PUT', `\/api\/challenges\/\$\{bearb\.id\}`/, 'Speichern ändert die Challenge');
+  assert.ok(!js.includes("'rund flach tonne'") && !css.includes('.rund.flach.tonne'), 'der Mülleimer an der Bühne ist weg');
+  assert.match(css, /\.cname \.cstift\{[^}]*position:absolute/, 'der Stift hängt am Namen');
 });

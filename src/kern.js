@@ -113,7 +113,7 @@ export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date
   for (const c of cs) {
     const ende = plus(c.startDay, c.days - 1), bis = tag < ende ? tag : ende, meine = new Map(eigene.filter(e => e.challenge_id === c.id).map(e => [e.day, e.slip]));
     const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? (meine.get(t) ? 'x' : '1') : t < dabei ? '-' : '0'; }).join('');
-    challenges.push({ id: c.id, title: c.title, unit: c.unit, kind: c.kind, color: c.color, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
+    challenges.push({ id: c.id, title: c.title, unit: c.unit, startAmount: c.startAmount, step: c.step, kind: c.kind, color: c.color, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
   }
   // Vorschläge stehen in jedem Zeitraum, den sie berühren, solange ihre Zeit nicht vorbei ist
   const suggestions = ideen.filter(v => { const e = plus(v.start_day, v.days - 1); return e >= z.start && e >= tag; }).map(v => vorschlagZeile(v, stimmen, userId, g));
@@ -220,6 +220,39 @@ export async function verlasse(db, userId, groupId) {
     db.prepare('DELETE FROM groups WHERE id=?').bind(groupId),
   ]);
   return { left: true, deleted: true, photoKeys };
+}
+// Challenge umbenennen und verändern: Name, Zahl, Zuwachs, Einheit, Foto, Necken. Zeit und Farbe bleiben.
+// Die neue Zahl gilt für die ganze Challenge, auch wenn sie schon läuft: Abgehakte Tage bleiben abgehakt, Serien ändern sich nicht,
+// nur die Zahl von heute und der kommenden Tage rechnet sich neu. Die Art (tun oder lassen) lässt sich nur ändern, solange sie nicht begonnen hat.
+export async function aendere(db, userId, challengeId, eingabe, jetzt = Date.now()) {
+  const zeile = await meine(db, userId, challengeId), alt = lies(zeile), tag = heute(zeile.timezone, new Date(jetzt));
+  await mitRecht(db, userId, zeile.group_id, 'edit');
+  const kommt = alt.startDay > tag;
+  if (!kommt && tagNr(alt, tag) === null) throw new Fehler(409, 'challenge_not_running', 'Diese Challenge ist schon vorbei.');
+  const kind = eingabe?.kind ?? alt.kind;
+  if (kind !== 'streak' && kind !== 'anti') throw new Fehler(422, 'field_invalid', 'Die Art passt nicht.');
+  if (kind !== alt.kind && !kommt) throw new Fehler(409, 'kind_fixed', 'Die Art lässt sich nicht mehr ändern, die Challenge läuft schon.');
+  const c = {
+    title: text(eingabe?.title ?? alt.title, 60, 'Der Titel'),
+    unit: text(eingabe?.unit ?? alt.unit, 20, 'Die Einheit', false),
+    startAmount: zahl(eingabe?.startAmount ?? alt.startAmount, 0, 1e6, 'Das Ziel'),
+    step: zahl(eingabe?.step ?? alt.step, 0, 1e5, 'Der Zuwachs'),
+    needsPhoto: !!(eingabe?.needsPhoto ?? alt.needsPhoto),
+    teasing: !!(eingabe?.teasing ?? alt.teasing),
+    kind,
+  };
+  if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false });
+  // Derselbe Name darf in der Zeit nicht schon an einer anderen Challenge der Gruppe hängen
+  const ende = plus(alt.startDay, alt.days - 1), neuerName = c.title.toLowerCase() !== alt.title.toLowerCase();
+  if (neuerName) {
+    const gleiche = (await db.prepare('SELECT title, start_day, days FROM challenges WHERE group_id=? AND id<>? AND start_day<=?').bind(alt.groupId, challengeId, ende).all()).results
+      .find(a => plus(a.start_day, a.days - 1) >= alt.startDay && a.title.toLowerCase() === c.title.toLowerCase());
+    if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
+  }
+  // Mit neuem Namen ist es nicht mehr die Challenge aus dem Pool
+  await db.prepare('UPDATE challenges SET title=?, unit=?, start_amount=?, step=?, needs_photo=?, teasing=?, kind=?, template=CASE WHEN ? THEN NULL ELSE template END WHERE id=?')
+    .bind(c.title, c.unit, c.startAmount, c.step, +c.needsPhoto, +c.teasing, c.kind, +neuerName, challengeId).run();
+  return { id: challengeId, groupId: alt.groupId, startDay: alt.startDay, days: alt.days, ...c };
 }
 // Challenge vorzeitig beenden: gestern war der letzte Tag, was bis dahin abgehakt wurde, bleibt. Hat sie noch nicht richtig angefangen, ist sie ganz weg.
 export async function beende(db, userId, challengeId, jetzt = Date.now()) {
