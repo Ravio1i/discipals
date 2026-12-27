@@ -4,7 +4,7 @@ const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
 const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>', funke: '<path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z"/>', daumen: '<path d="M7 9l3-5.500c1.200 0 2 .900 1.800 2.100L11.300 8H15c.900 0 1.500.800 1.300 1.700l-1 4.600c-.200.700-.800 1.200-1.500 1.200H7z"/><path d="M4 9h3v6.500H4z"/>' };
 const seite = document.getElementById('seite'), konto = document.getElementById('konto');
 const zustand = {};
-let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
+let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], themen = [], meldung = '', vorgang = null, wege = null;
 
 // Hell oder dunkel: Die Wahl bleibt auf dem Gerät gespeichert. Ist der Speicher gesperrt, gilt sie bis zum Schließen.
 function thema(wahl) {
@@ -47,7 +47,7 @@ async function lade() {
   // Was sich nie ändert (Pool, eigener Name), wird nur einmal geholt, und alles gleichzeitig statt nacheinander
   try {
     const [s, p, i] = await Promise.all([ruf('GET', '/api/today'), pool.length ? null : ruf('GET', '/api/pool').catch(() => null), ich ? null : ruf('GET', '/api/me').catch(() => null)]);
-    stand = s; echt = true; if (p) pool = p.pool; if (s.me || i) ich = s.me || i;
+    stand = s; echt = true; if (p) { pool = p.pool; themen = p.topics || []; } if (s.me || i) ich = s.me || i;
   } catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; } }
 }
 // Schon Geladenes wird sofort gezeigt. Ist es älter als ein paar Sekunden, kommt dahinter der neue Stand, und nur wenn er anders ist, baut sich die Seite neu.
@@ -478,20 +478,23 @@ function tageWahl(g, f, neu) {
   kasten.append(kopf, gitter, el('p', 'wort', n ? (n === 1 ? '1 Tag' : `${n} Tage`) : f.von ? 'Jetzt den letzten Tag antippen' : 'Ersten Tag antippen'));
   return kasten;
 }
+// Aus einem Eintrag der Sammlung werden die Angaben im Formular. Alles bleibt änderbar.
+const ausPool = p => ({ ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto });
 // Neue Challenge in Schritten: die eigene Challenge mit Art und Einzelheiten (auf Wunsch aus der Liste „Inspiration“ vorgefüllt), dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
-function neueChallenge(g, lieber = null) {
+function neueChallenge(g, lieber = null, vorab = null, danach = null) {
   const d = el('dialog', 'frage'), e = { schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
+  if (vorab) Object.assign(e.eigen, ausPool(vorab));
   const male = () => {
     const teile = [];
     if (e.schritt === 'was') {
       teile.push(el('p', 'satz', 'Inspiration'));
-      for (const [art, titel] of [['streak', 'Etwas tun'], ['anti', 'Etwas lassen']]) {
-        const liste = el('div', 'chips');
-        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { Object.assign(e.eigen, { ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto }); e.schritt = 'eigen'; male(); }));
-        teile.push(el('div', 'marke oben', titel), liste);
-      }
+      e.thema = e.thema || themen[0]?.id;
+      const reiter = el('div', 'chips zeiten rollt'), liste = el('div', 'chips ideenliste');
+      for (const t of themen) { const b = knopf('chip', t.name, null, () => { e.thema = t.id; male(); }); b.setAttribute('aria-pressed', String(t.id === e.thema)); reiter.append(b); }
+      for (const p of pool.filter(x => !themen.length || x.topic === e.thema)) liste.append(knopf('chip', `${p.icon || ''} ${p.title}`.trim(), null, () => { Object.assign(e.eigen, ausPool(p)); e.schritt = 'eigen'; male(); }));
+      teile.push(reiter, liste);
       const reihe = el('div', 'tun'); reihe.append(knopf('link', 'Zurück', null, () => { e.schritt = 'eigen'; male(); }));
       teile.push(reihe);
     } else if (e.schritt === 'eigen') {
@@ -549,14 +552,14 @@ function neueChallenge(g, lieber = null) {
       const wannGenau = () => f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
-        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); zeige(); }
+        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); danach ? danach() : zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; ja.disabled = false; }
       });
       ja.disabled = !z || z.doppelt;
       // Vorschlagen statt gleich anlegen: Das geht für alle, auch für die, die keine Challenge starten dürfen
       const vor = knopf(g.can.edit ? 'leicht' : 'haken', 'Vorschlagen', 'daumen', async () => {
         vor.disabled = true;
-        try { await ruf('POST', `/api/groups/${g.id}/suggestions`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); zeige(); }
+        try { await ruf('POST', `/api/groups/${g.id}/suggestions`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); danach ? danach() : zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; vor.disabled = false; }
       });
       vor.disabled = !z || z.doppelt || z.startDay < g.today;
@@ -1140,7 +1143,80 @@ function setze(...teile) {
   ziel.focus({ preventScroll: true });
   try { ziel.setSelectionRange(aktiv.selectionStart, aktiv.selectionEnd); } catch (_) {}
 }
-const SEITEN = { heute, gruppen, profil };
+// Inspiration: die Sammlung fertiger Challenges, zum Durchwischen (eine Karte nach der anderen) oder als Übersicht nach Themen.
+// „Nehmen“ führt in den Dialog für eine neue Challenge, vorausgefüllt. Bei mehreren Gruppen kommt vorher die Frage, in welcher.
+const insp = { modus: 'wisch', thema: null, i: 0, folge: null, von: 0 };
+const zahlDe = n => n.toLocaleString('de-DE');
+const zielText = p => p.kind === 'anti' ? 'Am Tag danach bestätigen' : !p.startAmount ? 'Jeden Tag abhaken' : p.step ? `Start mit ${zahlDe(p.startAmount)} ${p.unit}, jeden Tag ${p.step} mehr` : `Jeden Tag ${zahlDe(p.startAmount)} ${p.unit}`;
+function nimm(p) {
+  const gs = stand.groups, auf = g => neueChallenge(g, null, p, () => { gewaehlt = g.id; bewege(); location.hash = '#gruppen'; });
+  if (!gs.length) return void (location.hash = '#gruppen');
+  if (gs.length === 1) return auf(gs[0]);
+  const d = el('dialog', 'frage'), wahl = el('div', 'optionen'), reihe = el('div', 'tun');
+  for (const g of gs) { const b = knopf('option', '', null, () => { d.close(); auf(g); }); b.append(el('span', 'name', g.name)); wahl.append(b); }
+  reihe.append(knopf('link', 'Abbrechen', null, () => d.close()));
+  d.append(el('p', 'satz', `„${p.title}“ in welcher Gruppe?`), wahl, reihe);
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d); d.showModal();
+}
+function inspiration() {
+  // Die Reihenfolge zum Wischen wird einmal gemischt, damit nicht immer dieselbe Karte oben liegt
+  if (!insp.folge || insp.folge.length !== pool.length) { insp.folge = pool.map((_, n) => n); for (let n = insp.folge.length - 1; n > 0; n--) { const k = Math.floor(Math.random() * (n + 1)); [insp.folge[n], insp.folge[k]] = [insp.folge[k], insp.folge[n]]; } }
+  const kopf = el('div', 'ikopf2'), um = el('div', 'umschalter'), filter = el('div', 'chips ithemen rollt'), teile = [];
+  for (const [wert, name] of [['wisch', 'Wischen'], ['alle', 'Übersicht']]) { const b = knopf('klein', name, null, () => { insp.modus = wert; insp.von = 0; bewege(); zeige(); }); b.setAttribute('aria-pressed', String(insp.modus === wert)); um.append(b); }
+  kopf.append(el('h1', 'gross', 'Inspiration'), um);
+  for (const t of [{ id: null, name: 'Alle' }, ...themen]) { const b = knopf('chip', t.name, null, () => { insp.thema = t.id; insp.i = 0; insp.von = 0; bewege(); zeige(); }); b.setAttribute('aria-pressed', String(insp.thema === t.id)); filter.append(b); }
+  teile.push(kopf, filter);
+  const themaName = id => themen.find(t => t.id === id)?.name || '';
+  if (insp.modus === 'alle') {
+    const gitter = el('div', 'igitter');
+    pool.forEach((p, n) => {
+      if (insp.thema && p.topic !== insp.thema) return;
+      const b = knopf(`ikachel f${n % 6}`, '', null, () => nimm(p)), bild = el('span', 'ibild', p.icon || '');
+      bild.setAttribute('aria-hidden', 'true');
+      b.append(bild, el('span', 'name', p.title), el('span', 'wort', zielText(p)));
+      gitter.append(b);
+    });
+    teile.push(gitter);
+    return setze(...teile);
+  }
+  const reihe = insp.folge.filter(n => !insp.thema || pool[n].topic === insp.thema), anzahl = reihe.length;
+  if (!anzahl) return setze(...teile);
+  insp.i = ((insp.i % anzahl) + anzahl) % anzahl;
+  const nr = reihe[insp.i], p = pool[nr], geh = n => { insp.i += n; insp.von = n; bewege(); zeige(); };
+  const stapel = el('div', 'istapel'), karte = el('div', `ikarte f${nr % 6}` + (insp.von > 0 ? ' von-r' : insp.von < 0 ? ' von-l' : '')), bild = el('div', 'ibild', p.icon || ''), tun = el('div', 'iwahl');
+  bild.setAttribute('aria-hidden', 'true'); insp.von = 0;
+  karte.append(el('div', 'ithema', themaName(p.topic)), bild, el('h2', 'ititel', p.title), el('p', 'wort', zielText(p)));
+  // Wischen: Die Karte folgt dem Finger und kippt leicht. Weit genug gezogen kommt die nächste, sonst federt sie zurück.
+  let x0 = null, y0 = 0, dx = 0, quer = false;
+  karte.addEventListener('pointerdown', ev => { if (ev.pointerType === 'mouse' && ev.button) return; x0 = ev.clientX; y0 = ev.clientY; dx = 0; quer = false; });
+  karte.addEventListener('pointermove', ev => {
+    if (x0 === null) return;
+    dx = ev.clientX - x0;
+    if (!quer) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(ev.clientY - y0)) return; quer = true; karte.setPointerCapture(ev.pointerId); karte.classList.add('zieht'); }
+    karte.style.transform = `translateX(${dx}px) rotate(${dx / 22}deg)`;
+  });
+  const los = () => {
+    if (x0 === null) return;
+    x0 = null; karte.classList.remove('zieht');
+    if (quer && Math.abs(dx) > 70) return geh(dx < 0 ? 1 : -1);
+    karte.style.transform = '';
+  };
+  karte.addEventListener('pointerup', los); karte.addEventListener('pointercancel', los);
+  const zurueck = knopf('rund', '‹', null, () => geh(-1)), vor = knopf('rund', '›', null, () => geh(1));
+  zurueck.setAttribute('aria-label', 'Vorherige Challenge'); vor.setAttribute('aria-label', 'Nächste Challenge');
+  tun.append(zurueck, knopf('haken', 'Nehmen', 'plus', () => nimm(p)), vor);
+  stapel.append(karte);
+  teile.push(stapel, tun, el('p', 'wort izahl', `${insp.i + 1} von ${anzahl}`));
+  setze(...teile);
+}
+// Am Rechner blättern die Pfeiltasten durch die Karten
+addEventListener('keydown', ev => {
+  if (location.hash !== '#inspiration' || insp.modus !== 'wisch' || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+  if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+  ev.preventDefault(); insp.i += ev.key === 'ArrowRight' ? 1 : -1; insp.von = ev.key === 'ArrowRight' ? 1 : -1; bewege(); zeige();
+});
+const SEITEN = { heute, gruppen, inspiration, profil };
 let zeigNr = 0;
 function zeige() {
   zeigNr++;

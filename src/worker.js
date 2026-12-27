@@ -1,4 +1,4 @@
-import { POOL } from './pool.js';
+import { POOL, THEMEN } from './pool.js';
 import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeldung.js';
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
@@ -44,7 +44,7 @@ export async function api(req, env, ctx) {
     try { db = (await env.DB.prepare('SELECT 1 AS ok').first('ok')) === 1; } catch (_) {}
     return json({ ok: true, db });
   }
-  if (pathname === '/api/pool' && m === 'GET') return json({ pool: POOL });
+  if (pathname === '/api/pool' && m === 'GET') return json({ pool: POOL, topics: THEMEN });
 
   // Anmeldung über Google und Apple. Der Rückruf von Apple ist ein POST von dessen Seite, ihn schützt der Zustands-Keks.
   let o;
