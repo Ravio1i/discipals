@@ -101,10 +101,13 @@ export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date
   if (!Number.isInteger(versatz) || versatz < -120 || versatz > 24) throw new Fehler(422, 'field_invalid', 'Der Zeitraum passt nicht.');
   const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt)), z = zeitraum(rhythmus(g), tag, versatz);
   const dabei = heute(g.timezone, new Date(g.joined_at));
-  const [zeilen, eigene, mengen] = await zusammen(db,
+  const [zeilen, eigene, mengen, ideen, stimmen] = await zusammen(db,
     db.prepare('SELECT * FROM challenges WHERE group_id=? AND start_day<=? ORDER BY start_day, created_at').bind(groupId, z.end),
     db.prepare('SELECT challenge_id, day, slip FROM checkins WHERE group_id=? AND user_id=?').bind(groupId, userId),
-    db.prepare('SELECT challenge_id, COUNT(*) AS n FROM checkins WHERE group_id=? GROUP BY challenge_id').bind(groupId));
+    db.prepare('SELECT challenge_id, COUNT(*) AS n FROM checkins WHERE group_id=? GROUP BY challenge_id').bind(groupId),
+    db.prepare('SELECT s.*, u.name AS von FROM suggestions s LEFT JOIN users u ON u.id=s.created_by WHERE s.group_id=? AND s.start_day<=? ORDER BY s.start_day, s.created_at').bind(groupId, z.end),
+    // Gezählt werden nur Stimmen von Leuten, die noch in der Gruppe sind
+    db.prepare('SELECT v.suggestion_id, v.user_id, u.name FROM suggestion_votes v JOIN suggestions s ON s.id=v.suggestion_id JOIN members m ON m.group_id=s.group_id AND m.user_id=v.user_id JOIN users u ON u.id=v.user_id WHERE s.group_id=? ORDER BY v.created_at, v.rowid').bind(groupId));
   const cs = zeilen.map(lies).filter(c => plus(c.startDay, c.days - 1) >= z.start), menge = new Map(mengen.map(e => [e.challenge_id, e.n]));
   const challenges = [];
   for (const c of cs) {
@@ -112,7 +115,9 @@ export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date
     const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? (meine.get(t) ? 'x' : '1') : t < dabei ? '-' : '0'; }).join('');
     challenges.push({ id: c.id, title: c.title, unit: c.unit, kind: c.kind, color: c.color, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
   }
-  return { offset: versatz, start: z.start, end: z.end, today: tag, state: z.start > tag ? 'upcoming' : z.end < tag ? 'done' : 'running', can: rechte(g), challenges };
+  // Vorschläge stehen in jedem Zeitraum, den sie berühren, solange ihre Zeit nicht vorbei ist
+  const suggestions = ideen.filter(v => { const e = plus(v.start_day, v.days - 1); return e >= z.start && e >= tag; }).map(v => vorschlagZeile(v, stimmen, userId, g));
+  return { offset: versatz, start: z.start, end: z.end, today: tag, state: z.start > tag ? 'upcoming' : z.end < tag ? 'done' : 'running', can: rechte(g), challenges, suggestions };
 }
 export async function benenneUm(db, userId, groupId, eingabe) {
   await mitRecht(db, userId, groupId, 'edit');
@@ -187,6 +192,8 @@ export async function verlasse(db, userId, groupId) {
     db.prepare('DELETE FROM checkins WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?)').bind(groupId),
     db.prepare('DELETE FROM notifications WHERE group_id=?').bind(groupId),
+    db.prepare('DELETE FROM suggestion_votes WHERE suggestion_id IN (SELECT id FROM suggestions WHERE group_id=?)').bind(groupId),
+    db.prepare('DELETE FROM suggestions WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM challenges WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM members WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM groups WHERE id=?').bind(groupId),
@@ -224,6 +231,26 @@ export async function loesche(db, userId, challengeId) {
 const VORAUS = 12;
 export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date.now()) {
   const g = await mitRecht(db, userId, groupId, 'edit');
+  const { c, vorlage } = entwurf(g, eingabe, jetzt);
+  // Dieselbe Challenge gibt es in einem Zeitraum nur einmal, sonst steht sie nach einem doppelten Tipp zweimal da. Andere dürfen sich überschneiden.
+  const ende = plus(c.startDay, c.days - 1);
+  const nebenan = (await db.prepare('SELECT template, title, start_day, days, color FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
+    .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
+  const gleiche = nebenan.find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
+  if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
+  // Die Farbe bleibt für immer bei der Challenge. Genommen wird die, die im selben Zeitraum der Gruppe am seltensten vorkommt.
+  // Bei Gleichstand zählt, was in den anderen Gruppen der Person gerade läuft, damit sich auf ihrer Heute-Seite möglichst nichts gleicht.
+  const sonst = (await db.prepare('SELECT c.start_day, c.days, c.color FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE m.user_id=? AND c.group_id<>? AND c.start_day<=?').bind(userId, groupId, ende).all()).results
+    .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
+  const oft = Array.from({ length: FARBEN }, (_, f) => 100 * nebenan.filter(a => a.color === f).length + sonst.filter(a => a.color === f).length);
+  c.color = oft.indexOf(Math.min(...oft));
+  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color).run();
+  return c;
+}
+// Prüft die Eingabe für eine Challenge und rechnet Starttag und Dauer aus. Gilt für das Starten und für Vorschläge.
+function entwurf(g, eingabe, jetzt) {
+  const groupId = g.id;
   const vorlage = eingabe?.template == null ? null : POOL.find(p => p.id === eingabe.template);
   if (eingabe?.template != null && !vorlage) throw new Fehler(422, 'template_unknown', 'Diese Challenge gibt es im Pool nicht.');
   const jetztTag = heute(g.timezone, new Date(jetzt));
@@ -248,20 +275,58 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
   // Etwas lassen hat keine Zahl und kein Foto
   if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false });
   if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
-  // Dieselbe Challenge gibt es in einem Zeitraum nur einmal, sonst steht sie nach einem doppelten Tipp zweimal da. Andere dürfen sich überschneiden.
+  return { c, vorlage };
+}
+
+// Vorschläge: Jedes Mitglied schlägt eine Challenge für eine Zeit vor, die anderen stimmen dafür.
+// Die Stimmen entscheiden nichts von selbst. Zur Challenge macht den Vorschlag, wer in der Gruppe Challenges starten darf.
+const VORSCHLAEGE = 20;
+const vorschlagZeile = (v, stimmen, userId, g) => ({
+  id: v.id, title: v.title, kind: v.kind, startDay: v.start_day, endDay: plus(v.start_day, v.days - 1), days: v.days, by: v.von ?? '', own: v.created_by === userId,
+  votes: stimmen.filter(x => x.suggestion_id === v.id).map(x => x.name), voted: stimmen.some(x => x.suggestion_id === v.id && x.user_id === userId),
+  can: { start: rechte(g).edit, drop: rechte(g).edit || v.created_by === userId },
+});
+async function meinVorschlag(db, userId, id) {
+  const v = await db.prepare('SELECT s.* FROM suggestions s JOIN members m ON m.group_id=s.group_id AND m.user_id=? WHERE s.id=?').bind(userId, id).first();
+  if (!v) throw new Fehler(404, 'suggestion_not_found', 'Diesen Vorschlag gibt es nicht mehr.');
+  return v;
+}
+export async function schlageVor(db, userId, groupId, eingabe, jetzt = Date.now()) {
+  const g = await mitglied(db, userId, groupId), { c, vorlage } = entwurf(g, eingabe, jetzt), tag = heute(g.timezone, new Date(jetzt));
+  if (c.startDay < tag) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
   const ende = plus(c.startDay, c.days - 1);
-  const nebenan = (await db.prepare('SELECT template, title, start_day, days, color FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
-    .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
-  const gleiche = nebenan.find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
-  if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
-  // Die Farbe bleibt für immer bei der Challenge. Genommen wird die, die im selben Zeitraum der Gruppe am seltensten vorkommt.
-  // Bei Gleichstand zählt, was in den anderen Gruppen der Person gerade läuft, damit sich auf ihrer Heute-Seite möglichst nichts gleicht.
-  const sonst = (await db.prepare('SELECT c.start_day, c.days, c.color FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE m.user_id=? AND c.group_id<>? AND c.start_day<=?').bind(userId, groupId, ende).all()).results
-    .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
-  const oft = Array.from({ length: FARBEN }, (_, f) => 100 * nebenan.filter(a => a.color === f).length + sonst.filter(a => a.color === f).length);
-  c.color = oft.indexOf(Math.min(...oft));
-  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color).run();
+  const offen = (await db.prepare('SELECT title, start_day, days FROM suggestions WHERE group_id=?').bind(groupId).all()).results.filter(a => plus(a.start_day, a.days - 1) >= tag);
+  if (offen.some(a => a.start_day <= ende && plus(a.start_day, a.days - 1) >= c.startDay && a.title.toLowerCase() === c.title.toLowerCase())) throw new Fehler(409, 'suggestion_duplicate', `${c.title} ist für die Zeit schon vorgeschlagen.`);
+  if (offen.length >= VORSCHLAEGE) throw new Fehler(409, 'suggestions_full', 'Es gibt schon sehr viele Vorschläge. Erst abstimmen, dann weiter.');
+  const spec = { ...(vorlage ? { template: vorlage.id } : {}), title: c.title, unit: c.unit, startAmount: c.startAmount, step: c.step, needsPhoto: c.needsPhoto, teasing: c.teasing, kind: c.kind };
+  await db.batch([
+    db.prepare('INSERT INTO suggestions(id, group_id, created_by, created_at, title, kind, start_day, days, spec) VALUES(?,?,?,?,?,?,?,?,?)').bind(c.id, groupId, userId, jetzt, c.title, c.kind, c.startDay, c.days, JSON.stringify(spec)),
+    db.prepare('INSERT INTO suggestion_votes(suggestion_id, user_id, created_at) VALUES(?,?,?)').bind(c.id, userId, jetzt),
+  ]);
+  return { id: c.id, title: c.title, kind: c.kind, startDay: c.startDay, endDay: ende, days: c.days };
+}
+// Dafür sein oder die Stimme zurücknehmen
+export async function stimme(db, userId, id, dafuer, jetzt = Date.now()) {
+  await meinVorschlag(db, userId, id);
+  await (dafuer ? db.prepare('INSERT OR IGNORE INTO suggestion_votes(suggestion_id, user_id, created_at) VALUES(?,?,?)').bind(id, userId, jetzt)
+    : db.prepare('DELETE FROM suggestion_votes WHERE suggestion_id=? AND user_id=?').bind(id, userId)).run();
+  return { id, voted: !!dafuer };
+}
+const vorschlagWeg = (db, id) => [db.prepare('DELETE FROM suggestion_votes WHERE suggestion_id=?').bind(id), db.prepare('DELETE FROM suggestions WHERE id=?').bind(id)];
+// Zurückziehen darf, wer vorgeschlagen hat, und wer Challenges starten darf
+export async function verwirf(db, userId, id) {
+  const v = await meinVorschlag(db, userId, id);
+  if (v.created_by !== userId) await mitRecht(db, userId, v.group_id, 'edit');
+  await db.batch(vorschlagWeg(db, id));
+  return { dropped: true };
+}
+// Aus dem Vorschlag wird die Challenge. Hat die Zeit schon begonnen, läuft sie von heute bis zum vorgeschlagenen Ende.
+export async function nimmAn(db, userId, id, jetzt = Date.now()) {
+  const v = await meinVorschlag(db, userId, id), g = await mitRecht(db, userId, v.group_id, 'edit'), tag = heute(g.timezone, new Date(jetzt));
+  const ende = plus(v.start_day, v.days - 1), start = v.start_day < tag ? tag : v.start_day;
+  if (ende < tag) throw new Fehler(409, 'suggestion_over', 'Die Zeit für diesen Vorschlag ist vorbei.');
+  const c = await starteChallenge(db, userId, v.group_id, { ...JSON.parse(v.spec), startDay: start, days: abstand(start, ende) + 1 }, jetzt);
+  await db.batch(vorschlagWeg(db, id));
   return c;
 }
 
