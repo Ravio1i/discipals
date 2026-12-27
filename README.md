@@ -1,79 +1,77 @@
 # Discipals
 
-[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](LICENSE) [![Sponsern](https://img.shields.io/badge/Sponsern-GitHub-ea4aaa)](https://github.com/sponsors/Ravio1i)
+[![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue)](LICENSE) [![Sponsor](https://img.shields.io/badge/sponsor-GitHub-ea4aaa)](https://github.com/sponsors/Ravio1i)
 
-*Challenges with friends: groups, streaks and cheeky reminders. An installable web app on Cloudflare Workers, in German.*
+Challenges with friends: one group, one period (usually a month), check in every day. With streaks, photos and cheeky reminders. An installable web app on Cloudflare Workers. The app itself is in German.
 
-Challenges mit Freunden: eine Gruppe, ein Zeitraum (meist ein Monat), jeden Tag abhaken. Mit Streaks, Fotos und frechen Erinnerungen.
+## Status
 
-## Stand
+The core works locally: create a group, join via link, start a challenge from the pool, check in with a comment or photo, undo, several groups on the Today page, the group's photos, the streak calendar in the profile, the monthly calendar of each group (me or everyone), challenges with your own settings, managing groups like in a chat group (admins, removing people, choosing who may invite and edit, renaming, new invitation link, leaving, ending a challenge; entries stay when someone leaves), a start page for visitors who are not signed in, sign-in (email code, passkey, Google, Apple) and reminders via Web Push with teasing, plus a reminder at 8 pm for everyone who still has something open (cron, hourly). Google, Apple and email delivery have only been tested against mocked providers, never against the real ones. Without signing in, the app shows sample data.
 
-Der Kern läuft lokal: Gruppe anlegen, per Link beitreten, Challenge aus dem Pool starten, abhaken mit Kommentar oder Foto, zurücknehmen, mehrere Gruppen auf der Heute-Seite, Fotos der Gruppe, der Streak-Kalender im Profil, der Monatskalender jeder Gruppe (ich oder alle), Challenges mit eigenen Angaben, Gruppen verwalten wie in einer Chat-Gruppe (Admins, Leute entfernen, einstellen, wer einladen und bearbeiten darf, umbenennen, neuer Einladungslink, verlassen, Challenge beenden; Einträge bleiben, wenn jemand geht), eine Startseite für Besucher ohne Anmeldung, die Anmeldung (E-Mail-Code, Passkey, Google, Apple) und Erinnerungen per Web Push mit Necken, dazu um 20 Uhr eine Erinnerung an alle, denen noch etwas fehlt (Cron, stündlich). Google, Apple und der Mailversand sind nur gegen nachgebaute Anbieter getestet, noch nie gegen die echten. Ohne Anmeldung zeigt die App Beispieldaten.
+- `src/worker.js`: the API under `/api/`, session via cookie, writes only from its own site
+- `src/anmeldung.js`: sign-in by email code (six digits, ten minutes, five attempts, limits per address and IP) and sessions
+- `src/passkey.js`, `src/oidc.js`: passkey as well as Google and Apple
+- `src/push.js`: Web Push. When someone checks in, everyone still missing gets a quip; plus one nudge per person per day. The push is empty, the device fetches the text itself
+- `src/kern.js`: groups, invitations, challenges, check-ins and the Today page
+- `src/tage.js`: calculating with days: goal of the day, streak, record, levels for the streak calendar
+- `src/pool.js`: ready-made challenges to choose from
+- `migrations/`: database schema (D1). Everything belongs to a group so the database can be split later
+- `public/`: the installable web app without a build step
+- `test/`: tests with `node --test` against a real in-memory SQLite database
 
-- `src/worker.js`: die API unter `/api/`, Sitzung per Cookie, Schreiben nur von der eigenen Seite
-- `src/anmeldung.js`: Anmeldung per E-Mail-Code (sechs Ziffern, zehn Minuten, fünf Versuche, Grenzen je Adresse und IP) und Sitzungen
-- `src/passkey.js`, `src/oidc.js`: Passkey sowie Google und Apple
-- `src/push.js`: Web Push. Hakt jemand ab, bekommen alle, die noch fehlen, einen Spruch; dazu Anstupsen einmal pro Person und Tag. Der Push ist leer, den Text holt sich das Gerät selbst ab
-- `src/kern.js`: Gruppen, Einladungen, Challenges, Abhaken und die Heute-Seite
-- `src/tage.js`: Rechnen mit Tagen: Ziel des Tages, Serie, Rekord, Stufen für den Streak-Kalender
-- `src/pool.js`: fertige Challenges zum Aussuchen
-- `migrations/`: Datenbankschema (D1). Alles hängt an einer Gruppe, damit sich die Datenbank später aufteilen lässt
-- `public/`: die installierbare Web-App ohne Build-Schritt
-- `test/`: Tests mit `node --test` gegen eine echte SQLite-Datenbank im Speicher
-
-## Lokal starten
+## Running it locally
 
 ```bash
 npm ci
 npm run migrate:local
-printf 'MAIL_MODE=log\nAUTH_SECRET=%s\n' "$(openssl rand -hex 32)" > .dev.vars   # lokal steht der Anmeldecode gleich im Formular
+printf 'MAIL_MODE=log\nAUTH_SECRET=%s\n' "$(openssl rand -hex 32)" > .dev.vars   # locally the sign-in code is filled into the form
 npm run dev        # http://localhost:8787
 npm test
 ```
 
-## Versionen und Deployments
+## Versions and deployments
 
-| Umgebung | Adresse | Was dort läuft |
+| Environment | Address | What runs there |
 |---|---|---|
-| dev | https://dev.discipals.app | jeder Merge auf `main`, sofort |
-| prod | https://discipals.app | nur Versionen `vX.Y.Z` |
+| dev | https://dev.discipals.app | every merge to `main`, immediately |
+| prod | https://discipals.app | only versions `vX.Y.Z` |
 
-- Gearbeitet wird auf Branches, nach `main` geht es per Pull Request mit Squash-Merge. Der Titel ist ein Conventional Commit, daraus entsteht die Version: `feat:` hebt die mittlere Stelle an, `fix:` die letzte, `docs:`, `chore:`, `infra:` und die übrigen keine. Bis 1.0 hebt auch ein Bruch (`feat!:`) nur die mittlere an.
-- Release: Actions > `release` > Run workflow. Das setzt den Tag und schreibt die Release-Notizen. Mit `dry_run` zeigt es nur die nächste Version.
-- Auf Produktion geht ein Release erst, wenn die Repo-Variable `PROD_ENABLED` auf `true` steht.
-- Zurückrollen: Actions > `deploy` > `prod` mit einer älteren Version. Die Datenbank geht dabei nicht zurück, Migrationen dürfen deshalb nur ergänzen.
-- Welche Version läuft, steht unter `/version.json`.
+- Work happens on branches and reaches `main` through a squash-merged pull request. The title is a Conventional Commit in English and determines the version: `feat:` raises the middle number, `fix:` the last one, `docs:`, `chore:`, `infra:` and the others none. Until 1.0, a breaking change (`feat!:`) also only raises the middle number.
+- Release: Actions > `release` > Run workflow. This sets the tag and writes the release notes. With `dry_run` it only shows the next version.
+- A release only goes to production once the repository variable `PROD_ENABLED` is set to `true`.
+- Rolling back: Actions > `deploy` > `prod` with an older version. The database is not rolled back, so migrations may only add things.
+- The running version is shown at `/version.json`.
 
-### Einrichtung
+### Setup
 
-Dev und Produktion haben eigene Worker, Datenbanken und Geheimnisse, alles mit EU-Vorgabe im Cloudflare-Konto "discipals".
+Dev and production have their own Workers, databases and secrets, all restricted to the EU in the "discipals" Cloudflare account.
 
-1. Repo-Secret `CLOUDFLARE_API_TOKEN`: ein Token nur für dieses Konto mit den Rechten Workers Editor und D1 Write sowie für die Zone discipals.app Workers Routes Write. Workers Editor legt keine neuen Worker an, beide gibt es schon
-2. Secrets je Umgebung, siehe unten. `AUTH_SECRET` ist in dev und prod gesetzt
-3. Settings > General > Pull Requests: beim Squash-Merge "Pull request title" als Vorgabe wählen, sonst nimmt GitHub bei nur einem Commit dessen Titel
-4. Fotos: je Umgebung ein Speicher in der EU, `discipals-dev-fotos` und `discipals-fotos`
+1. Repository secret `CLOUDFLARE_API_TOKEN`: a token for this account only, with the permissions Workers Editor and D1 Write, plus Workers Routes Write for the zone discipals.app. Workers Editor cannot create new Workers, both already exist
+2. Secrets per environment, see below. `AUTH_SECRET` is set in dev and prod
+3. Settings > General > Pull Requests: choose "Pull request title" as the default for squash merges, otherwise GitHub uses the commit's own title when there is only one commit
+4. Photos: one bucket per environment in the EU, `discipals-dev-fotos` and `discipals-fotos`
 
-## Als Nächstes
+## Next
 
-1. Push und Login-Mail auf echten Geräten prüfen
+1. Check push and the sign-in email on real devices
 
-## Secrets je Umgebung
+## Secrets per environment
 
-Mit `npx wrangler secret put <NAME> --env dev` (oder `prod`). Fehlt eine Gruppe, ist nur dieser Weg aus.
+With `npx wrangler secret put <NAME> --env dev` (or `prod`). If a group is missing, only that feature is off.
 
-- `AUTH_SECRET`: mindestens 32 Zeichen
-- Mailversand (Scaleway Transactional Email): `SCW_SECRET_KEY`, `SCW_PROJECT_ID`, `MAIL_FROM` (Adresse einer bei Scaleway geprüften Domain, z. B. `login@discipals.app`)
+- `AUTH_SECRET`: at least 32 characters
+- Email delivery (Scaleway Transactional Email): `SCW_SECRET_KEY`, `SCW_PROJECT_ID`, `MAIL_FROM` (an address on a domain verified with Scaleway, e.g. `login@discipals.app`)
 - Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 - Apple: `APPLE_SERVICES_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`
 
-Das Schlüsselpaar für Web Push legt die App beim ersten Gebrauch selbst in der Datenbank an.
+The app creates the key pair for Web Push in the database itself on first use.
 
-Schrift: Sora unter der SIL Open Font License (siehe `licenses/`).
+Font: Sora under the SIL Open Font License (see `licenses/`).
 
-## Mitmachen
+## Contributing
 
-Fragen und Ideen gehören in die [Discussions](https://github.com/Ravio1i/discipals/discussions), Fehler in die [Issues](https://github.com/Ravio1i/discipals/issues/new/choose). Wie du mitentwickelst, steht in [CONTRIBUTING.md](CONTRIBUTING.md), der Umgang miteinander im [Verhaltenskodex](CODE_OF_CONDUCT.md). Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md). Wenn dir die App hilft, freue ich mich über [Unterstützung](https://github.com/sponsors/Ravio1i).
+Questions and ideas belong in the [Discussions](https://github.com/Ravio1i/discipals/discussions), bugs in the [Issues](https://github.com/Ravio1i/discipals/issues/new/choose). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help with development, the [Code of Conduct](CODE_OF_CONDUCT.md) how we treat each other. Please report security vulnerabilities privately, see [SECURITY.md](SECURITY.md). If the app helps you, I appreciate your [support](https://github.com/sponsors/Ravio1i).
 
-## Lizenz
+## Licence
 
-Copyright 2026 Luka (@Ravio1i) und Beitragende. [AGPL-3.0-only](LICENSE). Die Lizenz gibt kein Recht, unter dem Namen dieser App aufzutreten. Die Schrift Sora steht unter der SIL Open Font License (`licenses/Sora-OFL.txt`).
+Copyright 2026 Luka (@Ravio1i) and contributors. [AGPL-3.0-only](LICENSE). The licence does not grant any right to use the name of this app. The font Sora is licensed under the SIL Open Font License (`licenses/Sora-OFL.txt`).
