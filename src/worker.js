@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -143,7 +143,7 @@ export async function api(req, env, ctx) {
     }
   }
   // Solange der Fotospeicher in einer Umgebung fehlt, gibt es dort keine Fotos
-  if (!env.FOTOS && /^\/api\/(challenges\/[\w-]+\/photo|photos\/.+)$/.test(pathname)) throw new Fehler(503, 'photos_unavailable', 'Fotos gehen hier noch nicht.');
+  if (!env.FOTOS && /^\/api\/(challenges\/[\w-]+\/photo|photos\/.+|groups\/[\w-]+\/image)$/.test(pathname)) throw new Fehler(503, 'photos_unavailable', 'Fotos gehen hier noch nicht.');
   // Foto hochladen hakt zugleich ab. Das Gerät verkleinert vorher und schickt ein JPEG.
   if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/photo$/)) && m === 'PUT') {
     if (req.headers.get('content-type') !== 'image/jpeg') throw new Fehler(415, 'jpeg_required', 'Bitte ein JPEG senden.');
@@ -163,6 +163,32 @@ export async function api(req, env, ctx) {
     const o = await env.FOTOS.get(await darfFoto(db, ich, decodeURIComponent(t[1])));
     if (!o) throw new Fehler(404, 'photo_not_found', 'Dieses Foto gibt es nicht.');
     return new Response(o.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+  }
+  // Bild der Gruppe: wie die Fotos vom Gerät verkleinert, als JPEG, nur für Mitglieder
+  if (t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/image$/)) {
+    if (m === 'GET') {
+      const o = await env.FOTOS.get(await bildVon(db, ich, t[1]));
+      if (!o) throw new Fehler(404, 'image_not_found', 'Dieses Bild gibt es nicht.');
+      return new Response(o.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+    }
+    if (m === 'PUT') {
+      if (req.headers.get('content-type') !== 'image/jpeg') throw new Fehler(415, 'jpeg_required', 'Bitte ein JPEG senden.');
+      if (+req.headers.get('content-length') > FOTO_MAX) throw new Fehler(413, 'photo_too_large', 'Das Foto ist zu groß.');
+      const bild = new Uint8Array(await req.arrayBuffer());
+      if (bild.length > FOTO_MAX) throw new Fehler(413, 'photo_too_large', 'Das Foto ist zu groß.');
+      if (bild.length < 4 || bild[0] !== 0xff || bild[1] !== 0xd8 || bild[2] !== 0xff) throw new Fehler(422, 'photo_invalid', 'Das ist kein JPEG.');
+      const key = await bildPlatz(db, ich, t[1]);
+      await env.FOTOS.put(key, bild, { httpMetadata: { contentType: 'image/jpeg' } });
+      let r;
+      try { r = await setzeBild(db, ich, t[1], key); } catch (e) { await env.FOTOS.delete(key); throw e; }
+      if (r.replaced) await env.FOTOS.delete(r.replaced);
+      return json({ id: r.id, image: r.image });
+    }
+    if (m === 'DELETE') {
+      const r = await setzeBild(db, ich, t[1], null);
+      if (r.replaced) await env.FOTOS.delete(r.replaced);
+      return json({ id: r.id, image: null });
+    }
   }
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/photos$/)) && m === 'GET') return json(await fotos(db, ich, t[1]));
   return fehler(404, 'not_found', 'Diese Adresse gibt es nicht.');

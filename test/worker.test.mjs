@@ -166,3 +166,50 @@ test('ohne Fotospeicher antworten die Foto-Adressen mit 503, der Rest läuft', a
   assert.equal((await ruf('GET', '/api/today', ohne)).status, 200);
   assert.equal((await ruf('DELETE', `/api/challenges/${c.id}/checkin`, ohne)).status, 200);
 });
+
+test('das Gruppenbild setzt, wechselt und entfernt, wer bearbeiten darf, und nur Mitglieder sehen es', async () => {
+  const { ruf, lager, g } = await mitFoto(), pfad = `/api/groups/${g.id}/image`, bild = (keks, body = JPEG, typ = 'image/jpeg') => ruf('PUT', pfad, { body, typ, keks });
+  assert.equal((await (await ruf('GET', '/api/today')).json()).groups[0].image, null);
+  assert.deepEqual(await code(await ruf('GET', pfad)), [404, 'image_not_found']);
+  // Falsches kommt nicht in den Speicher
+  assert.deepEqual(await code(await bild('geheim', JPEG, 'image/png')), [415, 'jpeg_required']);
+  assert.deepEqual(await code(await bild('geheim', new Uint8Array([1, 2, 3, 4]))), [422, 'photo_invalid']);
+  assert.deepEqual(await code(await bild('f')), [404, 'group_not_found']);
+  assert.equal(lager.size, 0);
+  const a = await (await bild('geheim')).json();
+  assert.ok(a.image && !a.image.includes('/'));
+  assert.equal(lager.size, 1);
+  // Die Marke steht bei Heute und in der Gruppe, der Schlüssel nirgends
+  assert.equal((await (await ruf('GET', '/api/today')).json()).groups[0].image, a.image);
+  assert.equal((await (await ruf('GET', `/api/groups/${g.id}`, { keks: 'm' })).json()).image, a.image);
+  const r = await ruf('GET', pfad, { keks: 'm' });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg'); assert.match(r.headers.get('cache-control'), /private/);
+  assert.deepEqual(await code(await ruf('GET', pfad, { keks: 'f' })), [404, 'image_not_found']);
+  assert.equal((await ruf('GET', pfad, { keks: null })).status, 401);
+  // Wechseln räumt das alte Bild weg
+  const b = await (await bild('m')).json();
+  assert.notEqual(b.image, a.image); assert.equal(lager.size, 1);
+  // Dürfen nur Admins bearbeiten, kommt ein Mitglied nicht mehr dran
+  await ruf('PUT', `/api/groups/${g.id}`, { body: { editBy: 'admins' } });
+  assert.deepEqual(await code(await bild('m')), [403, 'admin_only']);
+  assert.deepEqual(await code(await ruf('DELETE', pfad, { keks: 'm' })), [403, 'admin_only']);
+  assert.equal(lager.size, 1);
+  assert.equal((await (await ruf('DELETE', pfad)).json()).image, null);
+  assert.equal(lager.size, 0);
+  assert.deepEqual(await code(await ruf('GET', pfad)), [404, 'image_not_found']);
+});
+
+test('mit der Gruppe verschwindet auch ihr Bild aus dem Speicher', async () => {
+  const { ruf, lager, g } = await mitFoto();
+  await ruf('PUT', `/api/groups/${g.id}/image`, { body: JPEG, typ: 'image/jpeg' });
+  assert.equal(lager.size, 1);
+  await ruf('DELETE', `/api/groups/${g.id}/membership`, { keks: 'm' });
+  assert.equal(lager.size, 1);
+  assert.deepEqual(await (await ruf('DELETE', `/api/groups/${g.id}/membership`)).json(), { left: true, deleted: true });
+  assert.equal(lager.size, 0);
+});
+
+test('ohne Fotospeicher antwortet auch das Gruppenbild mit 503', async () => {
+  const { ruf, g } = await mitFoto();
+  assert.deepEqual(await code(await ruf('PUT', `/api/groups/${g.id}/image`, { body: JPEG, typ: 'image/jpeg', env: { FOTOS: undefined } })), [503, 'photos_unavailable']);
+});

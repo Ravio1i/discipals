@@ -30,7 +30,7 @@ const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit
 const zusammen = async (db, ...abfragen) => (await db.batch(abfragen)).map(r => r.results);
 
 async function mitglied(db, userId, groupId) {
-  const g = await db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role, m.joined_at FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
+  const g = await db.prepare('SELECT g.id, g.name, g.image_key, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role, m.joined_at FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?').bind(groupId, userId).first();
   // Wer nicht dazugehört, erfährt nicht, ob es die Gruppe gibt
   if (!g) throw new Fehler(404, 'group_not_found', 'Diese Gruppe gibt es nicht.');
   return g;
@@ -88,7 +88,7 @@ export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
   const laeuft = cs.filter(c => zustand(c) === 'running').at(-1);
   const seit = p => { const n = laeuft && tagNr(laeuft, heute(g.timezone, new Date(p.joined_at))); return n > 1 ? { day: n, title: laeuft.title } : null; };
   return {
-    id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
+    id: g.id, name: g.name, image: bildMarke(g.image_key), inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
     members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n, since: seit(p) })),
     period: { kind: g.period, days: g.period_days },
     challenges: cs.map(c => ({ id: c.id, title: c.title, kind: c.kind, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
@@ -166,6 +166,26 @@ export async function entferne(db, userId, groupId, zielId) {
   ]);
   return { removed: true };
 }
+// Bild der Gruppe. Nach außen geht nie der Schlüssel, nur eine Marke, die sich mit jedem neuen Bild ändert (für den Zwischenspeicher im Browser).
+const bildMarke = key => key ? key.slice(key.lastIndexOf('/') + 1) : null;
+// Wohin ein neues Bild gehört. Setzen und entfernen darf, wer die Gruppe bearbeiten darf.
+export async function bildPlatz(db, userId, groupId) {
+  await mitRecht(db, userId, groupId, 'edit');
+  return `g/${groupId}/bild/${zufall()}`;
+}
+// Bild setzen (key) oder entfernen (null). replaced ist das alte Bild, das aus dem Speicher muss.
+export async function setzeBild(db, userId, groupId, key) {
+  const g = await mitRecht(db, userId, groupId, 'edit'), vorn = `g/${groupId}/bild/`;
+  if (key != null && !(typeof key === 'string' && key.startsWith(vorn) && /^[\w-]{1,40}$/.test(key.slice(vorn.length)))) throw new Fehler(422, 'field_invalid', 'Das Bild passt nicht.');
+  await db.prepare('UPDATE groups SET image_key=? WHERE id=?').bind(key ?? null, groupId).run();
+  return { id: groupId, image: bildMarke(key), replaced: g.image_key && g.image_key !== key ? g.image_key : null };
+}
+// Das Bild sehen nur Mitglieder. Für alle anderen gibt es die Gruppe nicht.
+export async function bildVon(db, userId, groupId) {
+  let g; try { g = await mitglied(db, userId, groupId); } catch (_) { throw new Fehler(404, 'image_not_found', 'Dieses Bild gibt es nicht.'); }
+  if (!g.image_key) throw new Fehler(404, 'image_not_found', 'Dieses Bild gibt es nicht.');
+  return g.image_key;
+}
 // Neuer Einladungslink: der alte gilt ab sofort nicht mehr
 export async function neuerLink(db, userId, groupId) {
   await mitRecht(db, userId, groupId, 'invite');
@@ -188,6 +208,7 @@ export async function verlasse(db, userId, groupId) {
     return { left: true, deleted: false, photoKeys: [] };
   }
   const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE group_id=? AND photo_key IS NOT NULL').bind(groupId).all()).results.map(z => z.photo_key);
+  if (g.image_key) photoKeys.push(g.image_key);
   await db.batch([
     db.prepare('DELETE FROM checkins WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?)').bind(groupId),
@@ -369,7 +390,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
   // Alles in einem Gang: meine Gruppen, ihre Leute, ihre Challenges und die Einträge der Challenges, die noch nicht lange vorbei sind.
   const meineGruppen = 'SELECT group_id FROM members WHERE user_id=?1';
   const [gruppen, alleLeute, alleChallenges, eintraege, ichZeile] = await zusammen(db,
-    db.prepare('SELECT g.id, g.name, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?1 ORDER BY m.joined_at').bind(userId),
+    db.prepare('SELECT g.id, g.name, g.image_key, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?1 ORDER BY m.joined_at').bind(userId),
     db.prepare(`SELECT m.group_id, u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id IN (${meineGruppen}) ORDER BY m.joined_at`).bind(userId),
     db.prepare(`SELECT * FROM challenges WHERE group_id IN (${meineGruppen}) ORDER BY start_day, created_at`).bind(userId),
     db.prepare(`SELECT challenge_id, user_id, day, slip, note, photo_key, created_at FROM checkins WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id IN (${meineGruppen}) AND date(start_day, '+' || days || ' days')>=?2) ORDER BY created_at`).bind(userId, plus(heute('UTC', new Date(jetzt)), -3)),
@@ -402,7 +423,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     g.plan = derGruppe.map(c => ({ title: c.title, template: c.template, startDay: c.start_day, endDay: plus(c.start_day, c.days - 1) })).filter(c => c.endDay >= tag);
   }
   challenges.sort((a, b) => a.done - b.done);
-  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: Array.from({ length: VORAUS + 1 }, (_, n) => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length, me: { id: userId, name: ichZeile[0]?.name ?? '' } };
+  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, image: bildMarke(g.image_key), inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: Array.from({ length: VORAUS + 1 }, (_, n) => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length, me: { id: userId, name: ichZeile[0]?.name ?? '' } };
 }
 
 // Streak-Kalender: die letzten Wochen (ab einem Montag) über alle Challenges. Ein Feld wird dunkler, je mehr an dem Tag abgehakt wurde.
