@@ -996,7 +996,7 @@ async function passkeyAnlegen(ich) {
 }
 // Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail. Darunter die anderen Wege.
 // Woher jemand von Google oder Apple zurückkommt, steht in der Adresse und bleibt stehen, bis man die Seite wechselt
-const RUECKKEHR = { failed: 'Das hat nicht geklappt. Versuch es nochmal.', confirm: 'Zu dieser Adresse gibt es schon ein Konto. Melde dich mit dem Code aus der Mail an, dann kannst du den anderen Weg im Profil verbinden.',
+const RUECKKEHR = { failed: 'Das hat nicht geklappt. Versuch es nochmal.',
   connected: 'Verbunden. Damit kannst du dich ab jetzt anmelden.', taken: 'Damit ist schon ein anderes Konto verbunden.', exists: 'Dieser Anbieter ist schon verbunden. Trenne ihn erst.' };
 let zurueckText = '';
 function rueckkehr() {
