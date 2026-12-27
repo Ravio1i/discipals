@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wochentag, plus, abstand, heute, tagNr, ziel, serie, rekord, stufen } from '../src/tage.js';
+import { wochentag, plus, abstand, heute, tagNr, ziel, serie, rekord, stufen, nenne } from '../src/tage.js';
 
 const dez = { startDay: '2026-12-01', days: 31, startAmount: 1, step: 1 };
 
@@ -65,4 +65,14 @@ test('Zeitraum: Kalendermonat oder Abschnitte fester Länge ab dem Anker', async
   assert.deepEqual(zeitraum(r, '2026-12-26'), { start: '2026-12-26', end: '2027-01-08' });
   assert.deepEqual(zeitraum(r, '2027-01-08', 1), { start: '2027-01-09', end: '2027-01-22' });
   assert.deepEqual(zeitraum(r, '2026-12-25'), { start: '2026-12-12', end: '2026-12-25' });
+});
+
+test('was heute zu tun ist, nennt immer die Challenge, auch wenn die Einheit nur Minuten oder Sekunden heißt', () => {
+  assert.equal(nenne({ title: 'Lesen', unit: 'Minuten' }, 15), 'Lesen · 15 Minuten');
+  assert.equal(nenne({ title: 'Plank', unit: 'Sekunden' }, 85), 'Plank · 85 Sekunden');
+  assert.equal(nenne({ title: 'Liegestütze', unit: 'Liegestütze' }, 28), '28 Liegestütze');
+  assert.equal(nenne({ title: 'Treppen', unit: '' }, 4), '4 Treppen');
+  assert.equal(nenne({ title: '10 Seiten lesen', unit: 'Seiten' }, 10), '10 Seiten lesen');
+  assert.equal(nenne({ title: '10.000 Schritte', unit: 'Schritte' }, 10000), '10.000 Schritte');
+  assert.equal(nenne({ title: 'Kalt duschen', unit: '' }, 0), 'Kalt duschen');
 });

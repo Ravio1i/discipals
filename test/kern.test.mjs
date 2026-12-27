@@ -521,3 +521,11 @@ test('eine Challenge kann Monate im Voraus starten oder an frei gewählten Tagen
   assert.deepEqual(plan, [['2027-01-25', '2027-02-07'], ['2027-04-01', '2027-04-30']]);
   await assert.rejects(starteChallenge(db, 'lio', g.id, { template: 'kalt', startDay: '2028-02-01', days: 14 }, am('2026-12-26')), e => e.status === 422);
 });
+
+test('die Heute-Seite liefert zu jeder Challenge einen Text, der sie beim Namen nennt', async () => {
+  const { db, g } = await gruppe(am('2026-12-26'));
+  await starteChallenge(db, 'lio', g.id, { title: 'Lesen', unit: 'Minuten', startAmount: 15, period: 0 }, am('2026-12-26'));
+  await starteChallenge(db, 'lio', g.id, { template: 'liegestuetze', period: 0 }, am('2026-12-26'));
+  const h = await heuteFuer(db, 'lio', am('2026-12-27'));
+  assert.deepEqual(h.challenges.map(c => c.label).sort(), ['2 Liegestütze', 'Lesen · 15 Minuten']);
+});
