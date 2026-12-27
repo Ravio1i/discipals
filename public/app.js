@@ -951,8 +951,10 @@ async function gruppen() {
       for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, () => clearTimeout(uhrwerk));
       b.addEventListener('contextmenu', e => e.preventDefault());
       if (z.stift || z.tab === 'leute' || matchMedia('(min-width:860px)').matches) {
-        const stift = knopf('rund flach stift', '', 'stift', optionen);
-        stift.setAttribute('aria-label', `${x.name} bearbeiten: Leute und Einstellungen`); stift.setAttribute('aria-pressed', String(z.tab === 'leute')); wahl.append(stift);
+        // Der Stift gehört zur gewählten Gruppe: Name und Stift stecken zusammen in einer Pille
+        const stift = knopf('rund flach stift', '', 'stift', optionen), pille = el('span', 'gpille');
+        stift.setAttribute('aria-label', `${x.name} bearbeiten: Leute und Einstellungen`); stift.setAttribute('aria-pressed', String(z.tab === 'leute'));
+        b.replaceWith(pille); pille.append(b, stift);
       }
     }
   }

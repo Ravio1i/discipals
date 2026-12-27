@@ -621,3 +621,9 @@ button:disabled{opacity:.6}
 .gbild.gb-gross{width:72px;height:72px}
 .gbild.gb-leer{display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--akz) 22%,var(--fl));color:var(--akzt);font-size:28px;font-weight:700}
 .gbildzeile .rechte{margin:0}
+
+/* Gewählte Gruppe mit Stift: eine Pille, der Stift sitzt rechts auf ihrer Farbe */
+.gpille{display:inline-flex;align-items:center;flex:none;background:var(--akz);border-radius:19px}
+.gpille .klein{background:transparent;padding-right:6px}
+.gpille .rund.flach.stift{width:38px;height:38px;background:transparent;color:var(--auf);border-radius:0 19px 19px 0;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--auf) 22%,transparent)}
+.gpille .rund.flach.stift[aria-pressed=true]{background:color-mix(in srgb,var(--auf) 16%,transparent);color:var(--auf)}
