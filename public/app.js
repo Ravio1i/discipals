@@ -481,7 +481,7 @@ function tageWahl(g, f, neu) {
 // Neue Challenge in Schritten: Was (aus der Liste oder eine eigene), bei einer eigenen die Art und die Einzelheiten, dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
 function neueChallenge(g, lieber = null) {
-  const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
+  const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, zahl: { auf: false, startAmount: '', step: '0' }, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   const male = () => {
     const teile = [];
@@ -489,7 +489,7 @@ function neueChallenge(g, lieber = null) {
       teile.push(el('p', 'satz', 'Was macht ihr?'));
       for (const [art, titel] of [['streak', 'Etwas tun'], ['anti', 'Etwas lassen']]) {
         const liste = el('div', 'chips');
-        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { e.p = p; e.schritt = 'wann'; male(); }));
+        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { e.p = p; e.zahl = { auf: false, startAmount: String(p.startAmount || ''), step: String(p.step || 0) }; e.schritt = 'wann'; male(); }));
         teile.push(el('div', 'marke oben', titel), liste);
       }
       const reihe = el('div', 'tun'); reihe.append(knopf('leicht', 'Eigene Challenge', 'plus', () => { e.schritt = 'eigen'; male(); }), knopf('link', 'Abbrechen', null, () => d.close()));
@@ -525,7 +525,21 @@ function neueChallenge(g, lieber = null) {
       warn.textContent = !z ? '' : z.doppelt ? `„${e.p.title}“ läuft in der Zeit schon.`
         : z.dazu.length ? `Dann läuft auch ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}.` : '';
       warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
-      const wasGenau = () => { const x = e.eigen; return e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id }; };
+      // Bei einer Challenge aus der Liste sind Zahl und Steigerung nur Vorgaben. Nennt der Name die Zahl selbst („10 Seiten lesen“), bleibt sie fest.
+      const y = e.zahl, wandelbar = !e.p.eigen && e.p.startAmount > 0 && !e.p.title.replace(/[.\s]/g, '').includes(String(e.p.startAmount)), zahlen = el('div', 'zahlen');
+      const geaendert = () => wandelbar && (+y.startAmount !== e.p.startAmount || (+y.step || 0) !== (e.p.step || 0));
+      if (wandelbar && !y.auf) {
+        const zeile = el('div', 'merk');
+        zeile.append(el('span', '', `Start bei ${y.startAmount} ${e.p.unit}${+y.step ? `, jeden Tag ${y.step} mehr` : ''}`), knopf('link', 'Ändern', null, () => { y.auf = true; male(); }));
+        zahlen.append(zeile);
+      } else if (wandelbar) {
+        const paar = el('div', 'paar'), l2 = el('div'), r2 = el('div');
+        const menge = feld(l2, 'Zahl am ersten Tag', 'number', y.startAmount, { min: 1, max: 1000000, inputMode: 'numeric' });
+        const mehr = feld(r2, 'Jeden Tag mehr', 'number', y.step, { min: 0, max: 100000, inputMode: 'numeric' });
+        menge.addEventListener('input', () => { y.startAmount = menge.value; }); mehr.addEventListener('input', () => { y.step = mehr.value; });
+        paar.append(l2, r2); zahlen.append(paar);
+      }
+      const wasGenau = () => { const x = e.eigen; return e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id, ...(geaendert() ? { startAmount: Math.max(1, +y.startAmount || e.p.startAmount), step: +y.step || 0 } : {}) }; };
       const wannGenau = () => f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
@@ -542,7 +556,7 @@ function neueChallenge(g, lieber = null) {
       vor.disabled = !z || z.doppelt || z.startDay < g.today;
       reihe.append(...(g.can.edit ? [ja, vor] : [vor]), knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }));
       teile.push(el('p', 'satz', !z ? `Wann läuft „${e.p.title}“?` : `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : z.startDay === z.endDay ? `am ${kurz(z.startDay)}` : `vom ${spanne(z.startDay, z.endDay)}`} ${g.can.edit ? 'hinzufügen' : 'vorschlagen'}?`),
-        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, ...(f.an ? [tageWahl(g, f, male)] : []), warn, fehler, reihe);
+        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, ...(f.an ? [tageWahl(g, f, male)] : []), ...(wandelbar ? [zahlen] : []), warn, fehler, reihe);
     }
     const links = d.querySelector('.zeiten')?.scrollLeft;
     d.replaceChildren(...teile);

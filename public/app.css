@@ -525,3 +525,5 @@ button:disabled{opacity:.6}
 .itun{display:flex;align-items:center;gap:14px;min-height:44px}
 .itun .wer{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip.dafuer[aria-pressed=true]{background:var(--akz);color:var(--auf)}
+.frage .zahlen{margin:4px 0}
+.frage .zahlen .merk{margin-top:4px;padding:0;font-size:14px}

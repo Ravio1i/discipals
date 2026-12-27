@@ -585,3 +585,18 @@ test('Vorschläge: zurückziehen, verspätet starten und abgelaufene verschwinde
   await k.verlasse(db, 'lio', g.id);
   assert.equal(db.roh.prepare('SELECT COUNT(*) AS n FROM suggestions').get().n + db.roh.prepare('SELECT COUNT(*) AS n FROM suggestion_votes').get().n, 0);
 });
+
+test('eine Challenge aus der Liste lässt sich beim Anlegen und beim Vorschlagen in Zahl und Steigerung anpassen', async () => {
+  const k = await import('../src/kern.js'), jetzt = am('2026-12-27');
+  const { db, g } = await gruppe(jetzt);
+  const c = await starteChallenge(db, 'lio', g.id, { template: 'liegestuetze', startAmount: 10, step: 2, period: 1 }, jetzt);
+  assert.deepEqual([c.title, c.unit, c.startAmount, c.step], ['Liegestütze', 'Liegestütze', 10, 2]);
+  // Ohne Angaben gelten die Vorgaben der Liste
+  const d = await starteChallenge(db, 'lio', g.id, { template: 'liegestuetze', period: 2 }, jetzt);
+  assert.deepEqual([d.startAmount, d.step], [1, 1]);
+  // Der Vorschlag behält die geänderten Zahlen bis zum Start
+  const v = await k.schlageVor(db, 'mira', g.id, { template: 'plank', startAmount: 60, step: 0, period: 3 }, jetzt);
+  const e = await k.nimmAn(db, 'lio', v.id, jetzt);
+  assert.deepEqual([e.title, e.unit, e.startAmount, e.step], ['Plank', 'Sekunden', 60, 0]);
+  await assert.rejects(starteChallenge(db, 'lio', g.id, { template: 'kniebeugen', startAmount: -3, period: 1 }, jetzt), e => e.status === 422);
+});
