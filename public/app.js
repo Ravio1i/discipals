@@ -1,7 +1,7 @@
 // Kein Build: der Browser lädt diese Datei direkt.
 const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
-const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>', daumen: '<path d="M7 9l3-5.500c1.200 0 2 .900 1.800 2.100L11.300 8H15c.900 0 1.500.800 1.300 1.700l-1 4.600c-.200.700-.800 1.200-1.500 1.200H7z"/><path d="M4 9h3v6.500H4z"/>' };
+const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>', funke: '<path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z"/>', daumen: '<path d="M7 9l3-5.500c1.200 0 2 .900 1.800 2.100L11.300 8H15c.900 0 1.500.800 1.300 1.700l-1 4.600c-.200.700-.800 1.200-1.500 1.200H7z"/><path d="M4 9h3v6.500H4z"/>' };
 const seite = document.getElementById('seite'), konto = document.getElementById('konto');
 const zustand = {};
 let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
@@ -478,25 +478,25 @@ function tageWahl(g, f, neu) {
   kasten.append(kopf, gitter, el('p', 'wort', n ? (n === 1 ? '1 Tag' : `${n} Tage`) : f.von ? 'Jetzt den letzten Tag antippen' : 'Ersten Tag antippen'));
   return kasten;
 }
-// Neue Challenge in Schritten: Was (aus der Liste oder eine eigene), bei einer eigenen die Art und die Einzelheiten, dann der Zeitraum.
+// Neue Challenge in Schritten: die eigene Challenge mit Art und Einzelheiten (auf Wunsch aus der Liste „Inspiration“ vorgefüllt), dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
 function neueChallenge(g, lieber = null) {
-  const d = el('dialog', 'frage'), e = { schritt: 'was', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, zahl: { auf: false, startAmount: '', step: '0' }, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
+  const d = el('dialog', 'frage'), e = { schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   const male = () => {
     const teile = [];
     if (e.schritt === 'was') {
-      teile.push(el('p', 'satz', 'Was macht ihr?'));
+      teile.push(el('p', 'satz', 'Inspiration'));
       for (const [art, titel] of [['streak', 'Etwas tun'], ['anti', 'Etwas lassen']]) {
         const liste = el('div', 'chips');
-        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { e.p = p; e.zahl = { auf: false, startAmount: String(p.startAmount || ''), step: String(p.step || 0) }; e.schritt = 'wann'; male(); }));
+        for (const p of pool.filter(x => (x.kind || 'streak') === art)) liste.append(knopf('chip', p.title, null, () => { Object.assign(e.eigen, { title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto }); e.schritt = 'eigen'; male(); }));
         teile.push(el('div', 'marke oben', titel), liste);
       }
-      const reihe = el('div', 'tun'); reihe.append(knopf('leicht', 'Eigene Challenge', 'plus', () => { e.schritt = 'eigen'; male(); }), knopf('link', 'Abbrechen', null, () => d.close()));
+      const reihe = el('div', 'tun'); reihe.append(knopf('link', 'Zurück', null, () => { e.schritt = 'eigen'; male(); }));
       teile.push(reihe);
     } else if (e.schritt === 'eigen') {
       const form = el('form'), x = e.eigen, arten = el('div', 'optionen'), mehr = el('div');
-      form.append(el('p', 'satz', 'Eure eigene Challenge'));
+      form.append(el('p', 'satz', 'Neue Challenge'));
       const titel = feld(form, 'Name', 'text', x.title, { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
       const paar = el('div', 'paar'), l2 = el('div'), r2 = el('div');
       const menge = feld(l2, 'Zahl am ersten Tag', 'number', x.startAmount, { min: 0, max: 1000000, inputMode: 'numeric', placeholder: 'leer: nur abhaken' });
@@ -509,7 +509,7 @@ function neueChallenge(g, lieber = null) {
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
       const weiter = el('button', 'haken', 'Weiter'), reihe = el('div', 'tun'); weiter.type = 'submit';
-      reihe.append(knopf('link', 'Zurück', null, () => { lies(); e.schritt = 'was'; male(); }), weiter);
+      reihe.append(knopf('leicht', 'Inspiration', 'funke', () => { lies(); e.schritt = 'was'; male(); }), weiter, knopf('link', 'Abbrechen', null, () => d.close()));
       form.append(el('div', 'marke oben', 'Art'), arten, mehr, nl, reihe);
       form.addEventListener('submit', ev => { ev.preventDefault(); lies(); e.p = { title: x.title.trim(), eigen: true, kind: x.kind }; e.schritt = 'wann'; male(); });
       teile.push(form);
@@ -525,21 +525,7 @@ function neueChallenge(g, lieber = null) {
       warn.textContent = !z ? '' : z.doppelt ? `„${e.p.title}“ läuft in der Zeit schon.`
         : z.dazu.length ? `Dann läuft auch ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}.` : '';
       warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
-      // Bei einer Challenge aus der Liste sind Zahl und Steigerung nur Vorgaben. Nennt der Name die Zahl selbst („10 Seiten lesen“), bleibt sie fest.
-      const y = e.zahl, wandelbar = !e.p.eigen && e.p.startAmount > 0 && !e.p.title.replace(/[.\s]/g, '').includes(String(e.p.startAmount)), zahlen = el('div', 'zahlen');
-      const geaendert = () => wandelbar && (+y.startAmount !== e.p.startAmount || (+y.step || 0) !== (e.p.step || 0));
-      if (wandelbar && !y.auf) {
-        const zeile = el('div', 'merk');
-        zeile.append(el('span', '', `Start bei ${y.startAmount} ${e.p.unit}${+y.step ? `, jeden Tag ${y.step} mehr` : ''}`), knopf('link', 'Ändern', null, () => { y.auf = true; male(); }));
-        zahlen.append(zeile);
-      } else if (wandelbar) {
-        const paar = el('div', 'paar'), l2 = el('div'), r2 = el('div');
-        const menge = feld(l2, 'Zahl am ersten Tag', 'number', y.startAmount, { min: 1, max: 1000000, inputMode: 'numeric' });
-        const mehr = feld(r2, 'Jeden Tag mehr', 'number', y.step, { min: 0, max: 100000, inputMode: 'numeric' });
-        menge.addEventListener('input', () => { y.startAmount = menge.value; }); mehr.addEventListener('input', () => { y.step = mehr.value; });
-        paar.append(l2, r2); zahlen.append(paar);
-      }
-      const wasGenau = () => { const x = e.eigen; return e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id, ...(geaendert() ? { startAmount: Math.max(1, +y.startAmount || e.p.startAmount), step: +y.step || 0 } : {}) }; };
+      const wasGenau = () => { const x = e.eigen; return { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing }; };
       const wannGenau = () => f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
@@ -554,9 +540,9 @@ function neueChallenge(g, lieber = null) {
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; vor.disabled = false; }
       });
       vor.disabled = !z || z.doppelt || z.startDay < g.today;
-      reihe.append(...(g.can.edit ? [ja, vor] : [vor]), knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }));
+      reihe.append(...(g.can.edit ? [ja, vor] : [vor]), knopf('link', 'Zurück', null, () => { e.schritt = 'eigen'; male(); }));
       teile.push(el('p', 'satz', !z ? `Wann läuft „${e.p.title}“?` : `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : z.startDay === z.endDay ? `am ${kurz(z.startDay)}` : `vom ${spanne(z.startDay, z.endDay)}`} ${g.can.edit ? 'hinzufügen' : 'vorschlagen'}?`),
-        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, ...(f.an ? [tageWahl(g, f, male)] : []), ...(wandelbar ? [zahlen] : []), warn, fehler, reihe);
+        ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, ...(f.an ? [tageWahl(g, f, male)] : []), warn, fehler, reihe);
     }
     const links = d.querySelector('.zeiten')?.scrollLeft;
     d.replaceChildren(...teile);
