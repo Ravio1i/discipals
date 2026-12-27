@@ -84,11 +84,17 @@ const hakeAb = (alt, note) => tu(() => ruf('PUT', `/api/challenges/${alt.id}/che
   ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
 });
 // Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
-async function verkleinere(datei) {
-  const bild = await createImageBitmap(datei, { imageOrientation: 'from-image' });
-  const f = Math.min(1, 1280 / Math.max(bild.width, bild.height)), c = document.createElement('canvas');
-  c.width = Math.round(bild.width * f); c.height = Math.round(bild.height * f);
-  c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height);
+// Mit quadrat wird die Mitte ausgeschnitten (Gruppenbild).
+async function verkleinere(datei, max = 1280, quadrat = false) {
+  const bild = await createImageBitmap(datei, { imageOrientation: 'from-image' }), c = document.createElement('canvas');
+  if (quadrat) {
+    const s = Math.min(bild.width, bild.height); c.width = c.height = Math.min(max, s);
+    c.getContext('2d').drawImage(bild, (bild.width - s) / 2, (bild.height - s) / 2, s, s, 0, 0, c.width, c.height);
+  } else {
+    const f = Math.min(1, max / Math.max(bild.width, bild.height));
+    c.width = Math.round(bild.width * f); c.height = Math.round(bild.height * f);
+    c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height);
+  }
   for (const q of [.8, .6, .4]) {
     const blob = await new Promise(fertig => c.toBlob(fertig, 'image/jpeg', q));
     if (blob && blob.size <= 1024 * 1024) return blob;
@@ -110,6 +116,27 @@ function fotoKnopf(c, klasse, text) {
   if (!text) b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
   const huelle = el('span', 'huelle'); huelle.append(b, wahl);
   return huelle;
+}
+// Bild der Gruppe. Die Marke hinten sorgt dafür, dass nach einem Wechsel das neue Bild kommt.
+function gruppenBild(g, klasse = 'gbild') {
+  const i = el('img', klasse); i.src = `/api/groups/${g.id}/image?v=${encodeURIComponent(g.image)}`; i.alt = ''; i.decoding = 'async';
+  return i;
+}
+// Bild der Gruppe in den Einstellungen: ansehen und, wer bearbeiten darf, hinzufügen, wechseln, entfernen
+function bildZeile(g, d) {
+  const zeile = el('div', 'gbildzeile'), tun = el('div', 'rechte');
+  if (d.image) zeile.append(gruppenBild(d, 'gbild gb-gross')); else { const leer = el('span', 'gbild gb-gross gb-leer', (d.name.trim()[0] || '?').toUpperCase()); leer.setAttribute('aria-hidden', 'true'); zeile.append(leer); }
+  if (d.can.edit) {
+    const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.hidden = true;
+    wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
+      const r = await fetch(`/api/groups/${g.id}/image`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: await verkleinere(wahl.files[0], 512, true) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Bild kam nicht an.');
+    }));
+    tun.append(knopf('link', d.image ? 'Bild ändern' : 'Bild hinzufügen', null, () => wahl.click()), wahl);
+    if (d.image) tun.append(sicher('Entfernen', 'Bild wirklich entfernen?', () => tu(() => ruf('DELETE', `/api/groups/${g.id}/image`))));
+    zeile.append(tun);
+  }
+  return zeile;
 }
 function foto(key, name, klasse = 'mini') {
   const i = el('img', klasse); i.src = '/api/photos/' + key; i.alt = `Foto von ${name}`; i.loading = 'lazy';
@@ -726,7 +753,7 @@ async function verwaltung(g, z) {
     }
     leute.append(li);
   });
-  const teile = [el('h2', 'titel', mz(d.members.length, 'Person', 'Leute')), leute];
+  const teile = [...(d.image || d.can.edit ? [bildZeile(g, d)] : []), el('h2', 'titel', mz(d.members.length, 'Person', 'Leute')), leute];
   if (d.challenges.length) {
     const liste = el('ul', 'liste');
     for (const c of d.challenges) {
@@ -900,6 +927,7 @@ async function gruppen() {
     let lang = false, uhrwerk;
     const b = knopf('klein hell', x.name, null, () => { if (lang) return void (lang = false); if (hier) z.stift = !z.stift; else { gewaehlt = x.id; neuAuf = false; bewege(); } zeige(); });
     b.setAttribute('aria-pressed', String(hier)); wahl.append(b);
+    if (x.image) { b.prepend(gruppenBild(x)); b.classList.add('mitgb'); }
     if (hier) {
       b.addEventListener('pointerdown', () => { uhrwerk = setTimeout(() => { lang = true; optionen(); }, 550); });
       for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, () => clearTimeout(uhrwerk));
