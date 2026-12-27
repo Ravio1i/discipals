@@ -529,3 +529,59 @@ test('die Heute-Seite liefert zu jeder Challenge einen Text, der sie beim Namen 
   const h = await heuteFuer(db, 'lio', am('2026-12-27'));
   assert.deepEqual(h.challenges.map(c => c.label).sort(), ['2 Liegestütze', 'Lesen · 15 Minuten']);
 });
+
+test('Vorschläge: jedes Mitglied schlägt vor, alle stimmen, nur wer starten darf, macht die Challenge daraus', async () => {
+  const k = await import('../src/kern.js'), jetzt = am('2026-12-27');
+  const { db, g } = await gruppe(jetzt);
+  await k.stelleEin(db, 'lio', g.id, { editBy: 'admins' });
+  // Mira darf keine Challenge starten, aber vorschlagen. Ihre eigene Stimme zählt gleich mit.
+  await assert.rejects(starteChallenge(db, 'mira', g.id, { title: 'Komplimente', period: 2 }, jetzt), e => e.status === 403);
+  const v = await k.schlageVor(db, 'mira', g.id, { title: 'Komplimente', period: 2 }, jetzt);
+  assert.deepEqual([v.startDay, v.endDay], ['2027-02-01', '2027-02-28']);
+  await assert.rejects(k.schlageVor(db, 'lio', g.id, { title: 'komplimente', period: 2 }, jetzt), e => e.code === 'suggestion_duplicate');
+  await assert.rejects(k.schlageVor(db, 'fremd', g.id, { title: 'Anderes', period: 2 }, jetzt), e => e.status === 404);
+  const feb = async wer => (await k.zeitraumDer(db, wer, g.id, 2, jetzt)).suggestions;
+  assert.deepEqual((await feb('mira')).map(s => [s.title, s.by, s.votes, s.voted, s.own, s.can]), [['Komplimente', 'Mira', ['Mira'], true, true, { start: false, drop: true }]]);
+  assert.deepEqual((await k.zeitraumDer(db, 'lio', g.id, 1, jetzt)).suggestions, []);
+  // Stimmen: doppelt zählt einmal, zurücknehmen geht, Fremde kommen nicht dran
+  await k.stimme(db, 'lio', v.id, true, jetzt); await k.stimme(db, 'lio', v.id, true, jetzt);
+  assert.deepEqual((await feb('lio'))[0].votes, ['Mira', 'Lio']);
+  await k.stimme(db, 'mira', v.id, false);
+  assert.deepEqual((await feb('lio')).map(s => [s.votes, s.voted, s.own, s.can]), [[['Lio'], true, false, { start: true, drop: true }]]);
+  await assert.rejects(k.stimme(db, 'fremd', v.id, true), e => e.status === 404);
+  // Stimmen allein starten nichts, Mira darf auch den eigenen Vorschlag nicht live setzen
+  assert.deepEqual((await k.zeitraumDer(db, 'lio', g.id, 2, jetzt)).challenges, []);
+  await assert.rejects(k.nimmAn(db, 'mira', v.id, jetzt), e => e.status === 403);
+  const c = await k.nimmAn(db, 'lio', v.id, jetzt);
+  assert.deepEqual([c.title, c.startDay, c.days], ['Komplimente', '2027-02-01', 28]);
+  const danach = await k.zeitraumDer(db, 'mira', g.id, 2, jetzt);
+  assert.deepEqual([danach.challenges.map(x => x.title), danach.suggestions], [['Komplimente'], []]);
+  await assert.rejects(k.nimmAn(db, 'lio', v.id, jetzt), e => e.status === 404);
+});
+
+test('Vorschläge: zurückziehen, verspätet starten und abgelaufene verschwinden', async () => {
+  const k = await import('../src/kern.js'), jetzt = am('2026-12-27');
+  const { db, g } = await gruppe(jetzt);
+  await k.stelleEin(db, 'lio', g.id, { editBy: 'admins' });
+  await assert.rejects(k.schlageVor(db, 'mira', g.id, { template: 'plank', startDay: '2026-12-20', days: 5 }, jetzt), e => e.status === 422);
+  const a = await k.schlageVor(db, 'mira', g.id, { template: 'plank', period: 1 }, jetzt);
+  const b = await k.schlageVor(db, 'lio', g.id, { template: 'kalt-duschen', period: 1 }, jetzt);
+  // Zurückziehen: den eigenen ja, den fremden nur mit dem Recht zu starten
+  await assert.rejects(k.verwirf(db, 'mira', b.id), e => e.status === 403);
+  await k.verwirf(db, 'lio', b.id);
+  assert.deepEqual((await k.zeitraumDer(db, 'mira', g.id, 1, jetzt)).suggestions.map(s => s.title), ['Plank']);
+  // Mitten im Januar angenommen: von dem Tag bis zum vorgeschlagenen Ende
+  const c = await k.nimmAn(db, 'lio', a.id, am('2027-01-10'));
+  assert.deepEqual([c.startDay, c.days], ['2027-01-10', 22]);
+  // Ist die Zeit vorbei, steht der Vorschlag nirgends mehr und lässt sich nicht mehr starten
+  const d = await k.schlageVor(db, 'mira', g.id, { title: 'Dehnen', startDay: '2027-01-12', days: 3 }, am('2027-01-10'));
+  assert.equal((await k.zeitraumDer(db, 'mira', g.id, 0, am('2027-01-14'))).suggestions.length, 1);
+  assert.deepEqual((await k.zeitraumDer(db, 'mira', g.id, 0, am('2027-01-15'))).suggestions, []);
+  await assert.rejects(k.nimmAn(db, 'lio', d.id, am('2027-01-15')), e => e.code === 'suggestion_over');
+  // Wer die Gruppe verlässt, zählt nicht mehr mit. Mit der Gruppe gehen auch die Vorschläge.
+  const e = await k.schlageVor(db, 'mira', g.id, { title: 'Dehnen', period: 1 }, am('2027-01-15'));
+  await k.verlasse(db, 'mira', g.id);
+  assert.deepEqual((await k.zeitraumDer(db, 'lio', g.id, 1, am('2027-01-15'))).suggestions.map(s => [s.id, s.votes]), [[e.id, []]]);
+  await k.verlasse(db, 'lio', g.id);
+  assert.equal(db.roh.prepare('SELECT COUNT(*) AS n FROM suggestions').get().n + db.roh.prepare('SELECT COUNT(*) AS n FROM suggestion_votes').get().n, 0);
+});

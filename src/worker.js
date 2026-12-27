@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -123,6 +123,11 @@ export async function api(req, env, ctx) {
   }
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/periods\/(-?\d{1,3})$/)) && m === 'GET') return json(await zeitraumDer(db, ich, t[1], +t[2]));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/calendar$/)) && m === 'GET') return json(await gruppenKalender(db, ich, t[1], url.searchParams.get('month')));
+  // Vorschläge: vorschlagen, dafür stimmen, zur Challenge machen, zurückziehen
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/suggestions$/)) && m === 'POST') return json(await schlageVor(db, ich, t[1], await koerper(req)), 201);
+  if ((t = pathname.match(/^\/api\/suggestions\/([\w-]{1,40})\/vote$/)) && (m === 'PUT' || m === 'DELETE')) return json(await stimme(db, ich, t[1], m === 'PUT'));
+  if ((t = pathname.match(/^\/api\/suggestions\/([\w-]{1,40})\/start$/)) && m === 'POST') return json(await nimmAn(db, ich, t[1]), 201);
+  if ((t = pathname.match(/^\/api\/suggestions\/([\w-]{1,40})$/)) && m === 'DELETE') return json(await verwirf(db, ich, t[1]));
   if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
     // Fotos kommen nur über /photo dazu, nie als Schlüssel vom Gerät

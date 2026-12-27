@@ -511,3 +511,17 @@ button:disabled{opacity:.6}
 .frage .chip[aria-pressed=true]{background:var(--akz);color:var(--auf)}
 .tg.rand.von:not(.bis){border-radius:20px 0 0 20px}
 .tg.rand.bis:not(.von){border-radius:0 20px 20px 0}
+
+/* Vorschläge in der Gruppe */
+.ideen{margin-top:14px}
+.ikopf{font-size:13px;padding:0 4px;margin-bottom:2px}
+.idee{background:var(--fl);border-radius:22px;padding:12px 14px 6px;margin-top:8px}
+.ioben{display:flex;align-items:center;gap:12px}
+.idee .text{flex:1;min-width:0}
+.idee .name{font-size:17px;font-weight:700;letter-spacing:-.02em}
+.idee .wort{color:var(--leise)}
+.chip.dafuer{flex:none;display:flex;align-items:center;gap:6px;background:var(--bg);font-weight:600}
+.chip.dafuer svg{width:18px;height:18px}
+.itun{display:flex;align-items:center;gap:14px;min-height:44px}
+.itun .wer{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.dafuer[aria-pressed=true]{background:var(--akz);color:var(--auf)}

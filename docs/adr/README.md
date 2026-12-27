@@ -14,3 +14,4 @@ Short, one page per decision. The ADRs themselves are in German. New ADR: copy `
 | [0008](0008-lizenz-agpl.md) | Discipals is licensed under the AGPL-3.0 | Proposed | [#10](https://github.com/trashures/discipals/issues/10) |
 | [0009](0009-zeitraum-frei-waehlbar.md) | A challenge can also run on freely chosen days | Proposed |  |
 | [0010](0010-repo-in-der-organisation.md) | The repository moves to the organization `trashures` | Proposed |  |
+| [0011](0011-vorschlaege.md) | Challenges can be suggested; whoever may start challenges puts them live | Proposed |  |

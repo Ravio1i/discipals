@@ -1,7 +1,7 @@
 // Kein Build: der Browser lädt diese Datei direkt.
 const LEER = { groups: [], open: 0, challenges: [] };
 const FARBEN = ['#CFC4FF', '#FFD9A8', '#BFEFDD', '#FFC9DE', '#C5E1FF'];
-const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>' };
+const BILD = { stift: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', kreuz: '<path d="M5 5l10 10M15 5L5 15"/>', haken: '<path d="M4 10.5l4 4L16 6"/>', plus: '<path d="M10 4v12M4 10h12"/>', foto: '<path d="M3 7.5h2.600l1.300-2h6.200l1.300 2H17v8.500H3z"/><circle cx="10" cy="11.5" r="2.800"/>', wort: '<path d="M3.500 4.500h13v9h-8l-5 3.500z"/>', daumen: '<path d="M7 9l3-5.500c1.200 0 2 .900 1.800 2.100L11.300 8H15c.900 0 1.500.800 1.300 1.700l-1 4.600c-.200.700-.800 1.200-1.500 1.200H7z"/><path d="M4 9h3v6.500H4z"/>' };
 const seite = document.getElementById('seite'), konto = document.getElementById('konto');
 const zustand = {};
 let gewaehlt = null, ich = null, stand = null, echt = false, pool = [], meldung = '', vorgang = null, wege = null;
@@ -525,16 +525,23 @@ function neueChallenge(g, lieber = null) {
       warn.textContent = !z ? '' : z.doppelt ? `„${e.p.title}“ läuft in der Zeit schon.`
         : z.dazu.length ? `Dann läuft auch ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}.` : '';
       warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+      const wasGenau = () => { const x = e.eigen; return e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id }; };
+      const wannGenau = () => f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
-        const x = e.eigen, was = e.p.eigen ? { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing } : { template: e.p.id };
-        const wann = f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
-        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...was, ...wann }); merke.clear(); d.close(); await lade(); zeige(); }
+        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; ja.disabled = false; }
       });
       ja.disabled = !z || z.doppelt;
-      reihe.append(ja, knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }));
-      teile.push(el('p', 'satz', !z ? `Wann läuft „${e.p.title}“?` : `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : z.startDay === z.endDay ? `am ${kurz(z.startDay)}` : `vom ${spanne(z.startDay, z.endDay)}`} hinzufügen?`),
+      // Vorschlagen statt gleich anlegen: Das geht für alle, auch für die, die keine Challenge starten dürfen
+      const vor = knopf(g.can.edit ? 'link' : 'haken', 'Vorschlagen', g.can.edit ? null : 'daumen', async () => {
+        vor.disabled = true;
+        try { await ruf('POST', `/api/groups/${g.id}/suggestions`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); zeige(); }
+        catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; vor.disabled = false; }
+      });
+      vor.disabled = !z || z.doppelt || z.startDay < g.today;
+      reihe.append(...(g.can.edit ? [ja, vor] : [vor]), knopf('link', 'Zurück', null, () => { e.schritt = e.p.eigen ? 'eigen' : 'was'; male(); }));
+      teile.push(el('p', 'satz', !z ? `Wann läuft „${e.p.title}“?` : `„${e.p.title}“ ${z.monat ? `für ${z.monat}` : z.startDay === z.endDay ? `am ${kurz(z.startDay)}` : `vom ${spanne(z.startDay, z.endDay)}`} ${g.can.edit ? 'hinzufügen' : 'vorschlagen'}?`),
         ...(anti ? [el('p', 'wort hell', 'Ihr bestätigt jeden Tag den Tag davor.')] : []), wahl, ...(f.an ? [tageWahl(g, f, male)] : []), warn, fehler, reihe);
     }
     const links = d.querySelector('.zeiten')?.scrollLeft;
@@ -565,7 +572,7 @@ function ausblick(g, kurzForm = false) {
   }
   return g.can.edit ? planen(g, titel, 'Für danach ist noch nichts geplant. Such jetzt schon aus, womit es weitergeht.', 1) : hinweisKarte(titel, 'Für danach ist noch nichts geplant. Starten können neue Challenges in dieser Gruppe nur Admins.');
 }
-function hinweisKarte(titel, text) { const k = el('div', 'leer'); k.append(el('div', 'titel', titel), el('p', 'wort hell', text)); return k; }
+function hinweisKarte(titel, text) { const k = el('div', 'leer'); k.append(el('div', 'titel', titel)); if (text) k.append(el('p', 'wort hell', text)); return k; }
 // Challenge loswerden: beenden und die Einträge behalten (vorausgewählt) oder ganz löschen, dann sind auch die Einträge weg
 function frageLoeschen(c) {
   const d = el('dialog', 'frage'), wahl = el('div', 'optionen'), warn = el('p', 'hinweis warn'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), vorbei = c.state === 'done';
@@ -816,14 +823,37 @@ async function runde(g, z) {
     }
     teile.push(buehne);
   }
-  // Planen geht für jetzt und für den nächsten Zeitraum
-  const n = z.versatz || 0, wort = ganzerMonat(r) ? monatName(r.start) : 'diesen Zeitraum';
-  if (n === 0 || n === 1) {
-    if (!r.can.edit) { if (!r.challenges.length) teile.push(hinweisKarte(`Für ${wort} ist noch nichts geplant`, 'Starten können Challenges in dieser Gruppe nur Admins.')); }
-    else if (r.challenges.length) { const b = knopf('link stark', 'Weitere Challenge', 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b); }
+  // Planen und vorschlagen geht für jetzt und die nächsten zwölf Zeiträume
+  const n = z.versatz || 0, wort = ganzerMonat(r) ? monatName(r.start) : 'diesen Zeitraum', ideen = r.suggestions || [];
+  if (ideen.length) teile.push(vorschlaege(r));
+  if (n >= 0 && n <= 12) {
+    if (!r.can.edit) {
+      if (!r.challenges.length && !ideen.length) teile.push(hinweisKarte(`Für ${wort} ist noch nichts geplant`));
+      const b = knopf('link stark', 'Challenge vorschlagen', 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b);
+    }
+    else if (r.challenges.length || ideen.length) { const b = knopf('link stark', 'Weitere Challenge', 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b); }
     else teile.push(planen(g, `Für ${wort} ist noch nichts geplant`, n ? 'Such jetzt schon aus, womit es weitergeht.' : 'Such aus, was ihr macht. Es geht von heute bis zum Ende des Zeitraums.', n));
-  } else if (!r.challenges.length) teile.push(hinweisKarte(r.state === 'done' ? 'In dem Zeitraum lief nichts' : 'Noch nichts geplant', r.state === 'done' ? 'Blätter weiter oder geh zurück zu jetzt.' : 'Planen kannst du den laufenden und den nächsten Zeitraum.'));
+  } else if (!r.challenges.length) teile.push(hinweisKarte(r.state === 'done' ? 'In dem Zeitraum lief nichts' : 'Noch nichts geplant'));
   return teile;
+}
+// Vorschläge eines Zeitraums: wer dafür ist, ein Knopf zum Zustimmen, und für die, die starten dürfen, „Starten“.
+// Der Daumen ist eine Stimme und sieht bewusst anders aus als der Haken zum Abhaken.
+function vorschlaege(r) {
+  const kasten = el('div', 'ideen');
+  kasten.append(el('div', 'lage ikopf', 'Vorschläge'));
+  for (const v of r.suggestions) {
+    const k = el('div', 'idee'), text = el('div', 'text'), reihe = el('div', 'itun');
+    const wann = v.startDay === r.start && v.endDay === r.end ? '' : spanne(v.startDay, v.endDay), von = v.own ? 'von dir' : v.by ? `von ${v.by}` : '';
+    text.append(el('div', 'name', v.title), el('div', 'wort', [wann, von].filter(Boolean).join(' · ')));
+    const b = knopf('chip dafuer', String(v.votes.length), 'daumen', () => tu(() => ruf(v.voted ? 'DELETE' : 'PUT', `/api/suggestions/${v.id}/vote`)));
+    b.setAttribute('aria-pressed', String(v.voted)); b.setAttribute('aria-label', `${v.voted ? 'Stimme zurücknehmen' : 'Dafür stimmen'}, bisher ${v.votes.length}`);
+    reihe.append(el('span', 'wort wer', v.votes.join(', ')));
+    if (v.can.drop) reihe.append(sicher('Entfernen', 'Wirklich entfernen?', () => tu(() => ruf('DELETE', `/api/suggestions/${v.id}`))));
+    if (v.can.start) reihe.append(sicher('Starten', 'Jetzt für alle starten?', () => tu(() => ruf('POST', `/api/suggestions/${v.id}/start`))));
+    const oben = el('div', 'ioben'); oben.append(text, b);
+    k.append(oben, reihe); kasten.append(k);
+  }
+  return kasten;
 }
 // Gruppen: oben wechseln und neu anlegen, darunter eine Gruppe mit Einladen, Kalender, Fotos und Leuten, dazu neue Challenges
 let neuAuf = false;
