@@ -213,3 +213,12 @@ test('ohne Fotospeicher antwortet auch das Gruppenbild mit 503', async () => {
   const { ruf, g } = await mitFoto();
   assert.deepEqual(await code(await ruf('PUT', `/api/groups/${g.id}/image`, { body: JPEG, typ: 'image/jpeg', env: { FOTOS: undefined } })), [503, 'photos_unavailable']);
 });
+
+test('eine Challenge lässt sich über die Adresse ändern, ein Fremder kommt nicht dran', async () => {
+  const { ruf, c } = await mitFoto();
+  const r = await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Vorlesen', startAmount: 20 } });
+  assert.equal(r.status, 200);
+  assert.deepEqual((({ title, startAmount }) => [title, startAmount])(await r.json()), ['Vorlesen', 20]);
+  assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Meins' }, keks: 'f' })), [404, 'challenge_not_found']);
+  assert.equal((await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Meins' }, keks: null })).status, 401);
+});

@@ -3,7 +3,7 @@ import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeld
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -115,6 +115,7 @@ export async function api(req, env, ctx) {
     const r = await verlasse(db, ich, t[1]); await raeume(r.photoKeys);
     return json({ left: r.left, deleted: r.deleted });
   }
+  if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})$/)) && m === 'PUT') return json(await aendere(db, ich, t[1], await koerper(req)));
   if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})$/)) && m === 'DELETE') {
     // Ohne Angabe endet die Challenge und die Einträge bleiben. Mit entries=delete ist sie samt Einträgen und Fotos weg.
     if (url.searchParams.get('entries') === 'delete') { const r = await loesche(db, ich, t[1]); await raeume(r.photoKeys); return json({ deleted: true }); }

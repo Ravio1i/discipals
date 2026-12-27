@@ -509,10 +509,12 @@ function tageWahl(g, f, neu) {
 const ausPool = p => ({ ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto });
 // Neue Challenge in Schritten: die eigene Challenge mit Art und Einzelheiten (auf Wunsch aus der Liste „Inspiration“ vorgefüllt), dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
-function neueChallenge(g, lieber = null, vorab = null, danach = null) {
+// Mit bearb (einer Challenge aus dem Zeitraum) wird dieselbe Maske zum Bearbeiten: Speichern statt Weiter, daneben Löschen.
+function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = null) {
   const d = el('dialog', 'frage'), e = { schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   if (vorab) Object.assign(e.eigen, ausPool(vorab));
+  if (bearb) Object.assign(e.eigen, { title: bearb.title, kind: bearb.kind, startAmount: bearb.startAmount || '', step: bearb.step || '', unit: bearb.unit || '', needsPhoto: bearb.needsPhoto, teasing: bearb.teasing });
   const male = () => {
     const teile = [];
     if (e.schritt === 'was') {
@@ -526,7 +528,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null) {
       teile.push(reihe);
     } else if (e.schritt === 'eigen') {
       const form = el('form'), x = e.eigen, arten = el('div', 'optionen'), mehr = el('div');
-      form.append(el('p', 'satz', 'Neue Challenge'));
+      form.append(el('p', 'satz', bearb ? 'Challenge bearbeiten' : 'Neue Challenge'));
       const titel = feld(form, 'Name', 'text', x.title, { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
       // Das Ziel als Wahl und als Satz zum Ausfüllen: nur abhaken, jeden Tag dieselbe Zahl oder jeden Tag mehr
       x.ziel = x.ziel || (x.startAmount ? (+x.step ? 'mehr' : 'fest') : 'ohne');
@@ -558,10 +560,19 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null) {
       const lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
-      const weiter = el('button', 'haken', 'Weiter'), reihe = el('div', 'tun'); weiter.type = 'submit';
-      reihe.append(knopf('leicht', 'Inspiration', 'funke', () => { lies(); e.schritt = 'was'; male(); }), weiter, knopf('link', 'Abbrechen', null, () => d.close()));
-      form.append(el('div', 'marke oben', 'Art'), arten, mehr, nl, reihe);
-      form.addEventListener('submit', ev => { ev.preventDefault(); lies(); e.p = { title: x.title.trim(), eigen: true, kind: x.kind }; e.schritt = 'wann'; male(); });
+      const weiter = el('button', 'haken', bearb ? 'Speichern' : 'Weiter'), reihe = el('div', 'tun'), fehler = el('p', 'meldung'); weiter.type = 'submit';
+      fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+      reihe.append(bearb ? knopf('leicht', bearb.state === 'upcoming' ? 'Absagen' : 'Löschen', 'tonne', () => { d.close(); frageLoeschen(bearb); })
+        : knopf('leicht', 'Inspiration', 'funke', () => { lies(); e.schritt = 'was'; male(); }), weiter, knopf('link', 'Abbrechen', null, () => d.close()));
+      // Die Art steht fest, sobald die Challenge läuft
+      form.append(...(bearb && bearb.state !== 'upcoming' ? [] : [el('div', 'marke oben', 'Art'), arten]), mehr, nl, fehler, reihe);
+      form.addEventListener('submit', async ev => {
+        ev.preventDefault(); lies();
+        if (!bearb) { e.p = { title: x.title.trim(), eigen: true, kind: x.kind }; e.schritt = 'wann'; return male(); }
+        weiter.disabled = true;
+        try { await ruf('PUT', `/api/challenges/${bearb.id}`, { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing }); merke.clear(); d.close(); await lade(); zeige(); }
+        catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; weiter.disabled = false; }
+      });
       teile.push(form);
     } else {
       const zs = zeitraeume(g, e.p), wahl = el('div', 'chips zeiten rollt'), warn = el('p', 'hinweis'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), f = e.frei;
@@ -624,6 +635,12 @@ function ausblick(g, kurzForm = false) {
 }
 function hinweisKarte(titel, text) { const k = el('div', 'leer'); k.append(el('div', 'titel', titel)); if (text) k.append(el('p', 'wort hell', text)); return k; }
 // Challenge loswerden: beenden und die Einträge behalten (vorausgewählt) oder ganz löschen, dann sind auch die Einträge weg
+// Stift an einer Challenge: öffnet die Maske zum Bearbeiten
+function cstift(g, c) {
+  const b = knopf('rund flach cstift', '', 'stift', () => neueChallenge(g, null, null, null, c));
+  b.setAttribute('aria-label', `„${c.title}“ bearbeiten`); b.title = 'Bearbeiten';
+  return b;
+}
 function frageLoeschen(c) {
   const d = el('dialog', 'frage'), wahl = el('div', 'optionen'), warn = el('p', 'hinweis warn'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), vorbei = c.state === 'done';
   let weg = vorbei;
@@ -862,8 +879,9 @@ async function runde(g, z) {
     const voll = stand.challenges.find(x => x.id === c.id);
     if (voll) {
       buehne.append(...gross(voll, c.title));
-      // Läuft sie, liegt Beenden und Löschen direkt an ihr, oben rechts in der Ecke. Nur für die, die es dürfen.
-      if (r.can.edit) { const weg = knopf('rund flach tonne', '', 'tonne', () => frageLoeschen(c)); weg.setAttribute('aria-label', `„${c.title}“ beenden oder löschen`); weg.title = 'Beenden oder löschen'; buehne.append(weg); }
+      // Der Stift sitzt direkt am Namen der Challenge: umbenennen, verändern, und im Dialog unten löschen. Nur für die, die es dürfen.
+      const name = buehne.querySelector('.vor.mittig');
+      if (r.can.edit && name) { const huelle = el('span', 'cname', name.textContent); name.replaceChildren(huelle); huelle.append(cstift(g, c)); }
     }
     else {
       // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
@@ -872,7 +890,7 @@ async function runde(g, z) {
       const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
       text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `${c.startDay === r.start && c.endDay === r.end ? '' : spanne(c.startDay, c.endDay) + ', '}${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
       li.append(klein, text);
-      if (r.can.edit) li.append(knopf('link', c.state === 'upcoming' ? 'Absagen' : 'Löschen', null, () => frageLoeschen(c)));
+      if (r.can.edit) li.append(c.state === 'upcoming' ? cstift(g, c) : knopf('link', 'Löschen', null, () => frageLoeschen(c)));
       buehne.append(li);
     }
     teile.push(buehne);
