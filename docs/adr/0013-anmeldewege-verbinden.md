@@ -1,23 +1,25 @@
-# ADR-0013: Weitere Anmeldewege verbindet man angemeldet, eine gleiche Adresse allein reicht nur beim Anbieter selbst
+# ADR-0013: Dieselbe bestätigte Adresse führt immer zum selben Konto
 
 Status: **Vorgeschlagen** · 2026-12-27 · Issue [#14](https://github.com/trashures/discipals/issues/14)
 
 ## Kontext
 
-Alle Apps sollen dieselben vier Wege haben: Google, Apple, Code per E-Mail und Passkey. Bisher hingen Google und Apple sich an jedes Konto mit derselben bestätigten Adresse. Google selbst rät davon ab, sich bei fremden Adressen darauf zu verlassen: Die Adresse war einmal bestätigt, kann inzwischen aber jemand anderem gehören. Apple kann Adressen außerdem verbergen, dann entstünde ein zweites Konto.
+Alle Apps sollen dieselben vier Wege haben: Google, Apple, Code per E-Mail und Passkey. Wer schon ein Konto hat und einen anderen Weg nimmt, soll in diesem Konto landen. Eine erste Fassung verlangte dafür bei fremden Adressen erst den Code aus der Mail. Beim Ausprobieren stand man damit vor einer Fehlermeldung.
 
 ## Entscheidung
 
-Ein Konto hat beliebige der vier Wege, verbunden und getrennt wird im Profil. Von selbst verbindet sich ein Weg nur, wenn der Anbieter für die Adresse geradesteht (Gmail und Google Workspace, Adressen von Apple). Sonst meldet man sich erst mit dem Code aus der Mail an. Diese Dateien sind die Vorlage für die Anmeldung in Symptide und Unslip.
+Meldet Google oder Apple eine Adresse als bestätigt, hängt sich der neue Weg von selbst an das Konto mit dieser Adresse. Das gilt in jeder Reihenfolge und auch für den Code per E-Mail. Im Profil lassen sich weitere Wege verbinden und trennen. Diese Dateien sind die Vorlage für die Anmeldung in Symptide und Unslip.
 
 ## Konsequenzen
 
-- Verbinden, Trennen und das Anlegen eines Passkeys gehen nur in den ersten zehn Minuten nach einer Anmeldung. Danach muss man sich einmal neu anmelden.
+- Meldet der Anbieter die Adresse nicht als bestätigt, wird nichts verbunden, es entsteht ein neues Konto. Sonst käme man mit einer nur behaupteten Adresse in ein fremdes Konto.
+- Wer bei Apple „E-Mail verbergen“ wählt, bekommt eine andere Adresse und damit ein neues Konto. Dagegen hilft, sich erst wie gewohnt anzumelden und Apple im Profil zu verbinden.
+- Google war bei fremden Adressen (weder Gmail noch Workspace) nur einmal dabei, als sie bestätigt wurden, und [rät deshalb davon ab](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token), sich darauf zu verlassen. Bleibt das Restrisiko: Wer ein Google-Konto auf eine alte, inzwischen neu vergebene Adresse hat, käme in das Konto der neuen Person.
+- Zwei Konten, die es schon gibt, werden nicht zusammengelegt. Gehört ein Weg zu einem anderen Konto, bleibt er dort.
+- Verbinden, Trennen und das Anlegen eines Passkeys gehen im Profil nur in den ersten zehn Minuten nach einer Anmeldung.
 - Der letzte Weg lässt sich nicht trennen. Ein Passkey zählt dabei nicht, sonst wäre mit dem Gerät auch das Konto weg.
-- Konten werden nie zusammengelegt. Gehört ein Weg schon zu einem anderen Konto, bleibt er dort.
-- Wer sich zuerst mit Google und einer fremden Adresse anmeldet und später mit dem Code an dieselbe Adresse, bekommt zwei Konten, wenn die Adresse nicht vorher im Profil verbunden wurde.
 
 ## Alternativen
 
-- Bei gleicher Adresse immer verbinden: bequemer, aber wer eine alte Adresse übernimmt, käme in ein fremdes Konto.
+- Bei fremden Adressen erst den Code aus der Mail verlangen: schließt das Restrisiko, hält aber fast alle auf, die ihre Adresse ganz normal nutzen.
 - Ein gemeinsamer Login-Dienst für alle Apps: Er wüsste, wer welche App nutzt, und sein Ausfall träfe alle.

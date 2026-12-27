@@ -12,17 +12,12 @@ export const ANBIETER = {
   google: {
     auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', jwks: 'https://www.googleapis.com/oauth2/v3/certs',
     iss: ['https://accounts.google.com', 'accounts.google.com'], scope: 'openid email profile', form: false,
-    // Nur für eigene Adressen steht Google selbst gerade. Eine fremde war einmal bestätigt, kann heute aber jemand anderem gehören
-    // (https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
-    eigene: c => /@gmail\.com$/i.test(c.email) || !!c.hd,
     da: env => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), id: env => env.GOOGLE_CLIENT_ID, geheim: async env => env.GOOGLE_CLIENT_SECRET,
   },
   apple: {
     // Apple schickt die Antwort als Formular (POST) von seiner Seite, sonst gibt es weder Name noch Adresse
     auth: 'https://appleid.apple.com/auth/authorize', token: 'https://appleid.apple.com/auth/token', jwks: 'https://appleid.apple.com/auth/keys',
     iss: ['https://appleid.apple.com'], scope: 'name email', form: true,
-    // Adressen von Apple selbst, auch die verborgenen (neue seit 2026 unter private.icloud.com)
-    eigene: c => /@(icloud\.com|me\.com|mac\.com|private\.icloud\.com|privaterelay\.appleid\.com)$/i.test(c.email),
     da: env => !!(env.APPLE_SERVICES_ID && env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY), id: env => env.APPLE_SERVICES_ID, geheim: appleGeheimnis,
   },
 };
@@ -125,8 +120,7 @@ export async function rueckruf(env, name, req, url, { hole = fetch, jetzt = Date
     let anzeige = typeof c.name === 'string' ? c.name : c.given_name;
     if (!anzeige && a.form && p.get('user')) { try { const u = JSON.parse(p.get('user')); anzeige = [u.name?.firstName, u.name?.lastName].filter(Boolean).join(' '); } catch (_) {} }
     const email = (c.email_verified === true || c.email_verified === 'true') && typeof c.email === 'string' ? c.email.trim().toLowerCase() : null;
-    const userId = await konto(env.DB, name, c.sub, email, !!email && a.eigene(c), anzeige, jetzt);
-    if (!userId) return zurueck(false, 'confirm');
+    const userId = await konto(env.DB, name, c.sub, email, anzeige, jetzt);
     kopf.append('set-cookie', (await neueSitzung(env.DB, userId, jetzt)).keks);
     return zurueck(true);
   } catch (e) {
@@ -136,20 +130,18 @@ export async function rueckruf(env, name, req, url, { hole = fetch, jetzt = Date
   }
 }
 
-// Findet das Konto zum Anbieter. Sonst hängt es sich an ein Konto mit derselben Adresse, aber nur, wenn der Anbieter für sie
-// geradesteht (eigene). Sonst kommt null zurück: Die Person meldet sich erst mit dem Code aus der Mail an und verbindet dann.
-// Gibt es zur Adresse noch kein Konto, entsteht ein neues.
-async function konto(db, name, sub, email, eigene, anzeige, jetzt) {
+// Findet das Konto zum Anbieter. Sonst hängt es sich an das Konto mit derselben Adresse, wenn der Anbieter sie
+// als bestätigt meldet (ADR-0013). Gibt es zur Adresse noch kein Konto, entsteht ein neues.
+async function konto(db, name, sub, email, anzeige, jetzt) {
   let userId = await db.prepare('SELECT user_id FROM identities WHERE provider=? AND subject=?').bind(name, sub).first('user_id');
   if (userId) return userId;
   if (email) userId = await db.prepare("SELECT user_id FROM identities WHERE provider='email' AND subject=?").bind(email).first('user_id');
-  if (userId && !eigene) return null;
   const neu = !userId, saetze = [];
   if (neu) {
     userId = zufall();
     const n = (typeof anzeige === 'string' && anzeige.trim().replace(/\s+/g, ' ').slice(0, 40)) || (email ? email.split('@')[0].slice(0, 40) : 'Neu');
     saetze.push(db.prepare('INSERT INTO users(id, name, created_at) VALUES(?,?,?)').bind(userId, n, jetzt));
-    if (eigene) saetze.push(db.prepare("INSERT OR IGNORE INTO identities(provider, subject, user_id) VALUES('email',?,?)").bind(email, userId));
+    if (email) saetze.push(db.prepare("INSERT OR IGNORE INTO identities(provider, subject, user_id) VALUES('email',?,?)").bind(email, userId));
   }
   saetze.push(db.prepare('INSERT INTO identities(provider, subject, user_id) VALUES(?,?,?)').bind(name, sub, userId));
   await db.batch(saetze);

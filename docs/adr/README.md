@@ -16,4 +16,4 @@ Short, one page per decision. The ADRs themselves are in German. New ADR: copy `
 | [0010](0010-repo-in-der-organisation.md) | The repository moves to the organization `trashures` | Accepted |  |
 | [0011](0011-vorschlaege.md) | Challenges can be suggested; whoever may start challenges puts them live | Proposed |  |
 | [0012](0012-challenge-nachtraeglich-aendern.md) | A challenge can be changed afterwards; the new amount applies to the whole challenge | Proposed |  |
-| [0013](0013-anmeldewege-verbinden.md) | Further sign-in methods are connected while signed in; the same address alone is enough only if the provider vouches for it | Proposed | [#14](https://github.com/trashures/discipals/issues/14) |
+| [0013](0013-anmeldewege-verbinden.md) | The same confirmed address always leads to the same account | Proposed | [#14](https://github.com/trashures/discipals/issues/14) |

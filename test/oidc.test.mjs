@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { hash } from '../src/anmeldung.js';
-import { ANBIETER, leereLager } from '../src/oidc.js';
+import { leereLager } from '../src/oidc.js';
 import { neueDb } from './d1.mjs';
 
 const ORT = 'https://dev.discipals.app', te = new TextEncoder();
@@ -88,32 +88,23 @@ test('Apple: Formular-Rückruf von fremder Seite, Name aus dem Formular, Geheimn
   assert.equal((await worker.fetch(new Request(`${ORT}/api/auth/apple/callback?code=x&state=${s.state}`, { headers: { cookie: s.keks } }), env)).status, 404);
 });
 
-test('eine Adresse des Anbieters selbst führt zum selben Konto, eine unbestätigte nicht', async () => {
-  const { env, zustand, start, zurueck, inhalt } = aufbau();
-  let s = await start('google');
-  zustand.idToken = await token(inhalt('google', s.nonce, { hd: 'example.com' }));
-  await zurueck('google', s);
-  s = await start('apple');
-  zustand.idToken = await token(inhalt('apple', s.nonce, { sub: 'apple-fremd' }));
-  assert.equal((await zurueck('apple', s)).headers.get('location'), '/?login=confirm#profil');
-  assert.equal(env.DB.roh.prepare('SELECT COUNT(*) n FROM identities').get().n, 2);
-  // Steht der Anbieter für die Adresse gerade, kommt der Weg zum selben Konto dazu
-  s = await start('google');
-  zustand.idToken = await token(inhalt('google', s.nonce, { sub: 'google-zwei', hd: 'example.com' }));
-  await zurueck('google', s);
-  assert.equal(env.DB.roh.prepare('SELECT COUNT(*) n FROM users').get().n, 1);
-  assert.deepEqual(env.DB.roh.prepare('SELECT provider FROM identities ORDER BY provider').all().map(z => z.provider), ['email', 'google', 'google']);
-  s = await start('google');
-  zustand.idToken = await token(inhalt('google', s.nonce, { sub: 'anderer', email_verified: false }));
-  await zurueck('google', s);
-  assert.equal(env.DB.roh.prepare('SELECT COUNT(*) n FROM users').get().n, 2);
-});
-
-test('ein Anbieter steht nur für seine eigenen Adressen gerade', () => {
-  const eigene = (name, bereich, mehr) => ANBIETER[name].eigene({ email: '@' + bereich, ...mehr });
-  for (const b of ['icloud.com', 'me.com', 'mac.com', 'private.icloud.com', 'privaterelay.appleid.com']) assert.equal(eigene('apple', b), true, b);
-  for (const b of ['example.com', 'icloud.com.example', 'xicloud.com']) assert.equal(eigene('apple', b), false, b);
-  assert.deepEqual([eigene('google', 'gmail.com'), eigene('google', 'xgmail.com'), eigene('google', 'example.com'), eigene('google', 'example.com', { hd: 'example.com' })], [true, false, false, true]);
+test('dieselbe bestätigte Adresse führt in jeder Reihenfolge zum selben Konto, eine unbestätigte nicht', async () => {
+  const konten = env => env.DB.roh.prepare('SELECT COUNT(*) n FROM users').get().n;
+  for (const folge of [['google', 'apple'], ['apple', 'google']]) {
+    const { env, zustand, start, zurueck, inhalt } = aufbau();
+    for (const name of folge) {
+      const s = await start(name);
+      zustand.idToken = await token(inhalt(name, s.nonce));
+      assert.equal((await zurueck(name, s)).headers.get('location'), '/#heute');
+    }
+    assert.equal(konten(env), 1);
+    // Der Code per Mail findet dieses Konto ebenfalls, denn die Adresse gehört als eigener Weg dazu
+    assert.deepEqual(env.DB.roh.prepare('SELECT provider FROM identities ORDER BY provider').all().map(z => z.provider), ['apple', 'email', 'google']);
+    const s = await start('google');
+    zustand.idToken = await token(inhalt('google', s.nonce, { sub: 'anderer', email_verified: false }));
+    await zurueck('google', s);
+    assert.equal(konten(env), 2);
+  }
 });
 
 test('ein falscher Zustand, ein fremdes Token oder ein Nein des Anbieters melden nicht an', async () => {
