@@ -604,3 +604,4 @@ button:disabled{opacity:.6}
 }
 @keyframes ikr{from{transform:translateX(70%) rotate(10deg);opacity:0}}
 @keyframes ikl{from{transform:translateX(-70%) rotate(-10deg);opacity:0}}
+.ithemen .chip[aria-pressed=true]{background:var(--akz);color:var(--auf);font-weight:600}
