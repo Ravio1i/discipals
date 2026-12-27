@@ -548,7 +548,7 @@ function neueChallenge(g, lieber = null) {
       });
       ja.disabled = !z || z.doppelt;
       // Vorschlagen statt gleich anlegen: Das geht für alle, auch für die, die keine Challenge starten dürfen
-      const vor = knopf(g.can.edit ? 'link' : 'haken', 'Vorschlagen', g.can.edit ? null : 'daumen', async () => {
+      const vor = knopf(g.can.edit ? 'leicht' : 'haken', 'Vorschlagen', 'daumen', async () => {
         vor.disabled = true;
         try { await ruf('POST', `/api/groups/${g.id}/suggestions`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; vor.disabled = false; }
@@ -843,7 +843,7 @@ async function runde(g, z) {
   if (n >= 0 && n <= 12) {
     if (!r.can.edit) {
       if (!r.challenges.length && !ideen.length) teile.push(hinweisKarte(`Für ${wort} ist noch nichts geplant`));
-      const b = knopf('link stark', 'Challenge vorschlagen', 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b);
+      const b = knopf('haken', 'Challenge vorschlagen', 'daumen', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b);
     }
     else if (r.challenges.length || ideen.length) { const b = knopf('link stark', 'Weitere Challenge', 'plus', () => neueChallenge(g, n)); b.classList.add('jetzt'); teile.push(b); }
     else teile.push(planen(g, `Für ${wort} ist noch nichts geplant`, n ? 'Such jetzt schon aus, womit es weitergeht.' : 'Such aus, was ihr macht. Es geht von heute bis zum Ende des Zeitraums.', n));

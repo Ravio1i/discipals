@@ -527,3 +527,6 @@ button:disabled{opacity:.6}
 .chip.dafuer[aria-pressed=true]{background:var(--akz);color:var(--auf)}
 .frage .zahlen{margin:4px 0}
 .frage .zahlen .merk{margin-top:4px;padding:0;font-size:14px}
+.haken.jetzt{align-self:center;margin-top:14px}
+.frage .leicht{font-size:15px;font-weight:600}
+.leicht:disabled{opacity:.45}
