@@ -32,12 +32,15 @@ export function adresse(wert) {
   return a;
 }
 
+// Ob Codes verschickt werden können
+export const mailDa = env => env.MAIL_MODE === 'log' || !!(env.SCW_SECRET_KEY && env.SCW_PROJECT_ID && env.MAIL_FROM);
+
 // Verschickt den Code über Scaleway Transactional Email (REST, Region fr-par). MAIL_MODE=log (nur lokal) schreibt ihn stattdessen ins Protokoll.
 // Nötig: SCW_SECRET_KEY (API-Schlüssel, darf nur Mails senden), SCW_PROJECT_ID und MAIL_FROM, eine Adresse der bei Scaleway geprüften Domain.
 const SCALEWAY = 'https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails';
 async function sende(env, an, code) {
   if (env.MAIL_MODE === 'log') { console.log(`Anmeldecode für ${an}: ${code}`); return; }
-  if (!env.SCW_SECRET_KEY || !env.SCW_PROJECT_ID || !env.MAIL_FROM) throw new Fehler(503, 'mail_unconfigured', 'Der Mailversand ist noch nicht eingerichtet.');
+  if (!mailDa(env)) throw new Fehler(503, 'mail_unconfigured', 'Der Mailversand ist noch nicht eingerichtet.');
   const text = `Dein Code für Discipals: ${code}\n\nEr gilt ${CODE_MINUTEN} Minuten. Wenn du dich nicht anmelden wolltest, kannst du diese Mail ignorieren.`;
   let r;
   try {
@@ -69,8 +72,8 @@ export async function starte(env, eingabe, { ip = '', lokal = false, jetzt = Dat
   return { challenge: id, minutes: CODE_MINUTEN, ...(lokal && env.MAIL_MODE === 'log' ? { devCode: code } : {}) };
 }
 
-// Prüft den Code. Stimmt er, gibt es ein Konto (beim ersten Mal ein neues) und eine Sitzung.
-export async function pruefe(env, eingabe, jetzt = Date.now()) {
+// Prüft den Code und liefert die Adresse, an die er ging
+export async function pruefeCode(env, eingabe, jetzt = Date.now()) {
   const db = env.DB, falsch = () => new Fehler(401, 'code_wrong', 'Der Code stimmt nicht oder ist abgelaufen.');
   const id = typeof eingabe?.challenge === 'string' ? eingabe.challenge : '', code = typeof eingabe?.code === 'string' ? eingabe.code.replace(/\s/g, '') : '';
   if (!/^[\w-]{10,60}$/.test(id) || !/^\d{6}$/.test(code)) throw falsch();
@@ -83,13 +86,19 @@ export async function pruefe(env, eingabe, jetzt = Date.now()) {
   }
   // Ein Code gilt genau einmal: nur wer ihn löscht, bekommt die Sitzung
   if ((await db.prepare('DELETE FROM login_codes WHERE id=?').bind(id).run()).meta.changes !== 1) throw falsch();
-  let userId = await db.prepare("SELECT user_id FROM identities WHERE provider='email' AND subject=?").bind(z.email).first('user_id'), neu = false;
+  return z.email;
+}
+
+// Stimmt der Code, gibt es ein Konto (beim ersten Mal ein neues) und eine Sitzung.
+export async function pruefe(env, eingabe, jetzt = Date.now()) {
+  const db = env.DB, email = await pruefeCode(env, eingabe, jetzt);
+  let userId = await db.prepare("SELECT user_id FROM identities WHERE provider='email' AND subject=?").bind(email).first('user_id'), neu = false;
   if (!userId) {
     userId = zufall(); neu = true;
-    const name = z.email.split('@')[0].replace(/[._-]+/g, ' ').trim().slice(0, 40) || 'Neu';
+    const name = email.split('@')[0].replace(/[._-]+/g, ' ').trim().slice(0, 40) || 'Neu';
     await db.batch([
       db.prepare('INSERT INTO users(id, name, created_at) VALUES(?,?,?)').bind(userId, name.charAt(0).toUpperCase() + name.slice(1), jetzt),
-      db.prepare("INSERT INTO identities(provider, subject, user_id) VALUES('email',?,?)").bind(z.email, userId),
+      db.prepare("INSERT INTO identities(provider, subject, user_id) VALUES('email',?,?)").bind(email, userId),
     ]);
   }
   return { userId, neu, ...await neueSitzung(db, userId, jetzt) };

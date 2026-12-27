@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { hash } from '../src/anmeldung.js';
-import { leereLager } from '../src/oidc.js';
+import { ANBIETER, leereLager } from '../src/oidc.js';
 import { neueDb } from './d1.mjs';
 
 const ORT = 'https://dev.discipals.app', te = new TextEncoder();
@@ -59,13 +59,13 @@ test('der Start schickt mit Zustand, Einmal-Zahl und der Rückruf-Adresse des au
 test('Google: der Rückruf meldet an, legt ein Konto an und tauscht den Code mit Geheimnis und derselben Rückruf-Adresse', async () => {
   const { env, gesehen, zustand, start, zurueck, inhalt } = aufbau();
   const s = await start('google');
-  zustand.idToken = await token(inhalt('google', s.nonce, { name: 'Lio Kröger' }));
+  zustand.idToken = await token(inhalt('google', s.nonce, { name: 'Lio Test' }));
   const r = await zurueck('google', s);
   assert.deepEqual([r.status, r.headers.get('location')], [302, '/#heute']);
   assert.match(sitzung(r), /^__Host-s=[\w-]{40,}; Path=\/; Secure; HttpOnly; SameSite=Lax/);
   assert.ok(r.headers.getSetCookie().some(k => k.startsWith('__Host-o=;') && k.includes('Max-Age=0')));
   assert.deepEqual(Object.fromEntries(gesehen[0].body), { grant_type: 'authorization_code', code: 'c0de', redirect_uri: `${ORT}/api/auth/google/callback`, client_id: 'g-client', client_secret: 'g-geheim' });
-  assert.deepEqual(wer(env).map(u => u.name), ['Lio Kröger']);
+  assert.deepEqual(wer(env).map(u => u.name), ['Lio Test']);
   // Zweite Anmeldung: dasselbe Konto
   const s2 = await start('google');
   zustand.idToken = await token(inhalt('google', s2.nonce));
@@ -88,20 +88,32 @@ test('Apple: Formular-Rückruf von fremder Seite, Name aus dem Formular, Geheimn
   assert.equal((await worker.fetch(new Request(`${ORT}/api/auth/apple/callback?code=x&state=${s.state}`, { headers: { cookie: s.keks } }), env)).status, 404);
 });
 
-test('dieselbe bestätigte Adresse führt zum selben Konto, eine unbestätigte nicht', async () => {
+test('eine Adresse des Anbieters selbst führt zum selben Konto, eine unbestätigte nicht', async () => {
   const { env, zustand, start, zurueck, inhalt } = aufbau();
   let s = await start('google');
-  zustand.idToken = await token(inhalt('google', s.nonce));
+  zustand.idToken = await token(inhalt('google', s.nonce, { hd: 'example.com' }));
   await zurueck('google', s);
   s = await start('apple');
-  zustand.idToken = await token(inhalt('apple', s.nonce));
-  await zurueck('apple', s);
+  zustand.idToken = await token(inhalt('apple', s.nonce, { sub: 'apple-fremd' }));
+  assert.equal((await zurueck('apple', s)).headers.get('location'), '/?login=confirm#profil');
+  assert.equal(env.DB.roh.prepare('SELECT COUNT(*) n FROM identities').get().n, 2);
+  // Steht der Anbieter für die Adresse gerade, kommt der Weg zum selben Konto dazu
+  s = await start('google');
+  zustand.idToken = await token(inhalt('google', s.nonce, { sub: 'google-zwei', hd: 'example.com' }));
+  await zurueck('google', s);
   assert.equal(env.DB.roh.prepare('SELECT COUNT(*) n FROM users').get().n, 1);
-  assert.deepEqual(env.DB.roh.prepare('SELECT provider FROM identities ORDER BY provider').all().map(z => z.provider), ['apple', 'email', 'google']);
+  assert.deepEqual(env.DB.roh.prepare('SELECT provider FROM identities ORDER BY provider').all().map(z => z.provider), ['email', 'google', 'google']);
   s = await start('google');
   zustand.idToken = await token(inhalt('google', s.nonce, { sub: 'anderer', email_verified: false }));
   await zurueck('google', s);
   assert.equal(env.DB.roh.prepare('SELECT COUNT(*) n FROM users').get().n, 2);
+});
+
+test('ein Anbieter steht nur für seine eigenen Adressen gerade', () => {
+  const eigene = (name, bereich, mehr) => ANBIETER[name].eigene({ email: '@' + bereich, ...mehr });
+  for (const b of ['icloud.com', 'me.com', 'mac.com', 'private.icloud.com', 'privaterelay.appleid.com']) assert.equal(eigene('apple', b), true, b);
+  for (const b of ['example.com', 'icloud.com.example', 'xicloud.com']) assert.equal(eigene('apple', b), false, b);
+  assert.deepEqual([eigene('google', 'gmail.com'), eigene('google', 'xgmail.com'), eigene('google', 'example.com'), eigene('google', 'example.com', { hd: 'example.com' })], [true, false, false, true]);
 });
 
 test('ein falscher Zustand, ein fremdes Token oder ein Nein des Anbieters melden nicht an', async () => {

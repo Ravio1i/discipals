@@ -65,6 +65,8 @@ export async function pruefe(db, eingabe, url, jetzt = Date.now()) {
 
 export const anzahl = async (db, userId) => ({ passkeys: await db.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id=?').bind(userId).first('n') });
 export async function loesche(db, userId) {
+  // Ohne anderen Weg käme niemand mehr ins Konto
+  if (!await db.prepare('SELECT 1 AS da FROM identities WHERE user_id=?').bind(userId).first('da')) throw new Fehler(409, 'way_last', 'Das ist dein letzter Weg zurück ins Konto. Verbinde erst einen anderen.');
   await db.prepare('DELETE FROM passkeys WHERE user_id=?').bind(userId).run();
   return { passkeys: 0 };
 }

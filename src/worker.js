@@ -1,7 +1,8 @@
 import { POOL, THEMEN } from './pool.js';
-import { hash, starte, pruefe, abmelden, neueSitzung, KEIN_KEKS } from './anmeldung.js';
+import { hash, starte, pruefe, pruefeCode, mailDa, abmelden, neueSitzung, KEIN_KEKS } from './anmeldung.js';
 import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
+import * as wege from './wege.js';
 import * as push from './push.js';
 import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
@@ -54,7 +55,7 @@ export async function api(req, env, ctx) {
     if (o[2] === 'callback' && m === (form ? 'POST' : 'GET')) return oidc.rueckruf(env, o[1], req, url, { hole: env.HOLE || fetch });
     return fehler(404, 'not_found', 'Diese Adresse gibt es nicht.');
   }
-  if (pathname === '/api/auth/providers' && m === 'GET') return json({ email: !!env.MAIL_MODE, passkey: true, ...oidc.verfuegbar(env) });
+  if (pathname === '/api/auth/providers' && m === 'GET') return json({ email: mailDa(env), passkey: true, ...oidc.verfuegbar(env) });
   // Schreiben nur von der eigenen Seite aus
   if (m !== 'GET' && req.headers.get('origin') !== url.origin) return fehler(403, 'origin_forbidden', 'Das geht nur aus der App.');
   const db = env.DB;
@@ -79,7 +80,22 @@ export async function api(req, env, ctx) {
     return json({ id: ich, name });
   }
   if (pathname === '/api/me' && m === 'GET') return json({ id: ich, name: await db.prepare('SELECT name FROM users WHERE id=?').bind(ich).first('name') });
+  // Beim lokalen Entwickeln mit DEV_USER gibt es keine Sitzung, die frisch sein könnte
+  const frisch = async () => { if (keks(req) || !env.DEV_USER) await wege.nurFrisch(db, keks(req)); };
+  if (pathname === '/api/auth/ways' && m === 'GET') return json(await wege.liste(db, ich));
+  if (pathname === '/api/auth/email/connect' && m === 'POST') {
+    await frisch();
+    await wege.verbinde(db, ich, 'email', await pruefeCode(env, await koerper(req)));
+    return json(await wege.liste(db, ich));
+  }
+  if ((t = pathname.match(/^\/api\/auth\/(google|apple)\/connect$/)) && m === 'POST') {
+    await frisch();
+    const z = await oidc.weiterVerbinden(env, t[1], url, ich);
+    return json({ url: z.href }, 200, { 'set-cookie': z.keks });
+  }
+  if ((t = pathname.match(/^\/api\/auth\/ways\/(google|apple|email)$/)) && m === 'DELETE') { await frisch(); return json(await wege.trenne(db, ich, t[1])); }
   if (pathname === '/api/passkeys') {
+    if (m !== 'GET') await frisch();
     if (m === 'GET') return json(await passkey.anzahl(db, ich));
     if (m === 'POST') return json(await passkey.lege(db, ich, await koerper(req), url.origin), 201);
     if (m === 'DELETE') return json(await passkey.loesche(db, ich));

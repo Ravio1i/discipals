@@ -2,6 +2,7 @@
 // die Rückruf-Adresse ist immer <aufgerufene Adresse>/api/auth/<anbieter>/callback, so gehen dev und Produktion.
 import { Fehler, zufall } from './kern.js';
 import { hash, neueSitzung } from './anmeldung.js';
+import { verbinde } from './wege.js';
 
 const te = new TextEncoder(), td = new TextDecoder();
 const b64 = p => btoa(String.fromCharCode(...new Uint8Array(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -11,12 +12,17 @@ export const ANBIETER = {
   google: {
     auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', jwks: 'https://www.googleapis.com/oauth2/v3/certs',
     iss: ['https://accounts.google.com', 'accounts.google.com'], scope: 'openid email profile', form: false,
+    // Nur für eigene Adressen steht Google selbst gerade. Eine fremde war einmal bestätigt, kann heute aber jemand anderem gehören
+    // (https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+    eigene: c => /@gmail\.com$/i.test(c.email) || !!c.hd,
     da: env => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), id: env => env.GOOGLE_CLIENT_ID, geheim: async env => env.GOOGLE_CLIENT_SECRET,
   },
   apple: {
     // Apple schickt die Antwort als Formular (POST) von seiner Seite, sonst gibt es weder Name noch Adresse
     auth: 'https://appleid.apple.com/auth/authorize', token: 'https://appleid.apple.com/auth/token', jwks: 'https://appleid.apple.com/auth/keys',
     iss: ['https://appleid.apple.com'], scope: 'name email', form: true,
+    // Adressen von Apple selbst, auch die verborgenen (neue seit 2026 unter private.icloud.com)
+    eigene: c => /@(icloud\.com|me\.com|mac\.com|private\.icloud\.com|privaterelay\.appleid\.com)$/i.test(c.email),
     da: env => !!(env.APPLE_SERVICES_ID && env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY), id: env => env.APPLE_SERVICES_ID, geheim: appleGeheimnis,
   },
 };
@@ -43,11 +49,32 @@ function anbieter(env, name) {
 }
 
 // Schritt 1: weiter zum Anbieter. Der Zustand liegt als Keks im Browser und kommt im Rückruf zurück.
-export async function weiter(env, name, url) {
+async function ziel(env, name, url) {
   const a = anbieter(env, name), state = zufall(32);
-  const ziel = new URL(a.auth);
-  ziel.search = new URLSearchParams({ client_id: a.id(env), redirect_uri: `${url.origin}/api/auth/${name}/callback`, response_type: 'code', scope: a.scope, state, nonce: await nonce(state), ...(a.form ? { response_mode: 'form_post' } : {}) });
-  return new Response(null, { status: 302, headers: { location: ziel.href, 'set-cookie': keks(state, a.form, 600), 'cache-control': 'no-store' } });
+  const z = new URL(a.auth);
+  z.search = new URLSearchParams({ client_id: a.id(env), redirect_uri: `${url.origin}/api/auth/${name}/callback`, response_type: 'code', scope: a.scope, state, nonce: await nonce(state), ...(a.form ? { response_mode: 'form_post' } : {}) });
+  return { href: z.href, state, keks: keks(state, a.form, 600) };
+}
+export async function weiter(env, name, url) {
+  const z = await ziel(env, name, url);
+  return new Response(null, { status: 302, headers: { location: z.href, 'set-cookie': z.keks, 'cache-control': 'no-store' } });
+}
+// Dasselbe für jemanden, der schon angemeldet ist und den Anbieter dazunimmt. Zu welchem Konto, steht in der Datenbank:
+// Beim Rückruf von Apple schickt der Browser den Keks der Sitzung nicht mit.
+export async function weiterVerbinden(env, name, url, userId, jetzt = Date.now()) {
+  const z = await ziel(env, name, url);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM login_links WHERE expires_at<?').bind(jetzt),
+    env.DB.prepare('INSERT INTO login_links(state, user_id, expires_at) VALUES(?,?,?)').bind(await hash(z.state), userId, jetzt + 6e5),
+  ]);
+  return z;
+}
+async function verbindetFuer(db, state, jetzt) {
+  const id = await hash(state), z = await db.prepare('SELECT user_id, expires_at FROM login_links WHERE state=?').bind(id).first();
+  if (!z) return null;
+  const da = (await db.prepare('DELETE FROM login_links WHERE state=?').bind(id).run()).meta.changes === 1;
+  if (!da || z.expires_at <= jetzt) throw new Error('verbinden abgelaufen');
+  return z.user_id;
 }
 
 let schluesselLager = {};
@@ -81,7 +108,7 @@ export async function pruefeToken(a, token, { clientId, erwartet, hole, jetzt })
 export async function rueckruf(env, name, req, url, { hole = fetch, jetzt = Date.now() } = {}) {
   const a = anbieter(env, name), kopf = new Headers({ 'cache-control': 'no-store' });
   kopf.append('set-cookie', keks('', a.form, 0));
-  const zurueck = ok => { kopf.set('location', ok ? '/#heute' : '/?login=failed#profil'); return new Response(null, { status: 302, headers: kopf }); };
+  const zurueck = (ok, grund = 'failed') => { kopf.set('location', ok ? '/#heute' : `/?login=${grund}#profil`); return new Response(null, { status: 302, headers: kopf }); };
   try {
     const p = a.form ? new URLSearchParams(await req.text()) : url.searchParams, state = liesKeks(req);
     if (!state || p.get('state') !== state || !p.get('code')) return zurueck(false);
@@ -89,11 +116,17 @@ export async function rueckruf(env, name, req, url, { hole = fetch, jetzt = Date
       body: new URLSearchParams({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: `${url.origin}/api/auth/${name}/callback`, client_id: a.id(env), client_secret: await a.geheim(env, jetzt) }) });
     if (!r.ok) return zurueck(false);
     const c = await pruefeToken(a, (await r.json()).id_token, { clientId: a.id(env), erwartet: await nonce(state), hole, jetzt });
+    const angemeldet = await verbindetFuer(env.DB, state, jetzt);
+    if (angemeldet) {
+      try { await verbinde(env.DB, angemeldet, name, c.sub); } catch (e) { if (e instanceof Fehler) return zurueck(false, e.code === 'way_taken' ? 'taken' : 'exists'); throw e; }
+      return zurueck(false, 'connected');
+    }
     // Apple nennt den Namen nur beim allerersten Mal, als JSON im Formular
     let anzeige = typeof c.name === 'string' ? c.name : c.given_name;
     if (!anzeige && a.form && p.get('user')) { try { const u = JSON.parse(p.get('user')); anzeige = [u.name?.firstName, u.name?.lastName].filter(Boolean).join(' '); } catch (_) {} }
     const email = (c.email_verified === true || c.email_verified === 'true') && typeof c.email === 'string' ? c.email.trim().toLowerCase() : null;
-    const userId = await konto(env.DB, name, c.sub, email, anzeige, jetzt);
+    const userId = await konto(env.DB, name, c.sub, email, !!email && a.eigene(c), anzeige, jetzt);
+    if (!userId) return zurueck(false, 'confirm');
     kopf.append('set-cookie', (await neueSitzung(env.DB, userId, jetzt)).keks);
     return zurueck(true);
   } catch (e) {
@@ -103,17 +136,20 @@ export async function rueckruf(env, name, req, url, { hole = fetch, jetzt = Date
   }
 }
 
-// Findet das Konto zum Anbieter. Sonst hängt es sich an ein Konto mit derselben bestätigten Adresse, sonst entsteht ein neues.
-async function konto(db, name, sub, email, anzeige, jetzt) {
+// Findet das Konto zum Anbieter. Sonst hängt es sich an ein Konto mit derselben Adresse, aber nur, wenn der Anbieter für sie
+// geradesteht (eigene). Sonst kommt null zurück: Die Person meldet sich erst mit dem Code aus der Mail an und verbindet dann.
+// Gibt es zur Adresse noch kein Konto, entsteht ein neues.
+async function konto(db, name, sub, email, eigene, anzeige, jetzt) {
   let userId = await db.prepare('SELECT user_id FROM identities WHERE provider=? AND subject=?').bind(name, sub).first('user_id');
   if (userId) return userId;
   if (email) userId = await db.prepare("SELECT user_id FROM identities WHERE provider='email' AND subject=?").bind(email).first('user_id');
+  if (userId && !eigene) return null;
   const neu = !userId, saetze = [];
   if (neu) {
     userId = zufall();
     const n = (typeof anzeige === 'string' && anzeige.trim().replace(/\s+/g, ' ').slice(0, 40)) || (email ? email.split('@')[0].slice(0, 40) : 'Neu');
     saetze.push(db.prepare('INSERT INTO users(id, name, created_at) VALUES(?,?,?)').bind(userId, n, jetzt));
-    if (email) saetze.push(db.prepare("INSERT OR IGNORE INTO identities(provider, subject, user_id) VALUES('email',?,?)").bind(email, userId));
+    if (eigene) saetze.push(db.prepare("INSERT OR IGNORE INTO identities(provider, subject, user_id) VALUES('email',?,?)").bind(email, userId));
   }
   saetze.push(db.prepare('INSERT INTO identities(provider, subject, user_id) VALUES(?,?,?)').bind(name, sub, userId));
   await db.batch(saetze);
