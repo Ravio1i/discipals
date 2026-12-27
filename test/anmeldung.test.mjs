@@ -15,7 +15,7 @@ function umgebung(mehr = {}) {
 const falsch = e => e.status === 401 && e.code === 'code_wrong';
 
 test('Adressen werden klein geschrieben und geprüft', () => {
-  assert.equal(adresse('  Luka@Example.COM '), 'luka@example.com');
+  assert.equal(adresse('  Lio@Example.COM '), 'lio@example.com');
   for (const a of ['', 'ohne-at', 'a@b', 'a b@c.de', 'a@b.de<script>', 'x'.repeat(250) + '@b.de', null]) assert.throws(() => adresse(a), e => e.code === 'email_invalid', String(a));
 });
 
@@ -93,15 +93,15 @@ test('über die API: anmelden, Namen ändern, abmelden', async () => {
   const { env, mit } = umgebung();
   const ruf = (methode, pfad, body, keks, host = 'https://discipals.app') => worker.fetch(new Request(host + pfad, {
     method: methode, body: body && JSON.stringify(body), headers: { origin: host, ...(body ? { 'content-type': 'application/json' } : {}), ...(keks ? { cookie: keks } : {}) } }), env);
-  const a = await (await mit(() => ruf('POST', '/api/auth/email/start', { email: 'luka@example.com' }))).json();
+  const a = await (await mit(() => ruf('POST', '/api/auth/email/start', { email: 'lio@example.com' }))).json();
   assert.deepEqual(Object.keys(a).sort(), ['challenge', 'minutes']);
   // Nur auf localhost kommt der Code zum Ausprobieren mit zurück
-  const lokal = await (await mit(() => ruf('POST', '/api/auth/email/start', { email: 'luka@example.com' }, null, 'http://localhost:8787'))).json();
+  const lokal = await (await mit(() => ruf('POST', '/api/auth/email/start', { email: 'lio@example.com' }, null, 'http://localhost:8787'))).json();
   const r = await ruf('POST', '/api/auth/email/verify', { challenge: lokal.challenge, code: lokal.devCode });
   assert.deepEqual(await r.json(), { in: true, new: true });
   const keks = r.headers.get('set-cookie').split(';')[0];
-  assert.equal((await (await ruf('GET', '/api/me', null, keks)).json()).name, 'Luka');
-  assert.equal((await (await ruf('PUT', '/api/me', { name: ' Luka  K. ' }, keks)).json()).name, 'Luka K.');
+  assert.equal((await (await ruf('GET', '/api/me', null, keks)).json()).name, 'Lio');
+  assert.equal((await (await ruf('PUT', '/api/me', { name: ' Lio  K. ' }, keks)).json()).name, 'Lio K.');
   assert.equal((await ruf('PUT', '/api/me', { name: '' }, keks)).status, 422);
   const raus = await ruf('POST', '/api/auth/logout', {}, keks);
   assert.match(raus.headers.get('set-cookie'), /Max-Age=0/);

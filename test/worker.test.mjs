@@ -7,9 +7,9 @@ import { neueDb, person } from './d1.mjs';
 const URSPRUNG = 'https://discipals.test';
 async function app() {
   const db = neueDb();
-  await person(db, 'luka', 'Luka');
-  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('geheim'), 'luka', Date.now() + 6e4).run();
-  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('alt'), 'luka', Date.now() - 1).run();
+  await person(db, 'lio', 'Lio');
+  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('geheim'), 'lio', Date.now() + 6e4).run();
+  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('alt'), 'lio', Date.now() - 1).run();
   const ruf = (methode, pfad, { body, keks = 'geheim', origin = URSPRUNG, typ = 'application/json', env = {} } = {}) => worker.fetch(new Request(URSPRUNG + pfad, {
     method: methode, body: body === undefined ? undefined : typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body),
     headers: { ...(keks ? { cookie: `a=1; __Host-s=${keks}` } : {}), ...(origin ? { origin } : {}), ...(body === undefined ? {} : { 'content-type': typ }) },
@@ -115,7 +115,7 @@ test('ein Foto hakt die Challenge ab und nur die Gruppe sieht es', async () => {
   assert.deepEqual(await code(await ruf('GET', '/api/photos/' + r.photo, { keks: null })), [401, 'login_required']);
   assert.deepEqual(await code(await ruf('GET', `/api/groups/${g.id}/photos`, { keks: 'f' })), [404, 'group_not_found']);
   const liste = await (await ruf('GET', `/api/groups/${g.id}/photos`, { keks: 'm' })).json();
-  assert.deepEqual(liste.photos.map(f => [f.name, f.me, f.photo]), [['Luka', false, r.photo]]);
+  assert.deepEqual(liste.photos.map(f => [f.name, f.me, f.photo]), [['Lio', false, r.photo]]);
 });
 
 test('ein Schlüssel vom Gerät wird nie als Foto angenommen', async () => {
@@ -123,7 +123,7 @@ test('ein Schlüssel vom Gerät wird nie als Foto angenommen', async () => {
   const fremdes = (await (await foto('m')).json()).photo;
   await foto('geheim');
   await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'meins', photoKey: fremdes } });
-  const meins = db.roh.prepare("SELECT photo_key, note FROM checkins WHERE user_id='luka'").get();
+  const meins = db.roh.prepare("SELECT photo_key, note FROM checkins WHERE user_id='lio'").get();
   assert.notEqual(meins.photo_key, fremdes);
   assert.equal(meins.note, 'meins');
   assert.deepEqual(await code(await ruf('GET', '/api/photos/g/x/y/2026-12-24/z')), [404, 'photo_not_found']);
