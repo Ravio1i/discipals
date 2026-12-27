@@ -1,6 +1,6 @@
 # ADR-0003: Das Repo wird Open Source mit Sponsoring und bleibt im privaten Konto
 
-Status: **Angenommen** · 2026-12-25 · Issue [#10](https://github.com/Ravio1i/discipals/issues/10)
+Status: **Angenommen** · 2026-12-25 · Issue [#10](https://github.com/trashures/discipals/issues/10)
 
 ## Kontext
 

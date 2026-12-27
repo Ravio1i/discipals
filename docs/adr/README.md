@@ -6,10 +6,11 @@ Short, one page per decision. The ADRs themselves are in German. New ADR: copy `
 |---|---|---|---|
 | [0001](0001-entscheidungen-und-issues.md) | Decisions are ADRs in the repository, open work is an issue | Accepted |  |
 | [0002](0002-cloudflare-mit-eu-vorgabe.md) | Cloudflare is the platform, data is restricted to the EU | Accepted |  |
-| [0003](0003-open-source-im-privaten-konto.md) | The repository becomes open source with sponsoring and stays in the personal account | Accepted | [#10](https://github.com/Ravio1i/discipals/issues/10) |
+| [0003](0003-open-source-im-privaten-konto.md) | The repository becomes open source with sponsoring and stays in the personal account | Accepted | [#10](https://github.com/trashures/discipals/issues/10) |
 | [0004](0004-dev-und-prod-mit-versionen.md) | Dev gets every merge, prod only releases | Accepted |  |
-| [0005](0005-bezahlmodell.md) | Extras are paid, there are no ads | Proposed | [#12](https://github.com/Ravio1i/discipals/issues/12) |
+| [0005](0005-bezahlmodell.md) | Extras are paid, there are no ads | Proposed | [#12](https://github.com/trashures/discipals/issues/12) |
 | [0006](0006-rhythmus-der-gruppe.md) | The group's rhythm sets the period of a challenge | Proposed |  |
 | [0007](0007-anti-challenge.md) | An anti-challenge is confirmed the next day for yesterday | Proposed |  |
-| [0008](0008-lizenz-agpl.md) | Discipals is licensed under the AGPL-3.0 | Proposed | [#10](https://github.com/Ravio1i/discipals/issues/10) |
+| [0008](0008-lizenz-agpl.md) | Discipals is licensed under the AGPL-3.0 | Proposed | [#10](https://github.com/trashures/discipals/issues/10) |
 | [0009](0009-zeitraum-frei-waehlbar.md) | A challenge can also run on freely chosen days | Proposed |  |
+| [0010](0010-repo-in-der-organisation.md) | The repository moves to the organization `trashures` | Proposed |  |
