@@ -225,7 +225,7 @@ function leuteListe(c, sag) {
 // Begrüßung mit Namen, darunter steht, was heute noch offen ist
 function gruss(mitLage = true) {
   const cs = stand.challenges, offen = cs.filter(c => !c.done), kasten = el('div', 'gruss'), lage = el('p', 'lage');
-  const was = c => c.kind === 'anti' ? `${c.title} für gestern` : c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title;
+  const was = c => c.kind === 'anti' ? `${c.title} für gestern` : c.label ?? (c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title);
   lage.textContent = !cs.length ? 'Heute steht noch nichts an.' : !offen.length ? 'Heute ist alles abgehakt.'
     : offen.length === 1 ? `Heute noch offen: ${was(offen[0])}` : `Heute noch offen: ${offen.length} von ${cs.filter(c => !c.waiting).length}`;
   // Begrüßt wird mit dem Vornamen, also dem ersten Wort des Namens
@@ -244,7 +244,10 @@ function gross(c, ueber = c.group.name) {
   const r = ring(c, ich), mitte = el('div', 'mitte'), worum = el('div', 'worum');
   const anti = c.kind === 'anti';
   // Steht der Name schon als Überschrift darüber, reicht im Ring der Tag
-  if (ueber !== c.title) worum.append(c.target > 0 ? c.unit || c.title : c.title, el('br'));
+  // Die Einheit allein sagt oft nicht, worum es geht (Minuten), dann steht der Name dabei
+  const eigen = c.target > 0 && c.unit && c.unit.toLowerCase() !== c.title.toLowerCase();
+  if (ueber !== c.title) worum.append(eigen ? `${c.unit} · ${c.title}` : c.title, el('br'));
+  else if (eigen) worum.append(c.unit, el('br'));
   worum.append(c.waiting ? 'ab morgen bestätigen' : anti ? `Gestern, Tag ${c.day} von ${c.days}` : `Tag ${c.day} von ${c.days}`);
   mitte.append(el('div', 'zahl', c.target > 0 ? String(c.target) : String(c.day || 1)), ...abhakFlaeche(c), worum);
   r.append(mitte);
@@ -299,7 +302,7 @@ function zeile(c) {
   const zu = el('button', 'zu'), text = el('span', 'text'), dabei = c.members.filter(p => p.done).length, wort = el('span', 'wort');
   zu.type = 'button'; zu.addEventListener('click', () => oeffne(c));
   wort.append(c.waiting ? `${c.group.name} · erste Antwort morgen` : ich?.slip ? `${c.group.name} · Ausnahme: ${ich.note}` : c.members.length > 1 ? `${c.group.name} · ${dabei}/${c.members.length} fertig` : c.group.name);
-  const was = el('span', 'was', c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title);
+  const was = el('span', 'was', c.label ?? (c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title));
   if (anti && !c.waiting) was.append(el('span', 'gestern', 'für gestern'));
   text.append(was, wort);
   zu.append(el('span', 'tupfer'), text); zu.setAttribute('aria-label', `${c.title} in ${c.group.name} öffnen`);

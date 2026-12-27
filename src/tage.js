@@ -72,3 +72,13 @@ export function zeitraum(rhythmus, tag, versatz = 0) {
 
 // Der Tag, für den man heute abhakt: bei einer Anti-Challenge gestern, sonst heute
 export const meldeTag = (challenge, tag) => challenge.kind === 'anti' ? plus(tag, -1) : tag;
+
+// Was heute zu tun ist, in Worten. Sagt die Einheit nicht, worum es geht (Minuten, Sekunden), steht der Name davor.
+// Nennt der Name die Zahl schon selbst („10 Seiten lesen“), reicht er allein.
+export function nenne(c, zahl) {
+  const name = c.title, einheit = (c.unit || '').trim();
+  if (!(zahl > 0)) return name;
+  if (!einheit || einheit.toLowerCase() === name.toLowerCase()) return `${zahl} ${einheit || name}`;
+  if (name.replace(/[.\s]/g, '').includes(String(zahl))) return name;
+  return `${name} · ${zahl} ${einheit}`;
+}

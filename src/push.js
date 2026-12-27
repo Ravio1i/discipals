@@ -1,7 +1,7 @@
 // Web Push und Necken. Hakt jemand ab, bekommen alle, die heute noch fehlen, einen frechen Spruch.
 // Der Push hat keinen Inhalt: Namen und Texte laufen nie über den Push-Dienst, das Gerät holt sie sich selbst ab.
 import { Fehler, zufall } from './kern.js';
-import { heute, plus, tagNr, ziel, meldeTag } from './tage.js';
+import { heute, plus, tagNr, ziel, meldeTag, nenne } from './tage.js';
 
 const te = new TextEncoder();
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -36,7 +36,7 @@ export const ABEND = [
 export const ABEND_STUNDE = 20;
 const fuelle = (liste, wer, was, wuerfel) => liste[Math.floor(wuerfel() * liste.length) % liste.length].replace('{wer}', wer).replace('{was}', was);
 // Bei einer Anti-Challenge geht es immer um gestern
-const wasText = (c, tag) => { if (c.kind === 'anti') return `„${c.title}“ für gestern`; const z = ziel(c, tag); return z > 0 ? `${z} ${c.unit || c.title}` : c.title; };
+const wasText = (c, tag) => { if (c.kind === 'anti') return `„${c.title}“ für gestern`; return nenne(c, ziel(c, tag)); };
 const lies = c => ({ title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, kind: c.kind });
 
 // Das Schlüsselpaar für Web Push entsteht beim ersten Gebrauch und bleibt in der Datenbank

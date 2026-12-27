@@ -1,6 +1,6 @@
 // Gruppen, Challenges und Abhaken. Jede Funktion bekommt die Datenbank und die Kennung der angemeldeten Person.
 import { POOL } from './pool.js';
-import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag, zeitraum, meldeTag } from './tage.js';
+import { abstand, heute, plus, tagNr, ziel, serie, rekord, stufen, wochentag, zeitraum, meldeTag, nenne } from './tage.js';
 
 export class Fehler extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -328,7 +328,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
       const bisher = new Map(alle.map(e => [e.user_id + ' ' + e.day, e.slip]));
       const verlauf = p => Array.from({ length: nr ?? 0 }, (_, i) => { const t = plus(c.startDay, i), k = p.id + ' ' + t; return bisher.has(k) ? (bisher.get(k) ? 'x' : '1') : t < p.ab ? '-' : '0'; }).join('');
       challenges.push({
-        id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, color: c.color, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, reportDay: mTag, waiting: wartet,
+        id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, color: c.color, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, label: nenne(c, ziel(c, tag) ?? 0), reportDay: mTag, waiting: wartet,
         needsPhoto: c.needsPhoto, teasing: c.teasing, done: wartet || wer.has(userId), streak: serie(meineTage, mTag),
         members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), slip: !!wer.get(p.id)?.slip, at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
       });
