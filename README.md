@@ -37,8 +37,7 @@ npm test
 | prod | https://discipals.app | only versions `vX.Y.Z` |
 
 - Work happens on branches and reaches `main` through a squash-merged pull request. The title is a Conventional Commit in English and determines the version: `feat:` raises the middle number, `fix:` the last one, `docs:`, `chore:`, `infra:` and the others none. Until 1.0, a breaking change (`feat!:`) also only raises the middle number.
-- Release: Actions > `release` > Run workflow. This sets the tag and writes the release notes. With `dry_run` it only shows the next version.
-- A release only goes to production once the repository variable `PROD_ENABLED` is set to `true`.
+- Release: Actions > `release` > Run workflow. This sets the tag, writes the release notes and deploys the version to production. With `dry_run` it only shows the next version.
 - Rolling back: Actions > `deploy` > `prod` with an older version. The database is not rolled back, so migrations may only add things.
 - The running version is shown at `/version.json`.
 
