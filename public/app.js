@@ -134,9 +134,20 @@ function fotoWahl(c) {
   }, () => { if (!echt) meldung = 'Fotos gehen erst mit Anmeldung.'; }));
   return wahl;
 }
+// Das erste Foto je Gruppe: einmal sagen, wer es sieht. Gemerkt wird das nur auf diesem Gerät, je Gruppe
+const FOTO_GESAGT = 'foto-gesagt';
+const fotoGesagt = () => { try { const l = JSON.parse(localStorage.getItem(FOTO_GESAGT)); return Array.isArray(l) ? l : []; } catch (_) { return []; } };
+function fotoAuf(c, wahl) {
+  const id = c.group?.id;
+  if (!echt || !id || fotoGesagt().includes(id)) return wahl.click();
+  const d = el('dialog', 'frage'), reihe = el('div', 'tun');
+  d.append(el('h2', '', 'Dein Foto sieht die Gruppe'), el('p', 'wort hell', `Alle in ${c.group.name} sehen das Foto. Mit „Rückgängig“ nimmst du es wieder weg.`));
+  reihe.append(knopf('haken', 'Foto aufnehmen', 'foto', () => { try { localStorage.setItem(FOTO_GESAGT, JSON.stringify([...fotoGesagt(), id].slice(-50))); } catch (_) {} d.close(); wahl.click(); }), knopf('link', 'Abbrechen', null, () => d.close()));
+  d.append(reihe); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+}
 function fotoKnopf(c, klasse, text) {
   const wahl = fotoWahl(c);
-  const b = knopf(klasse, text, 'foto', () => wahl.click());
+  const b = knopf(klasse, text, 'foto', () => fotoAuf(c, wahl));
   if (!text) b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
   const huelle = el('span', 'huelle'); huelle.append(b, wahl);
   return huelle;
@@ -234,7 +245,7 @@ function abhakFlaeche(c) {
   const b = el('button', 'abhak' + (ich?.slip ? ' riss' : c.done && !c.waiting ? ' voll' : '')), wahl = c.needsPhoto && !c.done ? fotoWahl(c) : null;
   b.type = 'button'; b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 20 20">${ich?.slip ? BILD.kreuz : BILD.haken}</svg>`;
   b.setAttribute('aria-label', c.waiting ? `${c.title}: morgen bestätigst du den ersten Tag` : ich?.slip ? `${c.title}: gestern nicht geschafft` : anti ? (c.done ? `${c.title}: gestern geschafft` : `${c.title}: gestern geschafft, bestätigen`) : c.done ? `${c.title}: heute geschafft` : c.needsPhoto ? `${c.title} mit Foto abhaken` : `${c.title} für heute abhaken`);
-  if (c.done) b.disabled = true; else b.addEventListener('click', () => wahl ? wahl.click() : hakeAb(c));
+  if (c.done) b.disabled = true; else b.addEventListener('click', () => wahl ? fotoAuf(c, wahl) : hakeAb(c));
   return wahl ? [b, wahl] : [b];
 }
 // Anti-Challenge: Gestern hat es nicht geklappt. Die Ausnahme braucht einen Grund, die Gruppe sieht ihn.
@@ -408,8 +419,15 @@ function formular(titel, platz, knopfText, senden) {
 // Neue Gruppe in drei Schritten: Name, wie die Gruppe läuft, Challenge für den ersten Zeitraum.
 // Vorausgewählt ist das Übliche (monatlich, alle dürfen einladen), alles lässt sich später in der Gruppe ändern.
 let entwurf = null;
+// Vor der ersten Gruppe: Der Name kommt bei der Anmeldung per E-Mail aus der Adresse. Hier sieht man ihn, bevor ihn andere sehen, und kann ihn ändern
+const NAME_FRAGE = 'So sehen dich die anderen';
+const nameFeld = form => feld(form, NAME_FRAGE, 'text', ich?.name || '', { maxLength: 40, required: true, autocomplete: 'nickname' });
+async function merkeName(wert) {
+  const name = String(wert || '').trim().replace(/\s+/g, ' ');
+  if (echt && name && name !== ich?.name) ich = await ruf('PUT', '/api/me', { name });
+}
 function neueGruppe() {
-  const e = entwurf ||= { schritt: 1, name: '', monatlich: true, tage: 14, alle: true, vorlage: null };
+  const e = entwurf ||= { schritt: 1, name: '', ich: ich?.name || '', monatlich: true, tage: 14, alle: true, vorlage: null };
   const form = el('form', 'leer fuehrung'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), weiter = el('button', 'haken', e.schritt < 3 ? 'Weiter' : 'Gruppe anlegen');
   fehler.setAttribute('role', 'alert'); fehler.hidden = true; weiter.type = 'submit';
   const stufen = el('div', 'stufen'); stufen.setAttribute('aria-label', `Schritt ${e.schritt} von 3`); stufen.setAttribute('role', 'img');
@@ -419,7 +437,8 @@ function neueGruppe() {
   if (e.schritt === 1) {
     form.append(el('h2', '', 'Wie heißt eure Gruppe?'), el('p', 'wort hell', 'Du kannst allein starten und deine Leute später per Link einladen.'));
     const name = feld(form, 'Name der Gruppe', 'text', e.name, { maxLength: 40, required: true, placeholder: 'z. B. Die Sofahelden' });
-    lies = () => { e.name = name.value; };
+    const eigen = echt && !stand.groups.length ? nameFeld(form) : null; if (eigen) eigen.value = e.ich;
+    lies = () => { e.name = name.value; if (eigen) e.ich = eigen.value; };
   } else if (e.schritt === 2) {
     form.append(el('h2', '', 'Wie läuft eure Gruppe?'), el('p', 'wort hell', 'So machen es die meisten. Du kannst es später in der Gruppe ändern.'));
     const [ml, monatlich] = schalter('Monatliche Challenges', e.monatlich), [al, alle] = schalter('Alle dürfen einladen', e.alle), eigen = el('div', 'eigen-takt');
@@ -447,6 +466,7 @@ function neueGruppe() {
     if (e.schritt < 3) { e.schritt++; return zeige(); }
     weiter.disabled = true;
     try {
+      if (!stand.groups.length) await merkeName(e.ich);
       const g = await ruf('POST', '/api/groups', { name: e.name, period: e.monatlich ? 'month' : 'days', periodDays: e.monatlich ? undefined : e.tage, inviteBy: e.alle ? 'all' : 'admins', challenge: e.vorlage ? { template: e.vorlage } : undefined });
       // Danach direkt in die neue Gruppe, mit offenem Einladungslink
       entwurf = null; neuAuf = false; gewaehlt = g.id; zustand[g.id] = { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: true, auf: null };
@@ -698,7 +718,10 @@ function heute() {
     const kasten = el('div', 'leer');
     kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
     if (!echt) { sessionStorage.setItem(MERK, beitritt); const a = el('a', 'haken schmal', 'Anmelden und beitreten'); a.href = '#anmelden'; kasten.append(a); }
-    if (echt) kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
+    if (echt) {
+      const eigen = stand.groups.length ? null : nameFeld(kasten);
+      kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { if (eigen) await merkeName(eigen.value); await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
+    }
     teile.push(kasten);
   } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), merke); }
   else if (cs.length) teile.push(gruss(false), ...meinTag(cs, hinweise));
@@ -788,7 +811,8 @@ async function verwaltung(g, z) {
     // Admins ernennen weitere Admins und nehmen Leute raus
     if (d.can.admin && !p.me) {
       const reihe = el('div', 'rechte');
-      reihe.append(knopf('link', p.admin ? 'Admin entziehen' : 'Zum Admin machen', null, () => tu(() => ruf('PUT', `/api/groups/${g.id}/members/${p.id}`, { admin: !p.admin }))),
+      // Admins dürfen andere entfernen und die Gruppe ändern: wie jede heikle Aktion erst nach einem zweiten Tipp
+      reihe.append(sicher(p.admin ? 'Admin entziehen' : 'Zum Admin machen', p.admin ? `${p.name} die Admin-Rechte nehmen?` : `${p.name} wirklich zum Admin machen?`, () => tu(() => ruf('PUT', `/api/groups/${g.id}/members/${p.id}`, { admin: !p.admin }))),
         sicher('Entfernen', `${p.name} wirklich entfernen?`, () => tu(() => ruf('DELETE', `/api/groups/${g.id}/members/${p.id}`))));
       li.querySelector('.text').append(reihe);
     }

@@ -58,3 +58,27 @@ test('ein Tipp ohne Netz nimmt den vorab gezeigten Stand zurück, die Foto-Meldu
   assert.match(js, /if \(!echt\) meldung = 'Fotos gehen erst mit Anmeldung\.'/);
   assert.match(js, /Kein Netz\. Das Foto wurde nicht gesendet\./);
 });
+test('Admin machen fragt nach, beide Aktionen sind 44 px hoch mit 24 px Abstand', () => {
+  const js = lies('app.js'), css = lies('app.css');
+  assert.match(js, /reihe\.append\(sicher\(p\.admin \? 'Admin entziehen' : 'Zum Admin machen', p\.admin \? `\$\{p\.name\} die Admin-Rechte nehmen\?` : `\$\{p\.name\} wirklich zum Admin machen\?`/);
+  assert.ok(!/knopf\('link', p\.admin \? 'Admin entziehen'/.test(js), 'kein Wechsel der Rechte mit einem Tipp');
+  assert.match(css, /\.rechte\{[^}]*gap:4px 24px/); assert.match(css, /\.rechte \.link\{height:44px/);
+});
+test('vor der ersten Gruppe steht der eigene Name zum Ändern da, beim Beitreten und beim Anlegen', () => {
+  const js = lies('app.js');
+  assert.match(js, /const NAME_FRAGE = 'So sehen dich die anderen';/);
+  assert.match(js, /const nameFeld = form => feld\(form, NAME_FRAGE, 'text', ich\?\.name \|\| ''/, 'vorbelegt mit dem Namen des Kontos');
+  assert.match(js, /if \(echt && name && name !== ich\?\.name\) ich = await ruf\('PUT', '\/api\/me', \{ name \}\);/, 'gespeichert wird nur ein geänderter Name');
+  assert.match(js, /const eigen = stand\.groups\.length \? null : nameFeld\(kasten\);/, 'beim ersten Beitreten');
+  assert.match(js, /if \(eigen\) await merkeName\(eigen\.value\); await ruf\('POST', '\/api\/join'/, 'erst der Name, dann der Beitritt');
+  assert.match(js, /const eigen = echt && !stand\.groups\.length \? nameFeld\(form\) : null;/, 'beim Anlegen der ersten Gruppe');
+  assert.match(js, /if \(!stand\.groups\.length\) await merkeName\(e\.ich\);\n\s*const g = await ruf\('POST', '\/api\/groups'/);
+});
+test('das erste Foto je Gruppe sagt vorher, wer es sieht', () => {
+  const js = lies('app.js');
+  const auf = js.slice(js.indexOf('function fotoAuf('), js.indexOf('function fotoKnopf('));
+  assert.match(auf, /if \(!echt \|\| !id \|\| fotoGesagt\(\)\.includes\(id\)\) return wahl\.click\(\);/, 'danach und für Gäste ohne Frage');
+  assert.match(auf, /Alle in \$\{c\.group\.name\} sehen das Foto\. Mit „Rückgängig“ nimmst du es wieder weg\./);
+  assert.match(auf, /localStorage\.setItem\(FOTO_GESAGT[^\n]*d\.close\(\); wahl\.click\(\);/, 'gemerkt je Gruppe, dann geht die Kamera auf');
+  assert.ok(!/=> wahl\.click\(\)\);/.test(js.replace(auf, '')) && !/wahl \? wahl\.click\(\)/.test(js), 'kein Weg zur Kamera an der Frage vorbei');
+});
