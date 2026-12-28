@@ -1227,6 +1227,15 @@ async function profil() {
   dunkel.addEventListener('change', () => document.getElementById('thema').click());
   liste.append(dl);
   liste.append(reihe('Abmelden', 'Nur auf diesem Gerät.', knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); vergiss(); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
+  if (ich) {
+    // Konto löschen: zweimal tippen, und der Server verlangt eine frische Anmeldung. Danach ist auf diesem Gerät nichts mehr vom Konto.
+    const weg = reihe('Konto löschen', 'Dein Konto mit allen Einträgen und Fotos, in jeder Gruppe. Das lässt sich nicht zurückholen.',
+      sicher('Löschen', 'Wirklich alles löschen?', async () => {
+        try { await ruf('DELETE', '/api/me'); } catch (x) { return weg.sag(x); }
+        vergiss(); stand = null; ich = null; await lade(); location.hash = ''; zeige();
+      }));
+    liste.append(weg);
+  }
   teile.push(liste);
   if (location.hash === '#profil' && meins === zeigNr) setze(...teile);
 }

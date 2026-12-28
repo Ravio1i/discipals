@@ -224,6 +224,27 @@ export async function verlasse(db, userId, groupId) {
   ]);
   return { left: true, deleted: true, photoKeys };
 }
+// Konto löschen (ADR-0015): Die Person verlässt jede Gruppe wie von Hand (Admin rückt nach, die letzte Person nimmt die Gruppe mit),
+// dann verschwindet alles, was an ihr hängt, auch ihre Einträge und Fotos in Gruppen, die bleiben. photoKeys müssen aus dem Speicher.
+export async function loescheKonto(db, userId) {
+  const photoKeys = [];
+  const { results } = await db.prepare('SELECT group_id FROM members WHERE user_id=? ORDER BY joined_at').bind(userId).all();
+  for (const { group_id } of results) photoKeys.push(...(await verlasse(db, userId, group_id)).photoKeys);
+  photoKeys.push(...(await db.prepare('SELECT photo_key FROM checkins WHERE user_id=? AND photo_key IS NOT NULL').bind(userId).all()).results.map(z => z.photo_key));
+  await db.batch([
+    // Wer eine Gruppe angelegt hat, steht dort als Gründer: Das geht auf die Person über, die am längsten dabei ist
+    db.prepare('UPDATE groups SET created_by=(SELECT user_id FROM members WHERE group_id=groups.id ORDER BY joined_at, rowid LIMIT 1) WHERE created_by=?').bind(userId),
+    db.prepare('DELETE FROM teases WHERE from_user=?1 OR to_user=?1').bind(userId),
+    db.prepare('DELETE FROM suggestion_votes WHERE user_id=?1 OR suggestion_id IN (SELECT id FROM suggestions WHERE created_by=?1)').bind(userId),
+    db.prepare('DELETE FROM suggestions WHERE created_by=?').bind(userId),
+    // Offene Codes und die Zähler der letzten Stunden tragen die Adresse
+    db.prepare("DELETE FROM login_codes WHERE email IN (SELECT subject FROM identities WHERE user_id=? AND provider='email')").bind(userId),
+    db.prepare("DELETE FROM login_sends WHERE what IN (SELECT 'e|' || subject FROM identities WHERE user_id=? AND provider='email')").bind(userId),
+    // Der Rest hängt am Konto und geht mit ihm: Einträge, Anmeldewege, Passkeys, Sitzungen, Geräte, Meldungen
+    db.prepare('DELETE FROM users WHERE id=?').bind(userId),
+  ]);
+  return { deleted: true, photoKeys };
+}
 // Challenge umbenennen und verändern: Name, Zahl, Zuwachs, Einheit, Foto, Necken. Zeit und Farbe bleiben.
 // Die neue Zahl gilt für die ganze Challenge, auch wenn sie schon läuft: Abgehakte Tage bleiben abgehakt, Serien ändern sich nicht,
 // nur die Zahl von heute und der kommenden Tage rechnet sich neu. Die Art (tun oder lassen) lässt sich nur ändern, solange sie nicht begonnen hat.
