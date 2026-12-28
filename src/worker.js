@@ -4,7 +4,7 @@ import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as wege from './wege.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
+import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, loescheKonto, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -84,6 +84,13 @@ export async function api(req, env, ctx) {
   // Beim lokalen Entwickeln mit DEV_USER gibt es keine Sitzung, die frisch sein könnte
   const frisch = async () => { if (keks(req) || !env.DEV_USER) await wege.nurFrisch(db, keks(req)); };
   if (pathname === '/api/auth/ways' && m === 'GET') return json(await wege.liste(db, ich));
+  // Konto löschen: nur kurz nach einer Anmeldung, wie alles, was den Zugang betrifft. Die Fotos gehen danach aus dem Speicher.
+  if (pathname === '/api/me' && m === 'DELETE') {
+    await frisch();
+    const r = await loescheKonto(db, ich);
+    for (const k of r.photoKeys) await env.FOTOS?.delete(k);
+    return json({ deleted: true }, 200, { 'set-cookie': KEIN_KEKS });
+  }
   if (pathname === '/api/auth/email/connect' && m === 'POST') {
     await frisch();
     await wege.verbinde(db, ich, 'email', await pruefeCode(env, await koerper(req)));

@@ -136,3 +136,11 @@ test('ein Wort je Sache: Serie statt Streak, Anstupsen statt Necken', () => {
   }
   assert.match(lies('app.js'), /'Anstupsen erlaubt'/);
 });
+
+test('Konto löschen steht im Profil, braucht zwei Tipps und räumt danach das Gerät auf', () => {
+  const js = lies('app.js'), teil = js.slice(js.indexOf("reihe('Konto löschen'"), js.indexOf('  teile.push(liste);', js.indexOf("reihe('Konto löschen'")));
+  assert.match(teil, /Das lässt sich nicht zurückholen\./);
+  assert.match(teil, /sicher\('Löschen', 'Wirklich alles löschen\?'/);
+  // Sagt der Server nein (zum Beispiel: erst frisch anmelden), bleibt alles stehen und der Satz steht in der Zeile
+  assert.match(teil, /try \{ await ruf\('DELETE', '\/api\/me'\); \} catch \(x\) \{ return weg\.sag\(x\); \}\n\s+vergiss\(\); stand = null; ich = null;/);
+});
