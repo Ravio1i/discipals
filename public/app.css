@@ -166,26 +166,33 @@ button:disabled{opacity:.6}
 .oder{display:flex;align-items:center;gap:12px;margin:14px 0 6px;font-size:13px;color:var(--leise)}
 .oder::before,.oder::after{content:"";flex:1;height:1.5px;background:var(--aus)}
 
-/* Profil: Kopf, drei Zahlen, Kalender, Einstellungen */
-.pkopf2{display:flex;align-items:center;gap:14px;margin-top:8px}
-.pkopf2 .gross{margin:0;overflow-wrap:anywhere}
-.bild.riesig{width:64px;height:64px;font-size:26px}
-.werte{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;background:var(--fl);border-radius:22px;padding:6px 4px}
-.wert{padding:8px 14px}
-.wert+.wert{border-left:1.5px solid var(--aus)}
-.wzahl{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.04em}
-.wtext{font-size:12px;font-weight:500;color:var(--leise)}
-.einst{background:var(--fl);border-radius:22px;padding:4px 16px}
-.einst label.reihe{margin:0}
+/* Profil: Name, Ring der letzten 30 Tage, Einstellungen als kurze Zeilen */
+.pkopf{display:flex;align-items:center;gap:2px;overflow-wrap:anywhere}
+.pkopf .cstift{width:44px;height:44px}
+.ring.pring{width:240px;height:240px;margin:14px auto 0;--b:10px;--h:24px;--r:-108px}
+.pmitte{position:absolute;inset:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.pzahl{font-size:60px;line-height:1;font-weight:700;letter-spacing:-.05em}
+.ptext{font-size:13px;font-weight:500;color:var(--leise);margin-top:6px}
+.pmehr{align-self:center;min-height:44px;margin:4px 0 0;padding:0 8px;border:0;background:none;display:flex;align-items:center;font-size:13px;font-weight:500;color:var(--leise)}
+button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-underline-offset:4px}
+.einst{background:var(--fl);border-radius:22px;padding:2px 16px;margin-top:18px}
+.pzeile{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:6px 0;border:0;background:none;text-align:left;font-size:15px;font-weight:600}
+.pzeile .name{flex:1}
+.pzeile .wort,.pzeile svg{color:var(--leise)}
+.pzeile svg{width:16px;height:16px}
+.pzeile+.pzeile{border-top:1.5px solid var(--aus)}
+.pzeile.schalter input{order:1}
+.frage .pzeile{font-weight:500}
+.frage h3.titel{margin:14px 0 0;padding-top:14px;border-top:1.5px solid var(--aus)}
+.frage h2.satz{color:var(--ink)}
+.pfuss .link{font-size:13px;font-weight:500;color:var(--leise)}
 .reihe{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:12px 0}
-.reihe+.reihe,.einst .innen+.reihe{border-top:1.5px solid var(--aus)}
-.reihe .text{flex:1;min-width:150px}
+.reihe+.reihe,.innen+.reihe{border-top:1.5px solid var(--aus)}
+.reihe .text{flex:1;min-width:110px;overflow-wrap:anywhere}
 .reihe .name{font-size:15px;font-weight:600}
 .reihe .wort{color:var(--leise)}
 .reihe .hin:empty{display:none}
 .reihe .hin{color:var(--ink);margin-top:4px}
-.reihe.art{font-weight:400;color:var(--leise);padding:4px 0 4px 14px}
-.reihe.art+.reihe.art,.reihe+.reihe.art{border-top:0}
 .pushfrage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 20px;margin:10px 0 0;text-align:center}
 .pushfrage p{flex:1 1 100%;margin:0;color:var(--leise)}
 .pushfrage .link{min-height:44px}
@@ -416,6 +423,8 @@ button:disabled{opacity:.6}
   .zwei{display:grid;grid-template-columns:360px minmax(0,1fr);gap:56px;align-items:start;margin-top:14px}
   .zwei .ring:not(.mini){width:340px;height:340px;--b:13px;--h:30px;--r:-153px}
   .zwei .mitte{inset:58px}
+  .zwei .ring.pring:not(.mini){width:280px;height:280px;margin-top:10px;--b:11px;--h:28px;--r:-126px}
+  .zwei .einst{margin-top:10px}
   .zwei .titel:first-child{margin-top:0}
   .zwei.mein{grid-template-columns:300px minmax(0,560px);gap:64px;justify-content:center}
   .zwei.mein>.spalte:first-child{position:sticky;top:24px}

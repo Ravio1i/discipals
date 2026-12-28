@@ -43,7 +43,7 @@ test('Startseite, Anmeldeseite und Profil führen zu Impressum und Datenschutz, 
   assert.match(js, /\['Impressum', '\/impressum\/'\], \['Datenschutz', '\/datenschutz\/'\]/);
   assert.match(js, /los\('Anmelden und mitmachen'\), rechtliches\(\)\)/);
   assert.match(js, /schmal\.append\(anmeldung\(\), zurueck, rechtliches\(\)\)/);
-  assert.match(js, /teile\.push\(liste, rechtliches\(\)\)/);
+  assert.match(js.slice(js.indexOf('async function profil()')), /unten = rechtliches\(\);[\s\S]*?rechts\.append\(liste, unten\)/);
   for (const seite of ['impressum', 'datenschutz']) {
     const s = lies(`public/${seite}/index.html`);
     assert.match(s, /href="\/impressum\/"/); assert.match(s, /href="\/datenschutz\/"/); assert.match(s, /<a class="logo" href="\/">/);

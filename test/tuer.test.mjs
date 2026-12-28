@@ -57,7 +57,7 @@ test('Ein eingefügter Code mit Strichen passt ins Feld, und unterwegs führt ke
 
 test('Ein Wort: Passkey, an der Tür und im Profil', () => {
   assert.ok(!/Mit Fingerabdruck|'Fingerabdruck oder Gesicht/.test(app));
-  assert.match(app, /'Mit Passkey anmelden'/); assert.match(app, /'Passkey ist an' : 'Passkey'/);
+  assert.match(app, /'Mit Passkey anmelden'/); assert.match(app, /reihe\('Passkey', pk\.passkeys/);
 });
 
 test('Die Datenschutzerklärung nennt, was sich das Gerät zum Passkey merkt', () => {

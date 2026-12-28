@@ -87,7 +87,7 @@ test('Mitteilungen: drei Schalter im Profil, eine Frage unter dem Ring, ein Tipp
   const js = lies('app.js'), sw = lies('sw.js');
   // Drei Arten, je ein Schalter, gespeichert am Konto
   assert.match(js, /const PUSH_ARTEN = \[\['checkin', [^\]]+\], \['tease', [^\]]+\], \['evening', [^\]]+\]\];/);
-  assert.match(js, /ruf\('PUT', '\/api\/push\/settings', \{ \[art\]: k\.checked \}\)/);
+  assert.match(js, /ruf\('PUT', '\/api\/push\/settings', \{ \[art\]: ja \}\)/);
   // Die Frage kommt nur einmal, nur nach dem eigenen Abhaken und nur, solange das System noch nicht gefragt hat
   const frage = js.slice(js.indexOf('function pushFrage('), js.indexOf('// Anmeldewege im Profil'));
   assert.match(frage, /Notification\.permission !== 'default' \|\| hakt \|\| !cs\.some\(c => c\.done && !c\.waiting\)\) return \[\];/);
@@ -99,6 +99,7 @@ test('Mitteilungen: drei Schalter im Profil, eine Frage unter dem Ring, ein Tipp
   const profil = js.slice(js.indexOf('async function erinnerungen()'), js.indexOf('// Nach dem ersten eigenen Abhaken'));
   assert.match(profil, /const wahl = await ruf\('GET', '\/api\/push\/settings'\)/);
   assert.doesNotMatch(profil, /if \(!kannPush\(\)\) return/);
+  assert.match(profil, /'Auf diesem Gerät'/); assert.match(profil, /'Auf allen Geräten'/);
   assert.match(frage, /'Einschalten'/); assert.match(frage, /'Nicht jetzt'/);
   assert.equal(frage.match(/merk\(\);/g).length, 2, 'beide Antworten merken sich, dass gefragt wurde');
   // Die Frage des Systems löst allein pushAn aus, und das nur im Knopf
@@ -138,9 +139,28 @@ test('ein Wort je Sache: Serie statt Streak, Anstupsen statt Necken', () => {
 });
 
 test('Konto löschen steht im Profil, braucht zwei Tipps und räumt danach das Gerät auf', () => {
-  const js = lies('app.js'), teil = js.slice(js.indexOf("reihe('Konto löschen'"), js.indexOf('  teile.push(liste);', js.indexOf("reihe('Konto löschen'")));
+  const js = lies('app.js'), teil = js.slice(js.indexOf('function frageKontoWeg('), js.indexOf('// Der Ring im Profil'));
+  assert.match(js, /knopf\('link', 'Konto löschen', null, frageKontoWeg\)/, 'erster Tipp: öffnet nur den Dialog');
   assert.match(teil, /Das lässt sich nicht zurückholen\./);
-  assert.match(teil, /sicher\('Löschen', 'Wirklich alles löschen\?'/);
-  // Sagt der Server nein (zum Beispiel: erst frisch anmelden), bleibt alles stehen und der Satz steht in der Zeile
-  assert.match(teil, /try \{ await ruf\('DELETE', '\/api\/me'\); \} catch \(x\) \{ return weg\.sag\(x\); \}\n\s+vergiss\(\); stand = null; ich = null;/);
+  assert.match(teil, /knopf\('haken gefahr', 'Endgültig löschen'/, 'zweiter Tipp: löscht');
+  assert.match(teil, /ja\.disabled = true; setTimeout\(\(\) => \{ ja\.disabled = false; \}, 700\);/, 'ein doppelter Tipp löscht nicht');
+  // Sagt der Server nein (zum Beispiel: erst frisch anmelden), bleibt alles stehen und der Satz steht im Dialog
+  assert.match(teil, /try \{ await ruf\('DELETE', '\/api\/me'\); \} catch \(x\) \{ fehler\.textContent = x\.message;[^\n]*return; \}\n\s+vergiss\(\); stand = null; ich = null;/);
+});
+
+// Das Raster im Profil bestand bei neuen Leuten fast nur aus grauen Punkten, als hätten sie Wochen verpasst
+test('der Ring im Profil zeigt Neuen ihren Anfang und allen anderen die letzten 30 Tage', () => {
+  const js = lies('app.js'), ringTage = new Function(js.slice(js.indexOf('const RING_TAGE'), js.indexOf('function profilRing(')) + 'return ringTage;')();
+  const k = (da, mehr = 0, n = 100) => ({ days: Array.from({ length: n }, (_, i) => ({ count: da.includes(n - 1 - i) ? 1 : 0 })), total: da.length + mehr });
+  const zahl = (r, art) => r.filter(x => x === art).length;
+  assert.deepEqual(ringTage(k([0, 1, 2])).slice(0, 4), ['an', 'an', 'heute an', 'vor'], 'dritter Tag: drei am Anfang, der Rest kommt noch');
+  assert.deepEqual(ringTage(k([1, 3])).slice(0, 5), ['an', 'aus', 'an', 'heute', 'vor'], 'ein Loch und heute noch offen');
+  assert.deepEqual(ringTage(k([])).slice(0, 2), ['heute', 'vor'], 'noch nie abgehakt: heute steht am Anfang');
+  // Genau 30 Tage füllen den Ring, danach wandert er mit
+  assert.equal(ringTage(k([29]))[0], 'an'); assert.equal(ringTage(k([29]))[29], 'heute');
+  const lang = ringTage(k([0, 30]));
+  assert.equal(lang[29], 'heute an'); assert.equal(zahl(lang, 'aus'), 29); assert.equal(zahl(lang, 'vor'), 0);
+  // Wer nach langer Pause zurückkommt, ist nicht neu, auch wenn die alten Einträge vor dem Kalender liegen
+  assert.equal(zahl(ringTage(k([0], 5)), 'vor'), 0); assert.equal(zahl(ringTage(k([], 5)), 'vor'), 0);
+  for (const r of [k([]), k([0]), k([0, 50])]) assert.equal(ringTage(r).length, 30);
 });
