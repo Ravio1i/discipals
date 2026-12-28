@@ -222,3 +222,37 @@ test('eine Challenge lässt sich über die Adresse ändern, ein Fremder kommt ni
   assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Meins' }, keks: 'f' })), [404, 'challenge_not_found']);
   assert.equal((await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Meins' }, keks: null })).status, 401);
 });
+
+test('die Vorschau einer Einladung geht ohne Anmeldung und nennt kein Mitglied', async () => {
+  const { db, ruf } = await app();
+  await person(db, 'mira', 'Mira Beispiel');
+  const g = await (await ruf('POST', '/api/groups', { body: { name: 'Die Jungs' } })).json();
+  await db.prepare('INSERT INTO members(group_id, user_id, joined_at) VALUES(?,?,?)').bind(g.id, 'mira', Date.now()).run();
+  // Eine feste Uhr für Anlegen, Abhaken und Vorschau: Der Test hängt nicht am Kalender
+  const uhr = { UHR: () => Date.parse('2026-12-12T10:00:00+01:00') };
+  const schau = (c, mehr = {}) => ruf('POST', '/api/invite', { keks: null, body: { code: c }, env: uhr, ...mehr });
+  const leer = await schau(g.inviteCode);
+  assert.equal(leer.status, 200);
+  assert.equal(leer.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await leer.json(), { name: 'Die Jungs', members: 2, challenge: null });
+  const angelegt = await ruf('POST', `/api/groups/${g.id}/challenges`, { body: { template: 'liegestuetze', title: 'Liegestütz-Dezember', startDay: '2026-12-01' }, env: uhr });
+  assert.equal(angelegt.status, 201);
+  const c = await angelegt.json();
+  assert.equal((await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'Geheime Notiz' }, env: uhr })).status, 200);
+  const r = await schau(g.inviteCode.toUpperCase());
+  const text = await r.text(), v = JSON.parse(text);
+  // Nur diese Felder, sonst nichts: keine Mitglieder, Kennungen, Einträge, kein Bild, kein Code für mehr
+  assert.deepEqual(Object.keys(v).sort(), ['challenge', 'members', 'name']);
+  assert.deepEqual(Object.keys(v.challenge).sort(), ['color', 'day', 'days', 'kind', 'title']);
+  assert.deepEqual([v.members, v.challenge.title, v.challenge.day, v.challenge.days], [2, 'Liegestütz-Dezember', 12, c.days]);
+  for (const nie of ['Lio', 'Mira', 'lio', 'mira', 'Geheime', g.id, c.id]) assert.ok(!text.includes(nie), nie);
+  // Ein falscher oder alter Code verrät nichts
+  for (const falsch of ['gibtsnicht', '', 'a b', undefined, 7]) assert.deepEqual(await code(await schau(falsch)), [404, 'invite_not_found']);
+  const neu = await (await ruf('POST', `/api/groups/${g.id}/invite`)).json();
+  assert.deepEqual(await code(await schau(g.inviteCode)), [404, 'invite_not_found']);
+  assert.equal((await schau(neu.inviteCode)).status, 200);
+  // Der Code steht nie in der Adresse (dort läse ihn das Protokoll mit), und die Anfrage geht nur aus der App
+  assert.notEqual((await ruf('GET', `/api/invite/${neu.inviteCode}`, { keks: null, origin: null })).status, 200);
+  assert.deepEqual(await code(await schau(neu.inviteCode, { origin: 'https://boese.test' })), [403, 'origin_forbidden']);
+  assert.deepEqual(await code(await schau(neu.inviteCode, { origin: null })), [403, 'origin_forbidden']);
+});

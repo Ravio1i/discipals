@@ -185,3 +185,38 @@ test('am Handy sind alle Ringe kleiner, der Haken bleibt gut zu treffen', () => 
   for (const ring of ['.ring:not(.mini):not(.schau)', '.ring.pring:not(.mini):not(.schau)', '.tagesring']) assert.ok(breite(ring) <= 220, ring);
   assert.ok(breite('.abhak') >= 48, 'Haken');
 });
+
+test('die Einladung zeigt Gruppe, Leute, Challenge und die Regel, ein alter Link sagt es', () => {
+  const js = lies('app.js');
+  const bild = js.slice(js.indexOf('function einladungBild('), js.indexOf('// Wer über einen Einladungslink kommt'));
+  assert.match(js, /ruf\('POST', '\/api\/invite', \{ code \}\)/, 'die Vorschau kommt ohne Anmeldung, der Code steht nicht in der Adresse');
+  assert.doesNotMatch(js, /\/api\/invite\/'/);
+  assert.match(js, /e\.code === 'invite_not_found' \? \{ weg: true \} : null/, 'nur diese Antwort heißt abgelaufen');
+  assert.match(js, /Date\.now\(\) - da\.um > SCHAU_MS/, 'beim nächsten Öffnen wird neu gefragt');
+  assert.match(bild, /el\('div', 'name', v\.name\)/);
+  assert.match(bild, /v\.members === 1 \? '1 Person' : `\$\{v\.members\} Leute`/);
+  assert.match(bild, /`„\$\{c\.title\}“, Tag \$\{c\.day\} von \$\{c\.days\}`/);
+  assert.match(bild, /'Jeden Tag ein Punkt, wer fehlt, hat ein Loch\.'/);
+  assert.match(bild, /r\.classList\.add\('mini'/, 'der Ring ist klein');
+  assert.match(js, /v\?\.weg \? 'Dieser Einladungslink gilt nicht mehr\. Lass dir einen neuen schicken\.'/);
+  assert.match(js, /if \(v\?\.weg\) \{ teile\.push\(kasten\); return void setze\(\.\.\.teile\); \}/, 'ohne Knopf zum Anmelden oder Beitreten');
+  assert.match(lies('datenschutz/index.html'), /sieht schon vor der Anmeldung den Namen der Gruppe, die Zahl der Mitglieder und den Titel der laufenden Challenge, so wie die Gruppe beides geschrieben hat, aber nie, wer Mitglied ist/);
+  // Die Vorschau läuft mit falschem Netz: Ein ersetzter Code gilt beim nächsten Öffnen sofort nicht mehr, auch im Zeitfenster
+  const stueck = js.slice(js.indexOf('const schau = new Map()'), js.indexOf('function einladungBild('));
+  const netz = { gilt: true, rufe: 0 }, wartet = [];
+  const ruf = () => { netz.rufe++; const p = netz.gilt ? Promise.resolve({ name: 'Testgruppe', members: 2, challenge: null }) : Promise.reject(Object.assign(new Error('weg'), { code: 'invite_not_found' })); wartet.push(p.catch(() => {})); return p; };
+  const { vorschau, schau } = new Function('ruf', 'location', 'zeige', stueck + '; return { vorschau, schau };')(ruf, { hash: '#join=abcd1234' }, () => {});
+  const fertig = async () => { await Promise.all(wartet); await new Promise(r => setTimeout(r)); };
+  return (async () => {
+    assert.equal(vorschau('abcd1234'), null); await fertig();
+    assert.equal(vorschau('abcd1234').name, 'Testgruppe');
+    assert.equal(netz.rufe, 1, 'im Zeitfenster fragt ein neues Zeichnen nicht noch einmal');
+    netz.gilt = false;
+    assert.match(js, /addEventListener\('hashchange', \(\) => \{ zurueckText = ''; for \(const e of schau\.values\(\)\) e\.um = 0;/);
+    for (const e of schau.values()) e.um = 0;
+    assert.equal(vorschau('abcd1234').name, 'Testgruppe', 'bis die Antwort da ist, bleibt der alte Stand');
+    await fertig();
+    assert.deepEqual(vorschau('abcd1234'), { weg: true });
+    assert.equal(netz.rufe, 2);
+  })();
+});

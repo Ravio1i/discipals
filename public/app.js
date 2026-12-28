@@ -49,7 +49,7 @@ async function ruf(methode, pfad, body) {
   try { r = await fetch(pfad, { method: methode, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
   catch (_) { throw Object.assign(new Error(methode === 'GET' ? 'Kein Netz.' : 'Kein Netz. Nichts wurde geändert.'), { netz: true }); }
   const o = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status, code: o.error?.code });
   return o;
 }
 // Der letzte Stand bleibt als Kopie auf dem Gerät, damit die App ohne Netz nicht wie abgemeldet aussieht.
@@ -719,6 +719,33 @@ function frageLoeschen(c) {
   male(); document.body.append(d); d.showModal();
 }
 
+// Vorschau der Einladung: Wer den Link hat, sieht vor dem Anmelden, welche Gruppe es ist und was dort läuft.
+// Der Server gibt dafür nie Mitglieder heraus. Ohne Netz bleibt es beim Satz ohne Vorschau.
+// Der Code geht im Körper der Anfrage, nicht in der Adresse. Eine Antwort gilt kurz und wird beim nächsten Öffnen
+// und bei jedem Öffnen der Seite neu geholt: Ein ersetzter Link soll nicht weiter wie gültig aussehen. Solange zeigt die Seite den alten Stand.
+const schau = new Map(), schauHolt = new Set(), SCHAU_MS = 30000;
+function vorschau(code) {
+  const da = schau.get(code);
+  if ((!da || Date.now() - da.um > SCHAU_MS) && !schauHolt.has(code)) {
+    schauHolt.add(code);
+    // „Gilt nicht mehr“ heißt nur die Antwort des Servers zu genau diesem Code, kein anderes 404
+    ruf('POST', '/api/invite', { code }).then(v => v, e => e.code === 'invite_not_found' ? { weg: true } : null).then(v => {
+      schauHolt.delete(code);
+      const vorher = JSON.stringify(da?.v ?? null);
+      if (v) schau.set(code, { v, um: Date.now() });
+      if (v && JSON.stringify(v) !== vorher && location.hash.toLowerCase() === '#join=' + code.toLowerCase()) zeige();
+    });
+  }
+  return da?.v ?? null;
+}
+function einladungBild(v) {
+  if (v.weg) return [];
+  const c = v.challenge, zeile = el('div', 'einl'), text = el('div', 'einltext');
+  if (c) { const r = ring({ id: c.title, days: c.days, day: c.day, color: c.color }, { days: '1'.repeat(c.day - 1) }); r.classList.add('mini', farbe({ id: c.title, color: c.color })); zeile.append(r); }
+  text.append(el('div', 'name', v.name), el('div', 'wort', [v.members === 1 ? '1 Person' : `${v.members} Leute`, c ? `„${c.title}“, Tag ${c.day} von ${c.days}` : 'gerade läuft keine Challenge'].join(' · ')));
+  zeile.append(text);
+  return [zeile, el('p', 'einlregel', 'Jeden Tag ein Punkt, wer fehlt, hat ein Loch.')];
+}
 // Wer über einen Einladungslink kommt und sich erst anmelden muss, landet danach wieder bei der Einladung
 const MERK = 'einladung';
 function heute() {
@@ -729,7 +756,9 @@ function heute() {
   const hinweise = echt && cs.length ? stand.groups.map(g => ausblick(g, g.plan.length > 0)).filter(Boolean) : [];
   if (beitritt) {
     const kasten = el('div', 'leer');
-    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
+    const v = vorschau(beitritt);
+    kasten.append(el('h1', '', 'Du bist eingeladen'), ...(v ? einladungBild(v) : []), el('div', '', v?.weg ? 'Dieser Einladungslink gilt nicht mehr. Lass dir einen neuen schicken.' : echt ? 'Tritt der Gruppe bei und mach mit.' : v ? 'Melde dich kurz an, danach bist du direkt in der Gruppe.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
+    if (v?.weg) { teile.push(kasten); return void setze(...teile); }
     if (!echt) { sessionStorage.setItem(MERK, beitritt); const a = el('a', 'haken schmal', 'Anmelden und beitreten'); a.href = '#anmelden'; kasten.append(a); }
     if (echt) {
       const eigen = stand.groups.length ? null : nameFeld(kasten);
@@ -1563,7 +1592,8 @@ function zeige() {
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   SEITEN[name]();
 }
-addEventListener('hashchange', () => { zurueckText = ''; bewege(); zeige(); });
+// Jedes Öffnen der Einladung fragt neu, auch kurz nach dem letzten Mal: Ein ersetzter Link gilt sofort nicht mehr
+addEventListener('hashchange', () => { zurueckText = ''; for (const e of schau.values()) e.um = 0; bewege(); zeige(); });
 lade().then(zeige);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
