@@ -1,0 +1,13 @@
+/* Impressum und Datenschutz: ruhige Textseiten ohne Skript, mit den Farben der App (hell). */
+.rechtseite{max-width:640px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px calc(48px + env(safe-area-inset-bottom))}
+.rechtseite .kopf{margin-bottom:24px}
+.rechtseite .logo{text-decoration:none}
+.recht h1{font-size:28px;line-height:1.15;margin:0 0 12px}
+.recht h2{font-size:18px;margin:28px 0 8px}
+.recht h3{font-size:15px;margin:18px 0 4px}
+.recht p,.recht address,.recht dd{margin:0 0 10px;color:var(--leise);font-style:normal;overflow-wrap:anywhere}
+.recht a{color:var(--akzt);font-weight:600}
+.recht dl{margin:0}
+.recht dt{font-weight:700}
+.recht dd{margin-left:0}
+.rechtfuss{border-top:1.5px solid var(--aus);margin-top:32px;padding-top:4px;display:flex;flex-wrap:wrap;gap:4px 16px}
