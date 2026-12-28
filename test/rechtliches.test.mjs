@@ -30,7 +30,7 @@ test('die Datenschutzerklärung nennt jeden Dienst, den der Code anspricht, und 
   const dienst = host => host in BEKANNT ? BEKANNT[host] : host;
   const dienste = [...new Set([...fremd].map(dienst).filter(Boolean))];
   assert.deepEqual(dienste.sort(), ['Apple', 'Google', 'Scaleway'], 'Ein neuer Dienst im Code gehört in public/datenschutz/index.html und in diese Liste');
-  for (const name of [...dienste, 'Cloudflare', 'Mozilla', 'Microsoft']) assert.ok(d.includes(name), name);
+  for (const name of [...dienste, 'Cloudflare', 'Mozilla', 'Microsoft', 'mailbox.org']) assert.ok(d.includes(name), name);
   const { SITZUNG_TAGE, CODE_MINUTEN } = await import('../src/anmeldung.js');
   assert.ok(d.includes(`bis zu ${SITZUNG_TAGE} Tage angemeldet`));
   assert.ok(d.includes(`Der Code gilt ${CODE_MINUTEN} Minuten`));
