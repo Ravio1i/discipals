@@ -91,3 +91,14 @@ test('Konto löschen geht nur kurz nach einer Anmeldung und nie ohne', async () 
   assert.equal(zahl('users'), 3);
   assert.equal((await ruf('niemand', 'DELETE', '/api/me')).status, 401);
 });
+
+test('Konto löschen trifft nur das Konto, das die App gezeigt hat', async () => {
+  const { db, zahl } = await aufbau();
+  const loesche = id => worker.fetch(new Request('https://discipals.app/api/me', { method: 'DELETE', headers: { origin: 'https://discipals.app', cookie: '__Host-s=s-lio', 'content-type': 'application/json' }, body: JSON.stringify({ id }) }), { DB: db });
+  // In einem anderen Tab hat sich inzwischen lio angemeldet, der Dialog stammt noch von mira
+  const r = await loesche('mira');
+  assert.equal(r.status, 409); assert.equal((await r.json()).error.code, 'account_changed');
+  assert.equal(zahl('users'), 3);
+  assert.equal((await loesche('lio')).status, 200);
+  assert.equal(zahl('users'), 2);
+});

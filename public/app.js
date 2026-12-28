@@ -1146,38 +1146,59 @@ const pushAbo = async () => (await navigator.serviceWorker.ready).pushManager.ge
 async function pushAn() {
   if (await Notification.requestPermission() !== 'granted') throw new Error('Mitteilungen sind für Discipals gesperrt. Erlaube sie in den Einstellungen deines Geräts.');
   const { key } = await ruf('GET', '/api/push/key'), reg = await navigator.serviceWorker.ready;
-  const abo = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await ruf('POST', '/api/push/subscribe', { endpoint: abo.endpoint });
+  const schon = await reg.pushManager.getSubscription(), abo = schon || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  // Kennt der Server das Gerät nicht, darf es auch hier nicht als „An“ gelten
+  try { await ruf('POST', '/api/push/subscribe', { endpoint: abo.endpoint }); }
+  catch (x) { if (!schon) await abo.unsubscribe().catch(() => {}); throw x; }
 }
 async function pushAus() {
   const abo = await pushAbo();
   if (abo) { await ruf('DELETE', '/api/push/subscribe', { endpoint: abo.endpoint }).catch(() => {}); await abo.unsubscribe(); }
 }
-// Eine Zeile in den Einstellungen: links worum es geht, rechts der Knopf dazu
+// Eine Zeile in einem Dialog des Profils: links worum es geht, rechts der Knopf dazu
 function reihe(titel, text, ...tun) {
   const r = el('div', 'reihe'), t = el('div', 'text'), hin = el('div', 'wort hin');
-  hin.setAttribute('role', 'status');
-  t.append(el('div', 'name', titel), el('div', 'wort', text), hin); r.append(t, ...tun);
+  hin.setAttribute('role', 'status'); r.setAttribute('role', 'group'); r.setAttribute('aria-label', titel);
+  t.append(el('div', 'name', titel), ...(text ? [el('div', 'wort', text)] : []), hin); r.append(t, ...tun);
   r.sag = x => { hin.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; };
   return r;
 }
-// Im Profil: an oder aus für dieses Gerät, darunter drei Schalter für das Konto (was überhaupt gemeldet wird)
+// Dialog aus dem Profil: Überschrift, Inhalt, darunter „Fertig“. Wechselt die Seite darunter (Zurück im Browser), geht er zu.
+function blatt(titel, inhalt, zu = 'Fertig') {
+  const d = el('dialog', 'frage'), h = el('h2', 'satz', titel), unten = el('div', 'tun'), weg = () => d.close();
+  h.id = 'blatt-titel'; d.setAttribute('aria-labelledby', h.id);
+  unten.append(knopf('link', zu, null, weg));
+  d.append(h, inhalt, unten);
+  addEventListener('hashchange', weg);
+  d.addEventListener('close', () => { removeEventListener('hashchange', weg); d.remove(); });
+  document.body.append(d); d.showModal();
+  return d;
+}
+// Ein Dialog, der erst laden muss, geht nur noch auf, wenn das Profil derselben Person offen ist
+const nochHier = () => { const wer = ich?.id; return () => location.hash === '#profil' && ich?.id === wer; };
+// Erinnerungen: oben dieses Gerät, darunter drei Schalter für das Konto (was überhaupt gemeldet wird)
 const PUSH_ARTEN = [['checkin', 'Wenn jemand abhakt und du noch fehlst'], ['tease', 'Wenn dich jemand anstupst'], ['evening', 'Abends um 20 Uhr, wenn noch etwas offen ist']];
+const pushIstAn = async () => kannPush() && Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
+// Ob dieses Gerät meldet, weiß nur der Browser. Die Seite wartet nicht darauf, das Wort kommt nach.
+const zeigePush = async () => { const wort = (await pushIstAn()) ? 'An' : 'Aus', an = seite.querySelector('.push-an'); if (an) an.textContent = wort; };
 async function erinnerungen() {
-  const kann = kannPush(), an = kann && Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
-  const r = kann ? reihe('Erinnerungen', 'Mitteilungen auf diesem Gerät. Von 22 bis 7 Uhr ist Ruhe.',
-    knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }))
-    : reihe('Erinnerungen', 'Gehen auf diesem Gerät nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.');
-  // Die Schalter gehören zum Konto und gelten für jedes Gerät: Sie stehen auch da, wenn dieses Gerät nichts meldet
-  const wahl = await ruf('GET', '/api/push/settings').catch(() => null);
-  if (!wahl) return [r];
-  if (!an) r.querySelector('.wort').textContent += ' Die Schalter darunter gelten für alle deine Geräte.';
-  return [r, ...PUSH_ARTEN.map(([art, text]) => {
-    const [l, k] = schalter(text, wahl[art]);
-    l.classList.add('reihe', 'art');
-    k.addEventListener('change', async () => { try { await ruf('PUT', '/api/push/settings', { [art]: k.checked }); } catch (x) { k.checked = !k.checked; r.sag(x); } });
+  const hier = nochHier(), an = await pushIstAn(), hin = el('p', 'hinweis'), kasten = el('div');
+  hin.setAttribute('role', 'status');
+  const sag = x => { hin.textContent = x.message; };
+  // Der Schalter springt zurück, wenn es nicht geklappt hat, und ist zu, solange die Anfrage läuft
+  const zeile = (text, wert, setzen) => {
+    const [l, k] = schalter(text, wert);
+    l.classList.add('pzeile');
+    k.addEventListener('change', async () => { hin.textContent = ''; k.disabled = true; try { await setzen(k.checked); } catch (x) { k.checked = !k.checked; sag(x); } k.disabled = false; });
     return l;
-  })];
+  };
+  kasten.append(kannPush() ? zeile('Auf diesem Gerät', an, async ja => { await (ja ? pushAn() : pushAus()); await zeigePush(); })
+    : el('p', 'wort hell', 'Auf diesem Gerät geht das nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.'));
+  // Diese Schalter gehören zum Konto: Sie stehen auch da, wenn dieses Gerät nichts meldet
+  const wahl = await ruf('GET', '/api/push/settings').catch(() => null);
+  if (wahl) kasten.append(el('h3', 'titel', 'Auf allen Geräten'), ...PUSH_ARTEN.map(([art, text]) => zeile(text, wahl[art], ja => ruf('PUT', '/api/push/settings', { [art]: ja }))));
+  kasten.append(hin, el('p', 'hinweis', 'Von 22 bis 7 Uhr ist Ruhe.'));
+  if (hier()) blatt('Erinnerungen', kasten);
 }
 // Nach dem ersten eigenen Abhaken: einmal anbieten, unter dem Ring. Erst der Tipp auf „Einschalten“ löst die Frage des Systems aus.
 const PUSH_GEFRAGT = 'push-gefragt';
@@ -1197,89 +1218,150 @@ function pushFrage(cs) {
   return [z];
 }
 // Anmeldewege im Profil: verbinden und trennen. Der Server erlaubt beides nur kurz nach einer Anmeldung und sagt das dann.
-let mailWeg = null;
 async function anmeldewege() {
-  if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
-  const da = (await ruf('GET', '/api/auth/ways').catch(() => null))?.ways;
-  if (!da) return [reihe('Anmeldewege', 'Lassen sich gerade nicht laden.')];
-  const zeilen = [];
-  for (const [name, titel] of [['email', 'E-Mail'], ['google', 'Google'], ['apple', 'Apple']]) {
-    const w = da.find(x => x.provider === name);
-    if (!w && !wege?.[name]) continue;
-    const r = reihe(titel, w ? w.email || 'Verbunden.' : 'Als weiteren Weg zum Anmelden verbinden.', w
-      ? sicher('Trennen', 'Wirklich trennen?', async () => { try { await ruf('DELETE', '/api/auth/ways/' + name); zeige(); } catch (x) { r.sag(x); } })
-      : knopf('link', name === 'email' && mailWeg ? 'Schließen' : 'Verbinden', null, async () => {
-        if (name === 'email') { mailWeg = mailWeg ? null : {}; return zeige(); }
-        try { location.href = (await ruf('POST', `/api/auth/${name}/connect`, {})).url; } catch (x) { r.sag(x); }
-      }));
-    zeilen.push(r);
-    if (name === 'email' && !w && mailWeg) {
-      const schritt = mailWeg.challenge, form = formular(schritt ? `Code aus der Mail an ${mailWeg.email}` : 'E-Mail-Adresse', schritt ? '6 Ziffern' : 'du@beispiel.de', schritt ? 'Verbinden' : 'Code schicken', async wert => {
-        try {
-          if (schritt) { await ruf('POST', '/api/auth/email/connect', { challenge: schritt, code: wert }); mailWeg = null; }
-          else mailWeg = { email: wert.trim(), ...await ruf('POST', '/api/auth/email/start', { email: wert }) };
-          zeige();
-        } catch (x) { r.sag(x); }
-      }), feld = form.querySelector('input');
-      Object.assign(feld, schritt ? { inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, value: mailWeg.devCode || '' } : { type: 'email', autocomplete: 'email', maxLength: 254 });
-      form.classList.add('innen'); zeilen.push(form);
+  const kasten = el('div'), hier = nochHier();
+  let mailWeg = null, lauf = 0;
+  const male = async () => {
+    const meiner = ++lauf;
+    if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
+    const [da, pk] = await Promise.all([ruf('GET', '/api/auth/ways').then(r => r.ways).catch(() => null), kannPasskey() ? ruf('GET', '/api/passkeys').catch(() => ({ passkeys: null })) : null]);
+    // Eine ältere Antwort überschreibt keine neuere
+    if (meiner !== lauf) return;
+    const zeilen = da ? [] : [el('p', 'wort hell', 'Lässt sich gerade nicht laden.')];
+    for (const [name, titel] of da ? [['email', 'E-Mail'], ['google', 'Google'], ['apple', 'Apple']] : []) {
+      const w = da.find(x => x.provider === name);
+      if (!w && !wege?.[name]) continue;
+      const r = reihe(titel, w ? w.email || 'Verbunden' : '', w
+        ? sicher('Trennen', 'Wirklich trennen?', async () => { try { await ruf('DELETE', '/api/auth/ways/' + name); await male(); } catch (x) { r.sag(x); } })
+        : knopf('link', name === 'email' && mailWeg ? 'Schließen' : 'Verbinden', null, async () => {
+          if (name === 'email') { mailWeg = mailWeg ? null : {}; return male(); }
+          try { location.href = (await ruf('POST', `/api/auth/${name}/connect`, {})).url; } catch (x) { r.sag(x); }
+        }));
+      zeilen.push(r);
+      if (name === 'email' && !w && mailWeg) {
+        const schritt = mailWeg.challenge, form = formular(schritt ? `Code aus der Mail an ${mailWeg.email}` : 'E-Mail-Adresse', schritt ? '6 Ziffern' : 'du@beispiel.de', schritt ? 'Verbinden' : 'Code schicken', async wert => {
+          try {
+            if (schritt) { await ruf('POST', '/api/auth/email/connect', { challenge: schritt, code: wert }); mailWeg = null; }
+            else mailWeg = { email: wert.trim(), ...await ruf('POST', '/api/auth/email/start', { email: wert }) };
+            await male();
+          } catch (x) { r.sag(x); }
+        }), feld = form.querySelector('input');
+        Object.assign(feld, schritt ? { inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, value: mailWeg.devCode || '' } : { type: 'email', autocomplete: 'email', maxLength: 254 });
+        form.classList.add('innen'); zeilen.push(form);
+      }
     }
-  }
-  return zeilen;
+    if (pk) {
+      const r = reihe('Passkey', pk.passkeys ? 'Eingerichtet' : pk.passkeys === null ? 'Lässt sich gerade nicht laden.' : 'Fingerabdruck, Gesicht oder Bildschirmsperre',
+        knopf('link', pk.passkeys ? 'Hinzufügen' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); await male(); } catch (x) { r.sag(x); } }));
+      if (pk.passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { try { await ruf('DELETE', '/api/passkeys'); merkePasskey(false); await male(); } catch (x) { r.sag(x); } }));
+      zeilen.push(r);
+    }
+    // Nach dem Neuzeichnen bleibt der Fokus in derselben Zeile, bei einem Formular in seinem Feld
+    const vorher = document.activeElement?.closest?.('.reihe')?.getAttribute('aria-label') || (kasten.contains(document.activeElement) ? 'E-Mail' : '');
+    kasten.replaceChildren(...zeilen);
+    if (vorher) (kasten.querySelector('form input') || kasten.querySelector(`[aria-label="${vorher}"] button`))?.focus();
+  };
+  await male();
+  if (hier()) blatt('Anmeldung', kasten);
 }
-// Profil: oben wer du bist und deine Zahlen, dann der Kalender der Serie, unten die Einstellungen in einer Liste
-let nameAuf = false;
+function frageName() {
+  const form = el('form'), fehler = el('p', 'meldung'), ja = el('button', 'haken', 'Speichern');
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true; ja.type = 'submit';
+  const i = feld(form, NAME_FRAGE, 'text', ich.name, { maxLength: 40, required: true, autocomplete: 'nickname' });
+  form.id = 'name-form'; ja.setAttribute('form', form.id); form.append(fehler);
+  const d = blatt('Dein Name', form, 'Abbrechen');
+  d.querySelector('.tun').prepend(ja); i.focus();
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); ja.disabled = true; fehler.hidden = true;
+    try { ich = await ruf('PUT', '/api/me', { name: i.value }); } catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; return; }
+    d.close(); veraltet(); await lade(); zeige();
+  });
+}
+// Konto löschen: erst der Dialog, dann der Knopf darin, und der Server verlangt eine frische Anmeldung. Danach ist auf diesem Gerät nichts mehr vom Konto.
+function frageKontoWeg() {
+  // Gelöscht wird nur dieses Konto, auch wenn sich in einem anderen Tab inzwischen jemand anderes angemeldet hat
+  const kasten = el('div'), fehler = el('p', 'meldung'), wer = ich.id;
+  fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+  kasten.append(el('p', 'wort hell', 'Alle deine Einträge und Fotos sind dann weg, in jeder Gruppe. Das lässt sich nicht zurückholen.'), fehler);
+  const d = blatt('Konto löschen?', kasten, 'Abbrechen'), ja = knopf('haken gefahr', 'Endgültig löschen', null, async () => {
+    ja.disabled = true; fehler.hidden = true;
+    try { await ruf('DELETE', '/api/me', { id: wer }); } catch (x) { fehler.textContent = x.netz ? 'Keine Antwort. Lade die Seite neu, dann siehst du, ob dein Konto weg ist.' : x.message; fehler.hidden = false; ja.disabled = false; return; }
+    vergiss(); stand = null; ich = null; merkePasskey(false); d.close(); await lade(); location.hash = ''; zeige();
+  });
+  // Ein doppelter Tipp auf „Konto löschen“ darf nicht gleich diesen Knopf treffen
+  ja.disabled = true; setTimeout(() => { ja.disabled = false; }, 700);
+  d.querySelector('.tun').prepend(ja);
+}
+// Der Ring im Profil hat 30 Tage. Wer gerade erst anfängt, sieht seinen ersten Tag oben und den Rest als Tage, die noch kommen,
+// nicht als verpasst. Danach sind es die letzten 30 Tage. Liegen Einträge vor dem Kalender (total ist größer), ist niemand neu.
+const RING_TAGE = 30;
+function ringTage({ days, total }) {
+  const erster = days.findIndex(t => t.count), summe = days.reduce((n, t) => n + t.count, 0), heute = days.length - 1;
+  const neu = !total || (summe === total && erster > heute - RING_TAGE), von = !neu ? heute - RING_TAGE + 1 : erster < 0 ? heute : erster;
+  return Array.from({ length: RING_TAGE }, (_, i) => {
+    const t = days[von + i];
+    return !t ? 'vor' : von + i === heute ? (t.count ? 'heute an' : 'heute') : t.count ? 'an' : 'aus';
+  });
+}
+function profilRing(k) {
+  const tage = ringTage(k), r = el('div', 'ring pring'), striche = el('div', 'huelle'), mitte = el('div', 'pmitte');
+  tage.forEach((art, i) => { const s = el('span', 'seg ' + art); s.style.setProperty('--w', ((i + .5) / tage.length * 360).toFixed(2) + 'deg'); s.style.setProperty('--i', i); striche.append(s); });
+  striche.setAttribute('aria-hidden', 'true');
+  // Ist die Serie gerissen, steht in der Mitte, was bleibt, und keine Null
+  const [zahl, text] = k.streak ? [k.streak, k.streak === 1 ? 'Tag in Folge' : 'Tage in Folge'] : k.total ? [k.total, 'mal abgehakt'] : [0, 'Heute ist ein guter Tag für Tag eins'];
+  mitte.append(el('div', 'pzahl', zahlDe(zahl)), el('div', 'ptext', text));
+  r.append(striche, mitte);
+  return r;
+}
+// Unter dem Ring steht nur, was der Ring nicht schon sagt. Gibt es ältere Tage, öffnet die Zeile den Verlauf.
+function profilZeile(k) {
+  const teile = [];
+  if (k.record > k.streak) teile.push(`Rekord ${mz(k.record, 'Tag', 'Tage')}`);
+  if (k.streak && k.total > k.streak) teile.push(`${zahlDe(k.total)}-mal abgehakt`);
+  if (k.days.slice(0, -RING_TAGE).some(t => t.count)) return [knopf('pmehr', [...teile, 'Verlauf'].join(' · '), null, () => verlauf(k))];
+  return teile.length ? [el('p', 'pmehr', teile.join(' · '))] : [];
+}
+// Der Verlauf beginnt mit der ersten Woche, in der etwas abgehakt ist
+function verlauf(k) {
+  const kasten = el('div'), felder = el('div', 'felder'), legende = el('div', 'legende'), ab = Math.floor(k.days.findIndex(t => t.count) / 7) * 7, tage = k.days.slice(ab);
+  for (const t of tage) { const f = el('span', 'f s' + t.level); f.title = `${tagText(t.day)}: ${t.count}`; felder.append(f); }
+  felder.setAttribute('role', 'img'); felder.setAttribute('aria-label', `An ${tage.filter(t => t.count).length} von ${tage.length} Tagen abgehakt`);
+  legende.append('Am Tag abgehakt:');
+  for (const [stufe, text] of [[1, '1'], [2, '2'], [3, 'mehr']]) legende.append(el('span', 'f s' + stufe), text);
+  kasten.append(felder, legende);
+  // Der Kalender reicht 15 Wochen zurück. Gibt es ältere Einträge, wäre „Seit dem“ falsch
+  blatt(k.total > k.days.reduce((n, t) => n + t.count, 0) ? 'Letzte 15 Wochen' : `Seit dem ${kurz(tage[0].day)}`, kasten);
+}
+// Eine Zeile der Einstellungen, die einen Dialog öffnet: links das Wort, rechts der Stand
+function pzeile(text, tun, wert) {
+  // Der Dialog kommt erst nach einer Anfrage: Ein zweiter Tipp in der Zeit öffnet keinen zweiten
+  let laeuft = false;
+  const b = knopf('pzeile', '', null, async () => { if (laeuft) return; laeuft = true; try { await tun(); } finally { laeuft = false; } });
+  b.append(el('span', 'name', text)); if (wert) b.append(wert);
+  b.insertAdjacentHTML('beforeend', '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8 5l5 5-5 5"/></svg>');
+  return b;
+}
+// Profil: der Name, der Ring mit der Serie und vier kurze Zeilen. Alles Seltene liegt einen Tipp tiefer in Dialogen.
 async function profil() {
   // Lädt der Kalender nicht, bleiben Name, Einstellungen und Abmelden trotzdem erreichbar
-  const hinweis = rueckkehr(), meins = zeigNr, geladen = await hol('/api/calendar').catch(() => null), k = geladen || { streak: 0, record: 0, total: 0, days: [] };
-  const kopf = el('div', 'pkopf2'), bild = el('div', 'bild riesig', (ich?.name || '?')[0].toUpperCase()), wer = el('div');
-  bild.style.background = FARBEN[0]; bild.setAttribute('aria-hidden', 'true');
-  wer.append(el('h1', 'gross', ich?.name || 'Profil'), el('p', 'lage', k.streak ? `${mz(k.streak, 'Tag', 'Tage')} in Folge. Bleib dran.` : 'Heute ist ein guter Tag für Tag eins.'));
-  kopf.append(bild, wer);
-  const werte = el('div', 'werte');
-  for (const [zahl, text] of [[k.streak, 'in Folge'], [k.record, 'Rekord'], [k.total, 'abgehakt']]) { const w = el('div', 'wert'); w.append(el('div', 'wzahl', String(zahl)), el('div', 'wtext', text)); werte.append(w); }
-  const kasten = el('div', 'kalender'), kk = el('div', 'kkopf'), legende = el('div', 'legende'), feld = el('div', 'felder');
-  kk.append(el('h2', '', 'Deine letzten 15 Wochen'));
-  for (const t of k.days) {
-    const f = el('span', 'f s' + t.level);
-    if (t.day) f.title = `${tagText(t.day)}: ${t.count}`;
-    feld.append(f);
-  }
-  feld.setAttribute('role', 'img'); feld.setAttribute('aria-label', `Abgehakte Challenges pro Tag in den letzten 15 Wochen, insgesamt ${k.total}`);
-  kasten.append(kk, feld);
-  const teile = [kopf, ...(geladen ? [werte, kasten] : [el('p', 'hinweis', 'Der Kalender lässt sich gerade nicht laden.')]), el('h2', 'titel', 'Einstellungen')], liste = el('div', 'einst');
-  if (hinweis) { const h = el('p', 'hinweis', hinweis); h.setAttribute('role', 'status'); teile.unshift(h); }
+  const hinweis = rueckkehr(), meins = zeigNr, k = await hol('/api/calendar').catch(() => null);
+  if (location.hash !== '#profil' || meins !== zeigNr) return;
+  const teile = [], kopf = el('h1', 'gross pkopf', ich?.name || 'Profil'), zwei = el('div', 'zwei mein'), links = el('div', 'spalte'), rechts = el('div', 'spalte'), liste = el('div', 'einst'), unten = rechtliches();
+  if (hinweis) { const h = el('p', 'hinweis', hinweis); h.setAttribute('role', 'status'); teile.push(h); }
+  if (ich) { const b = knopf('rund flach cstift', '', 'stift', frageName); b.setAttribute('aria-label', 'Name ändern'); kopf.append(b); }
+  links.append(...(k ? [profilRing(k), ...profilZeile(k)] : [el('p', 'hinweis', 'Der Kalender lässt sich gerade nicht laden.')]));
   if (ich) {
-    liste.append(reihe('Name', ich.name, knopf('link', nameAuf ? 'Schließen' : 'Ändern', null, () => { nameAuf = !nameAuf; zeige(); })));
-    if (nameAuf) {
-      const form = formular('Neuer Name', 'Dein Name', 'Speichern', name => tu(async () => { ich = await ruf('PUT', '/api/me', { name }); nameAuf = false; }));
-      form.classList.add('innen'); form.querySelector('input').value = ich.name; liste.append(form);
-    }
-    liste.append(...await erinnerungen(), ...await anmeldewege());
-    if (kannPasskey()) {
-      const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 }));
-      const r = reihe(passkeys ? 'Passkey ist an' : 'Passkey', 'Anmelden mit Fingerabdruck, Gesicht oder der Bildschirmsperre dieses Geräts.',
-        knopf('link', passkeys ? 'Weiterer' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); zeige(); } catch (x) { r.sag(x); } }));
-      if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { try { await ruf('DELETE', '/api/passkeys'); merkePasskey(false); zeige(); } catch (x) { r.sag(x); } }));
-      liste.append(r);
-    }
+    liste.append(pzeile('Erinnerungen', erinnerungen, el('span', 'wort push-an')), pzeile('Anmeldung', anmeldewege));
   }
   // Hell oder dunkel: der Schalter drückt den Knopf, der für Gäste oben in der Leiste steht
-  const [dl, dunkel] = schalter('Dunkles Design', document.documentElement.dataset.thema === 'dunkel'); dl.classList.add('reihe');
+  const [dl, dunkel] = schalter('Dunkles Design', document.documentElement.dataset.thema === 'dunkel'); dl.classList.add('pzeile');
   dunkel.addEventListener('change', () => document.getElementById('thema').click());
-  liste.append(dl);
-  liste.append(reihe('Abmelden', 'Nur auf diesem Gerät.', knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); vergiss(); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
-  if (ich) {
-    // Konto löschen: zweimal tippen, und der Server verlangt eine frische Anmeldung. Danach ist auf diesem Gerät nichts mehr vom Konto.
-    const weg = reihe('Konto löschen', 'Dein Konto mit allen Einträgen und Fotos, in jeder Gruppe. Das lässt sich nicht zurückholen.',
-      sicher('Löschen', 'Wirklich alles löschen?', async () => {
-        try { await ruf('DELETE', '/api/me'); } catch (x) { return weg.sag(x); }
-        vergiss(); stand = null; ich = null; merkePasskey(false); await lade(); location.hash = ''; zeige();
-      }));
-    liste.append(weg);
-  }
-  teile.push(liste, rechtliches());
-  if (location.hash === '#profil' && meins === zeigNr) setze(...teile);
+  liste.append(dl, knopf('pzeile name', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); vergiss(); stand = null; ich = null; await lade(); location.hash = ''; zeige(); }));
+  unten.classList.add('pfuss');
+  if (ich) unten.append(knopf('link', 'Konto löschen', null, frageKontoWeg));
+  rechts.append(liste, unten); zwei.append(links, rechts);
+  setze(...teile, kopf, zwei);
+  zeigePush();
 }
 
 // Startseite für Besucher ohne Anmeldung: zeigt, worum es geht. Nichts davon ist bedienbar, nichts wird geladen.
