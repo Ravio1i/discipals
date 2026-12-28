@@ -163,6 +163,7 @@ export async function entferne(db, userId, groupId, zielId) {
   await db.batch([
     db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, zielId),
     db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, zielId),
+    db.prepare('DELETE FROM held_notifications WHERE group_id=? AND user_id=?').bind(groupId, zielId),
   ]);
   return { removed: true };
 }
@@ -202,6 +203,7 @@ export async function verlasse(db, userId, groupId) {
     const erbe = g.role === 'admin' && await admins(db, groupId) === 1;
     await db.batch([
       db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
+      db.prepare('DELETE FROM held_notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
       db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, userId),
       ...(erbe ? [db.prepare("UPDATE members SET role='admin' WHERE group_id=?1 AND user_id=(SELECT user_id FROM members WHERE group_id=?1 ORDER BY joined_at, rowid LIMIT 1)").bind(groupId)] : []),
     ]);
@@ -213,6 +215,7 @@ export async function verlasse(db, userId, groupId) {
     db.prepare('DELETE FROM checkins WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?)').bind(groupId),
     db.prepare('DELETE FROM notifications WHERE group_id=?').bind(groupId),
+    db.prepare('DELETE FROM held_notifications WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM suggestion_votes WHERE suggestion_id IN (SELECT id FROM suggestions WHERE group_id=?)').bind(groupId),
     db.prepare('DELETE FROM suggestions WHERE group_id=?').bind(groupId),
     db.prepare('DELETE FROM challenges WHERE group_id=?').bind(groupId),

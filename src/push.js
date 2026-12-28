@@ -99,16 +99,18 @@ async function wecke(endpoint, keys, absender, hole, jetzt) {
 }
 // Legt die Meldungen ab und weckt die Geräte der Empfänger. Ein Gerät, das es nicht mehr gibt, fliegt raus.
 // Mit zone gilt die Nachtruhe: dann wartet die Meldung bis 7 Uhr (siehe morgens).
-async function melde(db, alle, { hole = fetch, absender, jetzt = Date.now(), zone = null }) {
+// dazu sind Anweisungen, die im selben Schritt wie das Ablegen gelten müssen (ganz oder gar nicht).
+async function melde(db, alle, { hole = fetch, absender, jetzt = Date.now(), zone = null, dazu = [] }) {
   if (zone && ruht(zone, jetzt)) {
-    if (alle.length) await db.batch(alle.map(m => db.prepare('INSERT INTO held_notifications(id, user_id, group_id, challenge_id, title, body, created_at) VALUES(?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.challengeId, m.title, m.body, jetzt)));
+    if (alle.length) await db.batch(alle.map(m => db.prepare('INSERT INTO held_notifications(id, user_id, group_id, challenge_id, art, title, body, created_at) VALUES(?,?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.challengeId, m.art, m.title, m.body, jetzt)));
     return 0;
   }
   const meldungen = alle;
-  if (!meldungen.length) return 0;
+  if (!meldungen.length) { if (dazu.length) await db.batch(dazu); return 0; }
   await db.batch([
     db.prepare('DELETE FROM notifications WHERE created_at<?').bind(jetzt - 864e5),
     ...meldungen.map(m => db.prepare('INSERT INTO notifications(id, user_id, group_id, title, body, created_at) VALUES(?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.title, m.body, jetzt)),
+    ...dazu,
   ]);
   const keys = await schluessel(db);
   let n = 0;
@@ -132,7 +134,7 @@ export async function nachAbhaken(db, userId, challengeId, opt = {}) {
   if (!c || !c.teasing) return 0;
   const tag = meldeTag(c, heute(c.timezone, new Date(jetzt))), wer = await db.prepare('SELECT name FROM users WHERE id=?').bind(userId).first('name');
   const { results } = await db.prepare('SELECT m.user_id FROM members m JOIN users u ON u.id=m.user_id AND u.push_checkin=1 WHERE m.group_id=? AND m.user_id<>? AND NOT EXISTS (SELECT 1 FROM checkins k WHERE k.challenge_id=? AND k.user_id=m.user_id AND k.day=?)').bind(c.group_id, userId, challengeId, tag).all();
-  return melde(db, results.map(z => ({ userId: z.user_id, groupId: c.group_id, challengeId, title: c.gruppe, body: fuelle(SPRUECHE, wer, wasText(lies(c), tag), wuerfel) })), { ...opt, jetzt, zone: c.timezone });
+  return melde(db, results.map(z => ({ userId: z.user_id, groupId: c.group_id, challengeId, art: 'checkin', title: c.gruppe, body: fuelle(SPRUECHE, wer, wasText(lies(c), tag), wuerfel) })), { ...opt, jetzt, zone: c.timezone });
 }
 
 // Jemanden anstupsen, der heute noch fehlt. Einmal pro Person, Challenge und Tag.
@@ -150,7 +152,7 @@ export async function stupse(db, userId, challengeId, eingabe, opt = {}) {
   const body = fuelle(STUPSER, wer, wasText(lies(c), tag), wuerfel);
   // Wer Anstupsen im Profil ausgeschaltet hat, bekommt nichts. Der Stups zählt trotzdem, sonst verrät die Antwort den Schalter.
   const will = (await schalter(db, ziel_)).tease;
-  return { teased: true, text: body, devices: will ? await melde(db, [{ userId: ziel_, groupId: c.group_id, challengeId, title: c.gruppe, body }], { ...opt, jetzt, zone: c.timezone }) : 0 };
+  return { teased: true, text: body, devices: will ? await melde(db, [{ userId: ziel_, groupId: c.group_id, challengeId, art: 'tease', title: c.gruppe, body }], { ...opt, jetzt, zone: c.timezone }) : 0 };
 }
 
 // Läuft stündlich. In jeder Gruppe, in der es gerade 20 Uhr ist, bekommen alle, denen heute noch etwas fehlt, eine Erinnerung:
@@ -178,17 +180,23 @@ export async function abend(db, opt = {}) {
 }
 
 // Läuft stündlich. Ist die Nachtruhe einer Gruppe vorbei, geht alles, was gewartet hat, als eine Meldung je Person raus.
-// Was den Tag davor betraf oder sich erledigt hat (inzwischen abgehakt), fällt weg.
+// Was den Tag davor betraf oder sich erledigt hat (inzwischen abgehakt), fällt weg. Ebenso, was jemand inzwischen
+// im Profil ausgeschaltet hat, und alles für Leute, die nicht mehr in der Gruppe sind.
 export async function morgens(db, opt = {}) {
-  const jetzt = opt.jetzt ?? Date.now(), meldungen = [];
+  const jetzt = opt.jetzt ?? Date.now();
+  let sent = 0, devices = 0;
   const gruppen = (await db.prepare('SELECT DISTINCT g.id, g.name, g.timezone FROM held_notifications h JOIN groups g ON g.id=h.group_id').all()).results;
   for (const g of gruppen) {
     if (ruht(g.timezone, jetzt)) continue;
-    const tag = heute(g.timezone, new Date(jetzt));
-    const { results } = await db.prepare('SELECT h.id, h.user_id, h.body, h.created_at, c.id AS cid, c.kind, c.teasing FROM held_notifications h LEFT JOIN challenges c ON c.id=h.challenge_id WHERE h.group_id=? ORDER BY h.created_at').bind(g.id).all();
+    const tag = heute(g.timezone, new Date(jetzt)), meldungen = [];
+    const { results } = await db.prepare(`SELECT h.id, h.user_id, h.body, h.created_at, c.id AS cid, c.kind, c.teasing, m.user_id AS dabei,
+      CASE h.art WHEN 'tease' THEN u.push_tease ELSE u.push_checkin END AS will
+      FROM held_notifications h LEFT JOIN challenges c ON c.id=h.challenge_id
+      LEFT JOIN members m ON m.group_id=h.group_id AND m.user_id=h.user_id LEFT JOIN users u ON u.id=h.user_id
+      WHERE h.group_id=? ORDER BY h.created_at`).bind(g.id).all();
     const je = new Map();
     for (const h of results) {
-      if (!h.cid || !h.teasing || heute(g.timezone, new Date(h.created_at)) !== tag) continue;
+      if (!h.cid || !h.teasing || !h.dabei || !h.will || heute(g.timezone, new Date(h.created_at)) !== tag) continue;
       if (await db.prepare('SELECT 1 AS da FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(h.cid, h.user_id, meldeTag(h, tag)).first('da')) continue;
       je.set(h.user_id, [...(je.get(h.user_id) || []), h.body]);
     }
@@ -196,9 +204,12 @@ export async function morgens(db, opt = {}) {
       const mehr = texte.length - 1;
       meldungen.push({ userId, groupId: g.id, title: g.name, body: mehr ? `${texte[0]} Und ${mehr === 1 ? 'eine weitere Meldung' : mehr + ' weitere Meldungen'} aus der Nacht.` : texte[0] });
     }
-    await db.prepare('DELETE FROM held_notifications WHERE group_id=?').bind(g.id).run();
+    // Ablegen und Wegräumen in einem Schritt: Scheitert das Ablegen, wartet alles weiter. Weg kommt nur, was eben gelesen wurde.
+    const dazu = results.map(h => db.prepare('DELETE FROM held_notifications WHERE id=?').bind(h.id));
+    devices += await melde(db, meldungen, { ...opt, jetzt, dazu });
+    sent += meldungen.length;
   }
   // Meldungen einer Gruppe, die es nicht mehr gibt
   await db.prepare('DELETE FROM held_notifications WHERE created_at<?').bind(jetzt - 2 * 864e5).run();
-  return { sent: meldungen.length, devices: await melde(db, meldungen, { ...opt, jetzt }) };
+  return { sent, devices };
 }

@@ -22,11 +22,16 @@ self.addEventListener('push', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  // Immer zu „Heute“: ein offenes Fenster bekommt Bescheid und kommt nach vorn, sonst geht eines auf
-  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(f => {
+  // Immer zu „Heute“: ein offenes Fenster bekommt Bescheid und kommt nach vorn, sonst geht eines auf.
+  // Antwortet das Fenster nicht (es lief schon vor dieser Version und hört noch nicht zu), wird es dorthin geschickt.
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async f => {
     if (!f[0]) return clients.openWindow('/#heute');
-    f[0].postMessage({ geh: 'heute' });
-    return f[0].focus();
+    const k = new MessageChannel(), da = new Promise(r => { k.port1.onmessage = () => r(true); setTimeout(r, 500, false); });
+    f[0].postMessage({ geh: 'heute' }, [k.port2]);
+    const fenster = await f[0].focus().catch(() => f[0]);
+    const hoert = await da;
+    k.port1.close();
+    if (!hoert) await fenster.navigate('/#heute').catch(() => clients.openWindow('/#heute'));
   }));
 });
 // Erneuert der Browser das Abo, bekommt der Server die neue Adresse

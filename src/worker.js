@@ -103,7 +103,7 @@ export async function api(req, env, ctx) {
   }
   if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/tease$/)) && m === 'POST') return json(await push.stupse(db, ich, t[1], await koerper(req), pushOpt));
   if (pathname === '/api/push/key' && m === 'GET') return json(await push.oeffentlich(db));
-  if (pathname === '/api/push/next' && m === 'GET') return json(await push.abholen(db, ich));
+  if (pathname === '/api/push/next' && m === 'GET') return json(await push.abholen(db, ich, pushOpt.jetzt));
   if (pathname === '/api/push/settings') {
     if (m === 'GET') return json(await push.schalter(db, ich));
     if (m === 'PUT') return json(await push.stelle(db, ich, await koerper(req)));

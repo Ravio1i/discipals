@@ -90,7 +90,15 @@ test('Mitteilungen: drei Schalter im Profil, eine Frage unter dem Ring, ein Tipp
   assert.match(js, /ruf\('PUT', '\/api\/push\/settings', \{ \[art\]: k\.checked \}\)/);
   // Die Frage kommt nur einmal, nur nach dem eigenen Abhaken und nur, solange das System noch nicht gefragt hat
   const frage = js.slice(js.indexOf('function pushFrage('), js.indexOf('// Anmeldewege im Profil'));
-  assert.match(frage, /Notification\.permission !== 'default' \|\| !cs\.some\(c => c\.done && !c\.waiting\)\) return \[\];/);
+  assert.match(frage, /Notification\.permission !== 'default' \|\| hakt \|\| !cs\.some\(c => c\.done && !c\.waiting\)\) return \[\];/);
+  // Solange die Anfrage läuft, ist das Abhaken nur vorab zu sehen: hakt zählt sie, danach kommt das Angebot
+  const hake = js.slice(js.indexOf('let hakt = 0;'), js.indexOf('// Verkleinert das Bild'));
+  assert.match(hake, /if \(echt\) hakt\+\+;\n  await tu\(\(\) => ruf\('PUT', [^\n]+\.finally\(\(\) => \{ hakt--; \}\)/);
+  assert.match(hake, /if \(!hakt && !meldung && !document\.querySelector\('\.pushfrage'\) && pushFrage\(stand\.challenges\)\.length\) zeige\(\);/);
+  // Die drei Schalter gehören zum Konto: Sie hängen nicht daran, ob dieses Gerät Mitteilungen kann oder an hat
+  const profil = js.slice(js.indexOf('async function erinnerungen()'), js.indexOf('// Nach dem ersten eigenen Abhaken'));
+  assert.match(profil, /const wahl = await ruf\('GET', '\/api\/push\/settings'\)/);
+  assert.doesNotMatch(profil, /if \(!kannPush\(\)\) return/);
   assert.match(frage, /'Einschalten'/); assert.match(frage, /'Nicht jetzt'/);
   assert.equal(frage.match(/merk\(\);/g).length, 2, 'beide Antworten merken sich, dass gefragt wurde');
   // Die Frage des Systems löst allein pushAn aus, und das nur im Knopf
@@ -98,8 +106,25 @@ test('Mitteilungen: drei Schalter im Profil, eine Frage unter dem Ring, ein Tipp
   assert.doesNotMatch(frage.slice(0, frage.indexOf("knopf('link', 'Einschalten'")), /requestPermission|pushAn\(/);
   assert.equal(js.match(/\.\.\.pushFrage\(cs\)/g).length, 2, 'unter dem großen Ring und unter dem Tagesring');
   // Tipp auf die Mitteilung: offenes Fenster springt zu Heute, sonst geht eines dort auf
-  assert.match(sw, /postMessage\(\{ geh: 'heute' \}\)/); assert.match(sw, /openWindow\('\/#heute'\)/);
-  assert.match(js, /e\.data\?\.geh === 'heute'/);
+  assert.match(sw, /openWindow\('\/#heute'\)/);
+  assert.match(js, /e\.data\?\.geh !== 'heute'\) return; e\.ports\[0\]\?\.postMessage\('da'\)/);
+});
+
+test('Tipp auf die Mitteilung: ein Fenster, das nicht antwortet, wird zu Heute geschickt', async () => {
+  const hoerer = {}, self = { addEventListener: (n, f) => { hoerer[n] = f; } };
+  const lauf = async (fenster, antwortet) => {
+    const log = [], f = fenster && {
+      postMessage: (m, [port]) => { log.push(['sag', m.geh]); if (antwortet) port.postMessage('da'); },
+      focus: async () => { log.push(['vor']); return f; }, navigate: async u => { log.push(['geh', u]); },
+    };
+    const clients = { matchAll: async () => f ? [f] : [], openWindow: async u => { log.push(['auf', u]); } };
+    new Function('self', 'clients', 'caches', 'registration', 'location', 'skipWaiting', lies('sw.js'))(self, clients, {}, {}, {}, () => {});
+    let fertig; hoerer.notificationclick({ notification: { close() {} }, waitUntil: p => { fertig = p; } });
+    await fertig; return log;
+  };
+  assert.deepEqual(await lauf(false), [['auf', '/#heute']]);
+  assert.deepEqual(await lauf(true, true), [['sag', 'heute'], ['vor']]);
+  assert.deepEqual(await lauf(true, false), [['sag', 'heute'], ['vor'], ['geh', '/#heute']]);
 });
 
 test('ein Wort je Sache: Serie statt Streak, Anstupsen statt Necken', () => {

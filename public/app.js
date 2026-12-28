@@ -99,11 +99,18 @@ let frisch = null;
 const letzter = (p, z) => { if (p.days) p.days = p.days.slice(0, -1) + z; };
 // Was gerade zu sehen ist, kann aus einem älteren Stand stammen. Geändert wird deshalb immer die Challenge im aktuellen Stand.
 const aktuell = c => stand.challenges.find(x => x.id === c.id) || c;
-const hakeAb = (alt, note) => tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }), () => {
-  const c = aktuell(alt), ich = c.members.find(p => p.me);
-  if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; stand.open--; ich.at = Date.now(); }
-  ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
-});
+// hakt zählt die Anfragen, die noch laufen: Solange ist das Abhaken nur vorab zu sehen und nicht bestätigt (siehe pushFrage)
+let hakt = 0;
+const hakeAb = async (alt, note) => {
+  if (echt) hakt++;
+  await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).finally(() => { hakt--; }), () => {
+    const c = aktuell(alt), ich = c.members.find(p => p.me);
+    if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; stand.open--; ich.at = Date.now(); }
+    ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
+  });
+  // Bleibt die Seite stehen, weil der Server den vorab gezeigten Stand bestätigt, fehlt das Angebot noch
+  if (!hakt && !meldung && !document.querySelector('.pushfrage') && pushFrage(stand.challenges).length) zeige();
+};
 // Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
 // Mit quadrat wird die Mitte ausgeschnitten (Gruppenbild).
 async function verkleinere(datei, max = 1280, quadrat = false) {
@@ -1115,12 +1122,14 @@ function reihe(titel, text, ...tun) {
 // Im Profil: an oder aus für dieses Gerät, darunter drei Schalter für das Konto (was überhaupt gemeldet wird)
 const PUSH_ARTEN = [['checkin', 'Wenn jemand abhakt und du noch fehlst'], ['tease', 'Wenn dich jemand anstupst'], ['evening', 'Abends um 20 Uhr, wenn noch etwas offen ist']];
 async function erinnerungen() {
-  if (!kannPush()) return [reihe('Erinnerungen', 'Gehen auf diesem Gerät nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.')];
-  const an = Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
-  const r = reihe('Erinnerungen', 'Mitteilungen auf diesem Gerät. Von 22 bis 7 Uhr ist Ruhe.',
-    knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }));
-  const wahl = an && await ruf('GET', '/api/push/settings').catch(() => null);
+  const kann = kannPush(), an = kann && Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
+  const r = kann ? reihe('Erinnerungen', 'Mitteilungen auf diesem Gerät. Von 22 bis 7 Uhr ist Ruhe.',
+    knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }))
+    : reihe('Erinnerungen', 'Gehen auf diesem Gerät nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.');
+  // Die Schalter gehören zum Konto und gelten für jedes Gerät: Sie stehen auch da, wenn dieses Gerät nichts meldet
+  const wahl = await ruf('GET', '/api/push/settings').catch(() => null);
   if (!wahl) return [r];
+  if (!an) r.querySelector('.wort').textContent += ' Die Schalter darunter gelten für alle deine Geräte.';
   return [r, ...PUSH_ARTEN.map(([art, text]) => {
     const [l, k] = schalter(text, wahl[art]);
     l.classList.add('reihe', 'art');
@@ -1133,7 +1142,7 @@ const PUSH_GEFRAGT = 'push-gefragt';
 function pushFrage(cs) {
   let gefragt = true;
   try { gefragt = !!localStorage.getItem(PUSH_GEFRAGT); } catch (_) {}
-  if (gefragt || !ich || !kannPush() || Notification.permission !== 'default' || !cs.some(c => c.done && !c.waiting)) return [];
+  if (gefragt || !ich || !kannPush() || Notification.permission !== 'default' || hakt || !cs.some(c => c.done && !c.waiting)) return [];
   const z = el('div', 'pushfrage'), wort = el('p', '', 'Sollen wir dir Bescheid sagen, wenn die anderen abhaken?');
   const merk = () => { try { localStorage.setItem(PUSH_GEFRAGT, '1'); } catch (_) {} };
   wort.setAttribute('role', 'status');
@@ -1414,5 +1423,5 @@ lade().then(zeige);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
   // Tipp auf eine Mitteilung: die offene App springt zu „Heute“
-  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.geh === 'heute' && location.hash !== '#heute') location.hash = '#heute'; });
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.geh !== 'heute') return; e.ports[0]?.postMessage('da'); if (location.hash !== '#heute') location.hash = '#heute'; });
 }
