@@ -722,7 +722,7 @@ function frageLoeschen(c) {
 // Vorschau der Einladung: Wer den Link hat, sieht vor dem Anmelden, welche Gruppe es ist und was dort läuft.
 // Der Server gibt dafür nie Mitglieder heraus. Ohne Netz bleibt es beim Satz ohne Vorschau.
 // Der Code geht im Körper der Anfrage, nicht in der Adresse. Eine Antwort gilt kurz und wird beim nächsten Öffnen
-// neu geholt: Ein ersetzter Link soll nicht weiter wie gültig aussehen. Solange zeigt die Seite den alten Stand.
+// und bei jedem Öffnen der Seite neu geholt: Ein ersetzter Link soll nicht weiter wie gültig aussehen. Solange zeigt die Seite den alten Stand.
 const schau = new Map(), schauHolt = new Set(), SCHAU_MS = 30000;
 function vorschau(code) {
   const da = schau.get(code);
@@ -1592,7 +1592,8 @@ function zeige() {
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   SEITEN[name]();
 }
-addEventListener('hashchange', () => { zurueckText = ''; bewege(); zeige(); });
+// Jedes Öffnen der Einladung fragt neu, auch kurz nach dem letzten Mal: Ein ersetzter Link gilt sofort nicht mehr
+addEventListener('hashchange', () => { zurueckText = ''; for (const e of schau.values()) e.um = 0; bewege(); zeige(); });
 lade().then(zeige);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
