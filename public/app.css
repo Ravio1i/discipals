@@ -63,7 +63,9 @@ a.link{text-decoration:none}
 .zurueck{display:inline-flex;align-items:center;margin-top:10px;align-self:flex-start}
 .fertig{flex:1;font-size:15px;font-weight:600}
 .huelle{display:contents}
-button:disabled{opacity:.6}
+/* Gesperrt: nie blasser, sondern leiser Ton auf ruhiger Fläche, damit der Text lesbar bleibt */
+button:disabled{opacity:1;cursor:default}
+.haken:disabled{background:var(--aus);color:var(--leise);box-shadow:none}
 .klein{height:38px;padding:0 14px;border:0;border-radius:19px;background:var(--fl);color:var(--ink);font-size:13px;font-weight:600}
 .klein.hell[aria-pressed=true]{background:var(--akz);color:var(--auf)}
 .klein.voll{background:var(--akz);color:var(--auf);flex:none}
@@ -81,10 +83,12 @@ button:disabled{opacity:.6}
 .seg.vor{transform:rotate(var(--w)) translateY(var(--r,-126px)) scale(.4)}
 .seg.kommt{background:color-mix(in srgb,var(--akz) 40%,var(--bg))}
 .ring.kurz{--b:13px;--h:38px}
-.seg.aus{background:var(--linie)}
+/* Ein Loch ist überall hohl und gestrichelt, gefüllt heißt abgehakt: auch ohne Farbe zu unterscheiden */
+.seg.aus{background:transparent;border:1.5px dashed var(--strich)}
 .seg.heute{background:transparent;box-shadow:inset 0 0 0 2px var(--akzt)}
 .seg.heute.an{background:var(--akz)}
 .mitte{position:absolute;inset:44px;display:grid;grid-template-rows:1fr 72px 1fr;justify-items:center;text-align:center}
+.zahl,.tzahl,.zeit{font-variant-numeric:tabular-nums}
 .mitte .zahl{align-self:end;margin-bottom:6px;font-size:44px;line-height:1;font-weight:700;letter-spacing:-.04em;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mitte .worum{align-self:start;margin-top:8px;font-size:12px;line-height:1.35;font-weight:500;color:var(--leise);max-width:168px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .abhak{width:76px;height:76px;border-radius:50%;border:2.5px solid var(--akz);background:var(--fl);color:var(--leise);display:flex;align-items:center;justify-content:center;padding:0}
@@ -98,7 +102,7 @@ button:disabled{opacity:.6}
 .p.an{background:var(--akz)}
 .p.vor{background:var(--linie);transform:scale(.35)}
 .p.kommt{background:color-mix(in srgb,var(--akz) 30%,var(--fl))}
-.p.aus{background:var(--linie)}
+.p.aus{background:transparent;border:1.5px dashed var(--strich)}
 .p.heute{background:transparent;box-shadow:inset 0 0 0 2px var(--akzt)}
 .p.heute.an{background:var(--akz)}
 
@@ -277,7 +281,9 @@ button:disabled{opacity:.6}
 .f3{--akz:#6CB4FF;--akzt:#1F5FB8;--halo:108,180,255}
 .f4{--akz:#F5C04A;--akzt:#8A5A00;--halo:245,192,74}
 .f5{--akz:#F27EB8;--akzt:#B02A74;--halo:242,126,184}
-[data-thema=dunkel] .f1{--akz:#B8A8FF;--akzt:#B8A8FF;--halo:184,168,255}
+/* Dunkel bleibt jede Challenge bei ihrem Farbton: f0 lila, f1 koralle, wie im hellen Schema */
+[data-thema=dunkel] .f0{--akz:#B8A8FF;--akzt:#B8A8FF;--halo:184,168,255}
+[data-thema=dunkel] .f1{--akz:#FFA07A;--akzt:#FFA07A;--halo:255,160,122}
 [data-thema=dunkel] .f2{--akz:#6FE0C8;--akzt:#6FE0C8;--halo:111,224,200}
 [data-thema=dunkel] .f3{--akz:#8CC6FF;--akzt:#8CC6FF;--halo:140,198,255}
 [data-thema=dunkel] .f4{--akz:#FFD46B;--akzt:#FFD46B;--halo:255,212,107}
@@ -513,7 +519,7 @@ button:disabled{opacity:.6}
 .tgitter{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px}
 .tgitter .wt{font-size:11px;color:var(--leise);text-align:center;padding:4px 0}
 .tg{height:40px;border:0;background:transparent;color:var(--ink);font-size:14px;font-weight:500;border-radius:20px;padding:0}
-.tg:disabled{color:var(--leise);opacity:.4}
+.tg:disabled{color:var(--leise);font-weight:400}
 .tg.heute{box-shadow:inset 0 0 0 1.5px var(--linie)}
 .tg.drin{background:color-mix(in srgb,var(--akz) 22%,var(--fl));border-radius:0}
 .tg.rand{background:var(--akz);color:var(--auf)}
@@ -537,27 +543,27 @@ button:disabled{opacity:.6}
 .chip.dafuer[aria-pressed=true]{background:var(--akz);color:var(--auf)}
 .haken.jetzt{align-self:center;margin-top:14px}
 .frage .leicht{font-size:15px;font-weight:600}
-.leicht:disabled{opacity:.45}
+.leicht:disabled{color:var(--leise);box-shadow:none;border:1.5px dashed var(--linie)}
 
 /* Dialoge: am Handy ein Blatt von unten, sonst klein in der Mitte. Leichte Schrift, Reiter für die Zeit, zwei gleich breite Knöpfe. */
 .frage{border-radius:20px;padding:20px 20px 12px}
 .frage::backdrop{background:rgba(20,17,31,.38)}
 .frage .satz{font-size:17px;line-height:1.3;font-weight:600;letter-spacing:-.01em;margin:0 0 12px}
-.frage .chip{min-height:36px;padding:0 13px;font-size:13px;border-radius:18px}
+.frage .chip{min-height:44px;padding:0 14px;font-size:13px;border-radius:22px}
 .frage .marke{font-size:12px;font-weight:500;color:var(--leise)}
-.frage input:not([type=checkbox]){height:42px;border-radius:14px;padding:0 14px}
+.frage input:not([type=checkbox]){height:46px;border-radius:14px;padding:0 14px}
 .frage .option{min-height:46px;border-radius:14px;padding:6px 14px}
 .frage .hinweis{font-size:13px;padding:0;background:transparent;color:var(--leise);margin:8px 0 0}
 .frage .hinweis.warn{color:var(--ink);box-shadow:none;font-weight:500;margin-top:10px}
 .frage .zeiten{gap:18px;margin:0 -20px 10px;padding:0 20px;box-shadow:inset 0 -1px 0 var(--linie)}
-.frage .zeiten .chip,.frage .zeiten .chip[aria-pressed=true]{min-height:38px;padding:0;border-radius:0;background:transparent;font-size:14px;font-weight:500;color:var(--leise);box-shadow:none}
+.frage .zeiten .chip,.frage .zeiten .chip[aria-pressed=true]{min-height:44px;padding:0;border-radius:0;background:transparent;font-size:14px;font-weight:500;color:var(--leise);box-shadow:none}
 .frage .zeiten .chip[aria-pressed=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--akzt)}
 .frage .tun{margin-top:16px;gap:8px}
-.frage .tun .haken,.frage .tun .leicht{flex:1 1 0;min-width:0;height:42px;border-radius:21px;padding:0 12px;justify-content:center;font-size:14px;font-weight:600;white-space:nowrap}
+.frage .tun .haken,.frage .tun .leicht{flex:1 1 0;min-width:0;height:46px;border-radius:23px;padding:0 12px;justify-content:center;font-size:14px;font-weight:600;white-space:nowrap}
 .frage .tun .haken svg,.frage .tun .leicht svg{width:16px;height:16px;flex:none}
 .frage .tun .leicht{order:1}
 .frage .tun .haken{order:2}
-.frage .tun .link{order:3;flex:1 0 100%;justify-content:center;height:38px;color:var(--leise);font-weight:500}
+.frage .tun .link{order:3;flex:1 0 100%;justify-content:center;height:44px;color:var(--leise);font-weight:500}
 .frage .tun .link.scharf{flex:0 1 auto;margin:0 auto}
 @media (max-width:600px){
   .frage{margin:auto 0 0;width:100vw;max-width:100vw;border-radius:22px 22px 0 0;padding:20px 20px calc(14px + env(safe-area-inset-bottom))}
@@ -578,7 +584,9 @@ button:disabled{opacity:.6}
 .frage .chips.gleich .chip{flex:1 1 0;padding:0 4px;white-space:nowrap}
 
 /* Inspiration: Karten zum Wischen und Übersicht nach Themen */
-.nav a{padding:0 14px;gap:6px}
+/* Die Leiste ist nie breiter als das Fenster: Bei 320 px rücken die Einträge zusammen */
+.nav{max-width:calc(100vw - 12px)}
+.nav a{padding:0 clamp(8px,3.4vw,14px);gap:6px;min-width:0;white-space:nowrap}
 .ikopf2{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
 .umschalter{display:flex;gap:2px;background:var(--fl);border-radius:20px;padding:3px;flex:none}
 .umschalter .klein{height:34px;min-height:0;padding:0 12px;border-radius:17px;background:transparent;box-shadow:none;font-size:13px;font-weight:500}

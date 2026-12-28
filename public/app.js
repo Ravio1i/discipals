@@ -35,6 +35,12 @@ function knopf(klasse, text, bild, tun) {
   b.append(text); b.type = 'button'; b.addEventListener('click', tun);
   return b;
 }
+// Ein Blatt schließt auch mit einem Tipp neben das Blatt, wie mit „Abbrechen“. Der Tipp zählt nur außerhalb seiner Fläche
+const nebenBlatt = (r, x, y) => x < r.left || x > r.right || y < r.top || y > r.bottom;
+if (typeof document !== 'undefined') document.addEventListener('click', e => {
+  const d = e.target;
+  if (d instanceof HTMLDialogElement && d.classList.contains('frage') && nebenBlatt(d.getBoundingClientRect(), e.clientX, e.clientY)) d.close();
+});
 const uhr = t => typeof t === 'number' ? new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : t || '';
 
 async function ruf(methode, pfad, body) {
