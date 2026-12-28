@@ -1033,14 +1033,27 @@ async function gruppen() {
   teile.push(...await runde(g, z));
   fertig();
 }
-// Passkey: Fingerabdruck oder Gesicht statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
+// Passkey: Fingerabdruck, Gesicht oder Bildschirmsperre statt Code. Gilt nur für die Adresse, unter der die App gerade läuft.
 const b64 = p => btoa(String.fromCharCode(...new Uint8Array(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const kannPasskey = () => !!window.PublicKeyCredential;
+// Kennt dieses Gerät schon einen Passkey? Das merkt sich nur das Gerät, der Server erfährt es nicht
+const PASSKEY_DA = 'passkey';
+const kenntPasskey = () => { try { return localStorage.getItem(PASSKEY_DA) === '1'; } catch (_) { return false; } };
+const merkePasskey = an => { try { if (an) localStorage.setItem(PASSKEY_DA, '1'); else localStorage.removeItem(PASSKEY_DA); } catch (_) {} };
+// Der Code aus der Mail: nur die Ziffern zählen, Leerzeichen und Striche vom Einfügen nicht
+const ziffern = t => String(t).replace(/\D/g, '').slice(0, 6);
+// Was an der Tür steht, von oben nach unten: Wege, die beim ersten Besuch gehen, zuerst.
+// Der Passkey ist nur dann der große Knopf, wenn dieses Gerät schon einen kennt, sonst steht er klein darunter
+function tuerWege(wege, kann, kennt) {
+  const gross = ['apple', 'google'].filter(n => wege && wege[n]).concat('email');
+  return kann && kennt ? { gross: ['passkey', ...gross], klein: [] } : { gross, klein: kann ? ['passkey'] : [] };
+}
 async function passkeyAnmelden() {
   const { challenge } = await ruf('POST', '/api/auth/passkey/challenge', {});
   const c = await navigator.credentials.get({ publicKey: { challenge: unb64(challenge), userVerification: 'required', rpId: location.hostname } });
   await ruf('POST', '/api/auth/passkey/login', { id: c.id, client: b64(c.response.clientDataJSON), auth: b64(c.response.authenticatorData), sig: b64(c.response.signature) });
+  merkePasskey(true);
 }
 async function passkeyAnlegen(ich) {
   const { challenge } = await ruf('POST', '/api/auth/passkey/challenge', {});
@@ -1048,6 +1061,7 @@ async function passkeyAnlegen(ich) {
     challenge: unb64(challenge), rp: { name: 'Discipals', id: location.hostname }, user: { id: new TextEncoder().encode(ich.id), name: ich.name, displayName: ich.name },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', userVerification: 'required' } } });
   await ruf('POST', '/api/passkeys', { id: c.id, client: b64(c.response.clientDataJSON), spki: b64(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm() });
+  merkePasskey(true);
 }
 // Anmelden mit E-Mail-Adresse und Code: erst die Adresse, dann die sechs Ziffern aus der Mail. Darunter die anderen Wege.
 // Woher jemand von Google oder Apple zurückkommt, steht in der Adresse und bleibt stehen, bis man die Seite wechselt
@@ -1060,42 +1074,59 @@ function rueckkehr() {
   history.replaceState(null, '', '/#profil');
   return zurueckText = Object.hasOwn(RUECKKEHR, grund) ? RUECKKEHR[grund] : '';
 }
+let mailAuf = false, mailAdresse = '';
 function anmeldung() {
   const form = el('form', 'leer anmeld'), feld = el('input'), label = el('label', 'marke'), b = el('button', 'haken breit'), fehler = el('p', 'meldung');
   fehler.setAttribute('role', 'alert'); fehler.hidden = true; feld.id = 'anmelden'; label.htmlFor = 'anmelden'; feld.required = true; b.type = 'submit';
+  const sag = t => { fehler.textContent = t; fehler.hidden = !t; };
+  const drin = async () => { stand = null; mailAuf = false; mailAdresse = ''; await lade(); location.hash = '#heute'; zeige(); };
+  const mitPasskey = async () => {
+    // Wer den Dialog schließt, hat nichts falsch gemacht: keine Meldung
+    try { await passkeyAnmelden(); await drin(); } catch (x) { if (x.name !== 'NotAllowedError') sag(x.message); }
+  };
+  const { gross, klein } = tuerWege(wege, kannPasskey(), kenntPasskey()), nurMail = gross.length === 1;
+  const zurueck = rueckkehr();
+  if (!vorgang && !mailAuf && !nurMail) {
+    // Zuerst stehen nur Knöpfe da. Das Feld für die Adresse kommt erst nach dem Tipp auf die E-Mail
+    form.append(el('h1', '', 'Anmelden'), el('p', 'wort lang', 'Ein Passwort brauchst du nicht.'), fehler);
+    for (const [i, name] of gross.entries()) {
+      const klasse = name === 'passkey' ? 'haken breit weg1' : 'haken hell breit';
+      if (name === 'passkey') form.append(knopf(klasse, 'Mit Passkey anmelden', null, mitPasskey));
+      else if (name === 'email') form.append(knopf(klasse, 'Mit E-Mail anmelden', null, () => { mailAuf = true; zeige(); }));
+      else { const a = el('a', klasse, name === 'apple' ? 'Mit Apple anmelden' : 'Mit Google anmelden'); a.href = `/api/auth/${name}/start`; form.append(a); }
+    }
+    if (klein.length) form.append(knopf('link', 'Mit Passkey anmelden', null, mitPasskey));
+    if (zurueck) sag(zurueck);
+    return form;
+  }
   if (vorgang) {
     label.textContent = `Code aus der Mail an ${vorgang.email}`; b.textContent = 'Anmelden';
-    feld.type = 'text'; feld.inputMode = 'numeric'; feld.autocomplete = 'one-time-code'; feld.maxLength = 6; feld.pattern = '[0-9]{6}'; feld.placeholder = '6 Ziffern'; feld.value = vorgang.devCode || '';
+    feld.type = 'text'; feld.inputMode = 'numeric'; feld.autocomplete = 'one-time-code'; feld.maxLength = 7; feld.placeholder = '6 Ziffern'; feld.value = vorgang.devCode || '';
     form.append(el('h1', '', 'Schau in deine Mails'), el('p', 'wort lang', 'Wir haben dir sechs Ziffern geschickt. Sie gelten ein paar Minuten.'));
   } else {
     label.textContent = 'E-Mail-Adresse'; b.textContent = 'Code schicken';
-    feld.type = 'email'; feld.autocomplete = 'email'; feld.placeholder = 'du@beispiel.de';
+    feld.type = 'email'; feld.autocomplete = 'email'; feld.autocapitalize = 'none'; feld.spellcheck = false; feld.enterKeyHint = 'send'; feld.placeholder = 'du@beispiel.de'; feld.value = mailAdresse;
     form.append(el('h1', '', 'Anmelden'), el('p', 'wort lang', 'Wir schicken dir einen Code per Mail. Ein Passwort brauchst du nicht.'));
   }
   form.append(label, feld, b, fehler);
-  const zurueck = rueckkehr();
-  if (zurueck) { fehler.textContent = zurueck; fehler.hidden = false; }
-  if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; zeige(); }));
-  else {
-    // Google und Apple erscheinen nur, wenn sie für diese Adresse eingerichtet sind
-    const andere = [];
-    if (wege) for (const [name, text] of [['google', 'Mit Google anmelden'], ['apple', 'Mit Apple anmelden']]) if (wege[name]) {
-      const a = el('a', 'haken hell breit', text); a.href = `/api/auth/${name}/start`; andere.push(a);
-    }
-    if (kannPasskey()) andere.push(knopf('haken hell breit', 'Mit Fingerabdruck oder Gesicht', null, async () => {
-      try { await passkeyAnmelden(); stand = null; await lade(); location.hash = '#heute'; zeige(); }
-      catch (x) { fehler.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; fehler.hidden = false; }
-    }));
-    if (andere.length) form.append(el('div', 'oder', 'oder'), ...andere);
-  }
-  form.addEventListener('submit', async e => {
-    e.preventDefault(); b.disabled = true;
+  if (zurueck) sag(zurueck);
+  if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; mailAuf = true; zeige(); }));
+  else if (!nurMail) form.append(knopf('link', 'Zurück', null, () => { mailAuf = false; mailAdresse = feld.value.trim(); zeige(); }));
+  else if (klein.length) form.append(knopf('link', 'Mit Passkey anmelden', null, mitPasskey));
+  // Der Fokus liegt im Feld, sobald es erscheint. Auf der Startseite ohne Tipp nicht, dort ginge sonst gleich die Tastatur auf
+  if (vorgang || mailAuf) setTimeout(() => { if (feld.isConnected) feld.focus(); }, 0);
+  let laeuft = false;
+  const ab = async () => {
+    if (laeuft) return; laeuft = true; b.disabled = true; sag('');
     try {
-      if (vorgang) { await ruf('POST', '/api/auth/email/verify', { challenge: vorgang.challenge, code: feld.value }); vorgang = null; stand = null; await lade(); location.hash = '#heute'; }
-      else vorgang = { email: feld.value.trim(), ...await ruf('POST', '/api/auth/email/start', { email: feld.value }) };
+      if (vorgang) { await ruf('POST', '/api/auth/email/verify', { challenge: vorgang.challenge, code: ziffern(feld.value) }); vorgang = null; return await drin(); }
+      mailAdresse = feld.value.trim(); vorgang = { email: mailAdresse, ...await ruf('POST', '/api/auth/email/start', { email: feld.value }) };
       zeige();
-    } catch (x) { fehler.textContent = x.message; fehler.hidden = false; b.disabled = false; }
-  });
+    } catch (x) { sag(x.message); b.disabled = false; laeuft = false; }
+  };
+  form.addEventListener('submit', e => { e.preventDefault(); ab(); });
+  // Mit der sechsten Ziffer geht der Code von selbst ab, auch beim Einfügen und beim Vorschlag der Tastatur
+  if (vorgang) feld.addEventListener('input', () => { if (ziffern(feld.value).length === 6) ab(); });
   return form;
 }
 // Erinnerungen: Web Push. Auf dem iPhone geht das nur, wenn die App auf dem Home-Bildschirm liegt.
@@ -1216,9 +1247,9 @@ async function profil() {
     liste.append(...await erinnerungen(), ...await anmeldewege());
     if (kannPasskey()) {
       const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 }));
-      const r = reihe(passkeys ? 'Fingerabdruck oder Gesicht ist an' : 'Fingerabdruck oder Gesicht', 'Anmelden ohne Code.',
+      const r = reihe(passkeys ? 'Passkey ist an' : 'Passkey', 'Anmelden mit Fingerabdruck, Gesicht oder der Bildschirmsperre dieses Geräts.',
         knopf('link', passkeys ? 'Weiterer' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); zeige(); } catch (x) { r.sag(x); } }));
-      if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { try { await ruf('DELETE', '/api/passkeys'); zeige(); } catch (x) { r.sag(x); } }));
+      if (passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { try { await ruf('DELETE', '/api/passkeys'); merkePasskey(false); zeige(); } catch (x) { r.sag(x); } }));
       liste.append(r);
     }
   }
@@ -1232,7 +1263,7 @@ async function profil() {
     const weg = reihe('Konto löschen', 'Dein Konto mit allen Einträgen und Fotos, in jeder Gruppe. Das lässt sich nicht zurückholen.',
       sicher('Löschen', 'Wirklich alles löschen?', async () => {
         try { await ruf('DELETE', '/api/me'); } catch (x) { return weg.sag(x); }
-        vergiss(); stand = null; ich = null; await lade(); location.hash = ''; zeige();
+        vergiss(); stand = null; ich = null; merkePasskey(false); await lade(); location.hash = ''; zeige();
       }));
     liste.append(weg);
   }

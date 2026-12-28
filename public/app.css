@@ -162,6 +162,7 @@ button:disabled{opacity:.6}
 .anmeld{padding:22px 18px 18px;margin-top:24px}
 .anmeld .wort.lang{color:var(--leise);font-size:14px;margin-bottom:16px}
 .anmeld .haken.hell.breit{align-self:auto;width:100%}
+.anmeld .haken.breit.weg1{margin-top:4px}
 .oder{display:flex;align-items:center;gap:12px;margin:14px 0 6px;font-size:13px;color:var(--leise)}
 .oder::before,.oder::after{content:"";flex:1;height:1.5px;background:var(--aus)}
 
