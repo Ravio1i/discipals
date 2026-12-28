@@ -33,3 +33,28 @@ test('der Stift an der Challenge ist nur mit dem Recht da und führt über Bearb
   assert.ok(!js.includes("'rund flach tonne'") && !css.includes('.rund.flach.tonne'), 'der Mülleimer an der Bühne ist weg');
   assert.match(css, /\.cname \.cstift\{[^}]*position:absolute/, 'der Stift hängt am Namen');
 });
+
+// Ohne Netz neu geöffnet landeten Angemeldete auf der Besucherseite, ein Tipp zeigte "Failed to fetch" und der vorab
+// gezeigte Stand blieb falsch stehen. Nach einem Foto lasen Angemeldete "Fotos gehen erst mit Anmeldung." (#51)
+test('ohne Netz bleibt der letzte Stand stehen, nur ein 401 macht zum Gast', () => {
+  const js = lies('app.js'), css = lies('app.css');
+  const ruf = js.slice(js.indexOf('async function ruf('), js.indexOf('async function lade('));
+  assert.match(ruf, /catch \(_\) \{ throw Object\.assign\(new Error\([^\n]*Kein Netz\. Nichts wurde geändert\.[^\n]*netz: true/, 'fetch ohne Netz wird ein deutscher Satz');
+  const lade = js.slice(js.indexOf('async function lade('), js.indexOf('const merke'));
+  assert.match(lade, /if \(e\.status === 401\) \{[^\n]*echt = false[^\n]*vergiss\(\); return; \}/, 'nur 401 macht zum Gast und löscht die Kopie');
+  assert.ok(!/!stand \|\| e\.status === 401/.test(js), 'ein Netzfehler beim Start macht nicht mehr zum Gast');
+  assert.match(lade, /localStorage\.setItem\(KOPIE/, 'der letzte Stand wird gemerkt');
+  assert.match(lade, /const k = stand \? null : kopie\(\);\n\s*if \(k\) \{[^\n]*echt = true; ohneNetz = k\.um/, 'ohne Netz kommt die Kopie mit ihrer Zeit');
+  assert.match(js, /vergiss\(\); stand = null; ich = null;/, 'Abmelden löscht die Kopie');
+  assert.match(js, /Kein Netz\. Stand von \$\{wann\(ohneNetz\)\}\./); assert.match(js, /'Nochmal versuchen'/);
+  assert.match(js, /addEventListener\('online', \(\) => \{ if \(ohneNetz\) lade\(\)\.then\(zeige\); \}\)/, 'kommt das Netz zurück, lädt die App neu');
+  assert.match(css, /\.netz\[hidden\]\{display:none\}/, 'die Zeile ist ohne Ausfall wirklich weg');
+});
+test('ein Tipp ohne Netz nimmt den vorab gezeigten Stand zurück, die Foto-Meldung sehen nur Gäste', () => {
+  const js = lies('app.js');
+  const tu = js.slice(js.indexOf('async function tu('), js.indexOf('let frisch'));
+  assert.match(tu, /const davor = echt \? structuredClone\(stand\) : null;/);
+  assert.match(tu, /catch \(e\) \{ meldung = e\.message; if \(echt\) \{ stand = davor; frisch = null; await lade\(\); \} \}/);
+  assert.match(js, /if \(!echt\) meldung = 'Fotos gehen erst mit Anmeldung\.'/);
+  assert.match(js, /Kein Netz\. Das Foto wurde nicht gesendet\./);
+});
