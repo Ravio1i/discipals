@@ -22,7 +22,12 @@ self.addEventListener('push', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(clients.matchAll({ type: 'window' }).then(f => f[0] ? f[0].focus() : clients.openWindow('/#heute')));
+  // Immer zu „Heute“: ein offenes Fenster bekommt Bescheid und kommt nach vorn, sonst geht eines auf
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(f => {
+    if (!f[0]) return clients.openWindow('/#heute');
+    f[0].postMessage({ geh: 'heute' });
+    return f[0].focus();
+  }));
 });
 // Erneuert der Browser das Abo, bekommt der Server die neue Adresse
 self.addEventListener('pushsubscriptionchange', e => e.waitUntil((async () => {

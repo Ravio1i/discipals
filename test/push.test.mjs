@@ -8,7 +8,9 @@ import { neueDb, person } from './d1.mjs';
 const ORT = 'https://dev.discipals.app', GERAET = n => `https://fcm.googleapis.com/fcm/send/${n}`;
 async function aufbau() {
   const db = neueDb(), gesendet = [], antwort = { status: 201 };
-  const env = { DB: db, HOLE: async (adresse, opt) => { gesendet.push({ adresse, opt }); return new Response(null, { status: antwort.status }); } };
+  // Mittag am heutigen Berliner Tag: die Nachtruhe (22 bis 7 Uhr) hat eigene Tests in ruhe.test.mjs
+  const mittag = () => { const b = t => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)); let t = Date.now(); while (b(t) !== '12') t += (+b(t) < 12 ? 1 : -1) * 36e5; return t; };
+  const env = { DB: db, UHR: mittag, HOLE: async (adresse, opt) => { gesendet.push({ adresse, opt }); return new Response(null, { status: antwort.status }); } };
   for (const [id, name] of [['lio', 'Lio'], ['mira', 'Mira'], ['ben', 'Ben'], ['fremd', 'Fremd']]) {
     await person(db, id, name);
     await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash(id), id, Date.now() + 6e4).run();

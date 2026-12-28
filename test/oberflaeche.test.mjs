@@ -82,3 +82,32 @@ test('das erste Foto je Gruppe sagt vorher, wer es sieht', () => {
   assert.match(auf, /localStorage\.setItem\(FOTO_GESAGT[^\n]*d\.close\(\); wahl\.click\(\);/, 'gemerkt je Gruppe, dann geht die Kamera auf');
   assert.ok(!/=> wahl\.click\(\)\);/.test(js.replace(auf, '')) && !/wahl \? wahl\.click\(\)/.test(js), 'kein Weg zur Kamera an der Frage vorbei');
 });
+
+test('Mitteilungen: drei Schalter im Profil, eine Frage unter dem Ring, ein Tipp führt zu Heute', () => {
+  const js = lies('app.js'), sw = lies('sw.js');
+  // Drei Arten, je ein Schalter, gespeichert am Konto
+  assert.match(js, /const PUSH_ARTEN = \[\['checkin', [^\]]+\], \['tease', [^\]]+\], \['evening', [^\]]+\]\];/);
+  assert.match(js, /ruf\('PUT', '\/api\/push\/settings', \{ \[art\]: k\.checked \}\)/);
+  // Die Frage kommt nur einmal, nur nach dem eigenen Abhaken und nur, solange das System noch nicht gefragt hat
+  const frage = js.slice(js.indexOf('function pushFrage('), js.indexOf('// Anmeldewege im Profil'));
+  assert.match(frage, /Notification\.permission !== 'default' \|\| !cs\.some\(c => c\.done && !c\.waiting\)\) return \[\];/);
+  assert.match(frage, /'Einschalten'/); assert.match(frage, /'Nicht jetzt'/);
+  assert.equal(frage.match(/merk\(\);/g).length, 2, 'beide Antworten merken sich, dass gefragt wurde');
+  // Die Frage des Systems löst allein pushAn aus, und das nur im Knopf
+  assert.equal(frage.match(/pushAn\(\)/g).length, 1);
+  assert.doesNotMatch(frage.slice(0, frage.indexOf("knopf('link', 'Einschalten'")), /requestPermission|pushAn\(/);
+  assert.equal(js.match(/\.\.\.pushFrage\(cs\)/g).length, 2, 'unter dem großen Ring und unter dem Tagesring');
+  // Tipp auf die Mitteilung: offenes Fenster springt zu Heute, sonst geht eines dort auf
+  assert.match(sw, /postMessage\(\{ geh: 'heute' \}\)/); assert.match(sw, /openWindow\('\/#heute'\)/);
+  assert.match(js, /e\.data\?\.geh === 'heute'/);
+});
+
+test('ein Wort je Sache: Serie statt Streak, Anstupsen statt Necken', () => {
+  const push = readFileSync(new URL('../src/push.js', import.meta.url), 'utf8');
+  // Kommentare dürfen erklären, in den Texten der App steht nur das eine Wort
+  for (const [name, text] of [['app.js', lies('app.js')], ['push.js', push]]) {
+    const ohne = text.split('\n').map(z => z.replace(/\/\/ .*$/, '')).join('\n');
+    assert.doesNotMatch(ohne, /Streak|Necken|geneckt|neckt\b/, name);
+  }
+  assert.match(lies('app.js'), /'Anstupsen erlaubt'/);
+});

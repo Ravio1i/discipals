@@ -38,7 +38,8 @@ async function koerper(req) {
 export async function api(req, env, ctx) {
   const url = new URL(req.url), { pathname } = url, m = req.method;
   // Push läuft nach der Antwort weiter, damit Abhaken nicht darauf wartet
-  const pushOpt = { hole: env.HOLE || fetch, absender: url.origin };
+  // UHR gibt es nur in Tests: so hängen sie nicht davon ab, ob gerade Nachtruhe ist
+  const pushOpt = { hole: env.HOLE || fetch, absender: url.origin, ...(env.UHR ? { jetzt: env.UHR() } : {}) };
   const danach = arbeit => { const p = arbeit().catch(e => console.error('Push:', e.message)); return ctx?.waitUntil ? ctx.waitUntil(p) : p; };
   if (pathname === '/api/health' && m === 'GET') {
     let db = false;
@@ -103,6 +104,10 @@ export async function api(req, env, ctx) {
   if ((t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/tease$/)) && m === 'POST') return json(await push.stupse(db, ich, t[1], await koerper(req), pushOpt));
   if (pathname === '/api/push/key' && m === 'GET') return json(await push.oeffentlich(db));
   if (pathname === '/api/push/next' && m === 'GET') return json(await push.abholen(db, ich));
+  if (pathname === '/api/push/settings') {
+    if (m === 'GET') return json(await push.schalter(db, ich));
+    if (m === 'PUT') return json(await push.stelle(db, ich, await koerper(req)));
+  }
   if (pathname === '/api/push/subscribe') {
     if (m === 'POST') return json(await push.abonniere(db, ich, await koerper(req)));
     if (m === 'DELETE') return json(await push.kuendige(db, ich, await koerper(req)));
@@ -212,9 +217,11 @@ export async function api(req, env, ctx) {
 }
 
 export default {
-  // Stündlich: Erinnerung am Abend für alle, die noch fehlen
+  // Stündlich: Erinnerung am Abend für alle, die noch fehlen, und am Morgen das, was über Nacht gewartet hat
   async scheduled(_ereignis, env, ctx) {
-    ctx.waitUntil(push.abend(env.DB, { hole: env.HOLE || fetch, absender: env.APP_ORIGIN || 'https://discipals.app' }).catch(e => console.error('Abend:', e.message)));
+    const opt = { hole: env.HOLE || fetch, absender: env.APP_ORIGIN || 'https://discipals.app' };
+    ctx.waitUntil(push.abend(env.DB, opt).catch(e => console.error('Abend:', e.message)));
+    ctx.waitUntil(push.morgens(env.DB, opt).catch(e => console.error('Morgen:', e.message)));
   },
   async fetch(req, env, ctx) {
     try { return await api(req, env, ctx); }
