@@ -189,7 +189,10 @@ test('am Handy sind alle Ringe kleiner, der Haken bleibt gut zu treffen', () => 
 test('die Einladung zeigt Gruppe, Leute, Challenge und die Regel, ein alter Link sagt es', () => {
   const js = lies('app.js');
   const bild = js.slice(js.indexOf('function einladungBild('), js.indexOf('// Wer über einen Einladungslink kommt'));
-  assert.match(js, /ruf\('GET', '\/api\/invite\/' \+ code\)/, 'die Vorschau kommt ohne Anmeldung');
+  assert.match(js, /ruf\('POST', '\/api\/invite', \{ code \}\)/, 'die Vorschau kommt ohne Anmeldung, der Code steht nicht in der Adresse');
+  assert.doesNotMatch(js, /\/api\/invite\/'/);
+  assert.match(js, /e\.code === 'invite_not_found' \? \{ weg: true \} : null/, 'nur diese Antwort heißt abgelaufen');
+  assert.match(js, /Date\.now\(\) - da\.um > SCHAU_MS/, 'beim nächsten Öffnen wird neu gefragt');
   assert.match(bild, /el\('div', 'name', v\.name\)/);
   assert.match(bild, /v\.members === 1 \? '1 Person' : `\$\{v\.members\} Leute`/);
   assert.match(bild, /`„\$\{c\.title\}“, Tag \$\{c\.day\} von \$\{c\.days\}`/);
@@ -197,5 +200,5 @@ test('die Einladung zeigt Gruppe, Leute, Challenge und die Regel, ein alter Link
   assert.match(bild, /r\.classList\.add\('mini'/, 'der Ring ist klein');
   assert.match(js, /v\?\.weg \? 'Dieser Einladungslink gilt nicht mehr\. Lass dir einen neuen schicken\.'/);
   assert.match(js, /if \(v\?\.weg\) \{ teile\.push\(kasten\); return void setze\(\.\.\.teile\); \}/, 'ohne Knopf zum Anmelden oder Beitreten');
-  assert.match(lies('datenschutz/index.html'), /sieht schon vor der Anmeldung ihren Namen, die Zahl der Mitglieder und den Titel der laufenden Challenge, aber keine Namen von Personen/);
+  assert.match(lies('datenschutz/index.html'), /sieht schon vor der Anmeldung den Namen der Gruppe, die Zahl der Mitglieder und den Titel der laufenden Challenge, so wie die Gruppe beides geschrieben hat, aber nie, wer Mitglied ist/);
 });

@@ -49,7 +49,7 @@ async function ruf(methode, pfad, body) {
   try { r = await fetch(pfad, { method: methode, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
   catch (_) { throw Object.assign(new Error(methode === 'GET' ? 'Kein Netz.' : 'Kein Netz. Nichts wurde geändert.'), { netz: true }); }
   const o = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status, code: o.error?.code });
   return o;
 }
 // Der letzte Stand bleibt als Kopie auf dem Gerät, damit die App ohne Netz nicht wie abgemeldet aussieht.
@@ -720,15 +720,23 @@ function frageLoeschen(c) {
 }
 
 // Vorschau der Einladung: Wer den Link hat, sieht vor dem Anmelden, welche Gruppe es ist und was dort läuft.
-// Der Server gibt dafür nie Namen von Personen heraus. Ohne Netz bleibt es beim Satz ohne Vorschau.
-const schau = new Map();
+// Der Server gibt dafür nie Mitglieder heraus. Ohne Netz bleibt es beim Satz ohne Vorschau.
+// Der Code geht im Körper der Anfrage, nicht in der Adresse. Eine Antwort gilt kurz und wird beim nächsten Öffnen
+// neu geholt: Ein ersetzter Link soll nicht weiter wie gültig aussehen. Solange zeigt die Seite den alten Stand.
+const schau = new Map(), schauHolt = new Set(), SCHAU_MS = 30000;
 function vorschau(code) {
-  if (!schau.has(code)) {
-    schau.set(code, null);
-    ruf('GET', '/api/invite/' + code).then(v => schau.set(code, v), e => { if (e.status === 404) schau.set(code, { weg: true }); else schau.delete(code); return e.status === 404; })
-      .then(neu => { if (neu !== false && location.hash.toLowerCase() === '#join=' + code.toLowerCase()) zeige(); });
+  const da = schau.get(code);
+  if ((!da || Date.now() - da.um > SCHAU_MS) && !schauHolt.has(code)) {
+    schauHolt.add(code);
+    // „Gilt nicht mehr“ heißt nur die Antwort des Servers zu genau diesem Code, kein anderes 404
+    ruf('POST', '/api/invite', { code }).then(v => v, e => e.code === 'invite_not_found' ? { weg: true } : null).then(v => {
+      schauHolt.delete(code);
+      const vorher = JSON.stringify(da?.v ?? null);
+      if (v) schau.set(code, { v, um: Date.now() });
+      if (v && JSON.stringify(v) !== vorher && location.hash.toLowerCase() === '#join=' + code.toLowerCase()) zeige();
+    });
   }
-  return schau.get(code);
+  return da?.v ?? null;
 }
 function einladungBild(v) {
   if (v.weg) return [];

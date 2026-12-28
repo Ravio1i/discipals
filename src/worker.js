@@ -39,6 +39,7 @@ export async function api(req, env, ctx) {
   const url = new URL(req.url), { pathname } = url, m = req.method;
   // Push läuft nach der Antwort weiter, damit Abhaken nicht darauf wartet
   // UHR gibt es nur in Tests: so hängen sie nicht davon ab, ob gerade Nachtruhe ist
+  const jetzt = env.UHR ? env.UHR() : Date.now();
   const pushOpt = { hole: env.HOLE || fetch, absender: url.origin, ...(env.UHR ? { jetzt: env.UHR() } : {}) };
   const danach = arbeit => { const p = arbeit().catch(e => console.error('Push:', e.message)); return ctx?.waitUntil ? ctx.waitUntil(p) : p; };
   if (pathname === '/api/health' && m === 'GET') {
@@ -48,8 +49,11 @@ export async function api(req, env, ctx) {
   }
   if (pathname === '/api/pool' && m === 'GET') return json({ pool: POOL, topics: THEMEN });
   // Die Vorschau einer Einladung sieht, wer den Link hat, schon vor der Anmeldung: nur Gruppe, Zahl der Leute und Challenge (ADR-0016)
-  let v;
-  if ((v = pathname.match(/^\/api\/invite\/([a-z0-9]{4,20})$/i)) && m === 'GET') return json(await einladung(env.DB, v[1], env.UHR ? env.UHR() : Date.now()));
+  // Der Code kommt im Körper, nie in der Adresse: Adressen stehen in den Protokollen von Cloudflare, Körper nicht.
+  if (pathname === '/api/invite' && m === 'POST') {
+    if (req.headers.get('origin') !== url.origin) return fehler(403, 'origin_forbidden', 'Das geht nur aus der App.');
+    return json(await einladung(env.DB, (await koerper(req))?.code, jetzt));
+  }
 
   // Anmeldung über Google und Apple. Der Rückruf von Apple ist ein POST von dessen Seite, ihn schützt der Zustands-Keks.
   let o;
@@ -162,11 +166,11 @@ export async function api(req, env, ctx) {
   if ((t = pathname.match(/^\/api\/suggestions\/([\w-]{1,40})\/vote$/)) && (m === 'PUT' || m === 'DELETE')) return json(await stimme(db, ich, t[1], m === 'PUT'));
   if ((t = pathname.match(/^\/api\/suggestions\/([\w-]{1,40})\/start$/)) && m === 'POST') return json(await nimmAn(db, ich, t[1]), 201);
   if ((t = pathname.match(/^\/api\/suggestions\/([\w-]{1,40})$/)) && m === 'DELETE') return json(await verwirf(db, ich, t[1]));
-  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req)), 201);
+  if ((t = pathname.match(/^\/api\/groups\/([\w-]{1,40})\/challenges$/)) && m === 'POST') return json(await starteChallenge(db, ich, t[1], await koerper(req), jetzt), 201);
   if (t = pathname.match(/^\/api\/challenges\/([\w-]{1,40})\/checkin$/)) {
     // Fotos kommen nur über /photo dazu, nie als Schlüssel vom Gerät
     if (m === 'PUT') {
-      const { note, slip } = await koerper(req), r = await hakeAb(db, ich, t[1], { note, slip });
+      const { note, slip } = await koerper(req), r = await hakeAb(db, ich, t[1], { note, slip }, jetzt);
       if (r.first && !r.slip) await danach(() => push.nachAbhaken(db, ich, t[1], pushOpt));
       return json(r);
     }
