@@ -1123,7 +1123,10 @@ function anmeldung() {
     if (laeuft) return; laeuft = true; b.disabled = true; sag('');
     try {
       if (vorgang) { gesendet = ziffern(feld.value); await ruf('POST', '/api/auth/email/verify', { challenge: vorgang.challenge, code: gesendet }); vorgang = null; return await drin(); }
-      mailAdresse = feld.value.trim(); vorgang = { email: mailAdresse, ...await ruf('POST', '/api/auth/email/start', { email: feld.value }) };
+      const adresse = feld.value.trim(), antwort = await ruf('POST', '/api/auth/email/start', { email: feld.value });
+      // Wer die Seite inzwischen verlassen hat: Die späte Antwort gehört zu keinem Schritt mehr
+      if (!form.isConnected) return;
+      mailAdresse = adresse; vorgang = { email: adresse, ...antwort };
       zeige();
     } catch (x) {
       sag(x.message); b.disabled = false; laeuft = false;

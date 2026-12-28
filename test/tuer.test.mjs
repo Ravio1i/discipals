@@ -51,6 +51,8 @@ test('Ein eingefügter Code mit Strichen passt ins Feld, und unterwegs führt ke
   assert.match(tuer, /feld\.maxLength = 12/);
   assert.match(tuer, /'Andere Adresse', null, \(\) => \{ if \(laeuft\) return;/);
   assert.match(tuer, /'Zurück', null, \(\) => \{ if \(laeuft\) return;/);
+  // Auch über „Zurück zur Startseite“ darf eine späte Antwort keinen neueren Vorgang ersetzen
+  assert.match(tuer, /antwort = await ruf\('POST', '\/api\/auth\/email\/start'[^\n]*\n[^\n]*\n\s*if \(!form\.isConnected\) return;\n\s*mailAdresse = adresse; vorgang = \{ email: adresse, \.\.\.antwort \};/);
 });
 
 test('Ein Wort: Passkey, an der Tür und im Profil', () => {
