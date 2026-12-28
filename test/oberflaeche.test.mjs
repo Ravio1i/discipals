@@ -181,7 +181,7 @@ test('Dialoge im Profil: späte Antworten öffnen nichts mehr und überschreiben
 // Luka am iPhone: „Die Kreise sind alle zu groß.“ Am Handy sind sie kleiner, der Haken bleibt aber groß genug für den Daumen
 test('am Handy sind alle Ringe kleiner, der Haken bleibt gut zu treffen', () => {
   const css = lies('app.css'), handy = css.slice(css.indexOf('@media (max-width:859px){'), css.indexOf('/* Bewegung nur, wenn sie erwünscht ist.'));
-  const breite = regel => Number(handy.match(new RegExp(regel.replace(/[.()]/g, '\\$&') + '\\{width:(\\d+)px'))?.[1]);
+  const breite = regel => parseInt(handy.split(regel + '{width:')[1], 10);
   for (const ring of ['.ring:not(.mini):not(.schau)', '.ring.pring:not(.mini):not(.schau)', '.tagesring']) assert.ok(breite(ring) <= 220, ring);
   assert.ok(breite('.abhak') >= 48, 'Haken');
 });
