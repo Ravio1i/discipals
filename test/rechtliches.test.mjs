@@ -25,7 +25,9 @@ test('die Datenschutzerklärung nennt jeden Dienst, den der Code anspricht, und 
   const d = lies('public/datenschutz/index.html');
   const fremd = new Set();
   for (const name of readdirSync(join(wurzel, 'src'))) for (const m of lies(`src/${name}`).matchAll(/https:\/\/([a-z0-9.-]+)/g)) fremd.add(m[1]);
-  const dienst = host => host.endsWith('scaleway.com') ? 'Scaleway' : /google(apis)?\.com$/.test(host) ? 'Google' : host.endsWith('apple.com') ? 'Apple' : host.endsWith('discipals.app') ? null : host;
+  // Ganze Namen, nicht nur ihr Ende: Ein neuer Host fällt hier auf und muss zugeordnet werden
+  const BEKANNT = { 'api.scaleway.com': 'Scaleway', 'accounts.google.com': 'Google', 'oauth2.googleapis.com': 'Google', 'www.googleapis.com': 'Google', 'appleid.apple.com': 'Apple', 'discipals.app': null };
+  const dienst = host => host in BEKANNT ? BEKANNT[host] : host;
   const dienste = [...new Set([...fremd].map(dienst).filter(Boolean))];
   assert.deepEqual(dienste.sort(), ['Apple', 'Google', 'Scaleway'], 'Ein neuer Dienst im Code gehört in public/datenschutz/index.html und in diese Liste');
   for (const name of [...dienste, 'Cloudflare', 'Mozilla', 'Microsoft']) assert.ok(d.includes(name), name);
