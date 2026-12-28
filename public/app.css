@@ -452,6 +452,29 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .fuss .lang{margin-left:auto;margin-right:auto}
 }
 
+/* Am Handy sind die Ringe kleiner (Luka: „alle zu groß“). Der Haken bleibt mit 56 px gut zu treffen, die Startseite behält ihren großen Ring. */
+@media (max-width:859px){
+  .ring:not(.mini):not(.schau){width:216px;height:216px;--b:8px;--h:20px;--r:-97px}
+  .ring.viele:not(.mini):not(.schau){--b:5px;--h:17px}
+  .ring.kurz:not(.mini):not(.schau){--b:12px;--h:22px;--r:-96px}
+  .ring:not(.schau)>.mitte{inset:28px;grid-template-rows:1fr 56px 1fr}
+  .ring:not(.schau)>.mitte .zahl{font-size:32px;margin-bottom:5px;max-width:120px}
+  .ring:not(.schau)>.mitte .worum{font-size:11px;line-height:1.25;margin-top:4px;max-width:116px}
+  .abhak{width:56px;height:56px}
+  .abhak svg{width:27px;height:27px}
+  .jubel::after{inset:46px}
+  .ring.pring:not(.mini):not(.schau){width:168px;height:168px;--b:7px;--h:17px;--r:-75px}
+  .pmitte{inset:28px}
+  .pzahl{font-size:44px}
+  .ptext{font-size:12px;margin-top:4px}
+  .tagesring{width:148px;height:148px}
+  .tzahl{font-size:40px}
+  .tzahl i{font-size:19px}
+  .twort{font-size:12px}
+  .tfertig{width:44px;height:44px;margin-bottom:2px}
+  .tfertig svg{width:25px;height:25px}
+}
+
 /* Bewegung nur, wenn sie erwünscht ist. Ohne sie steht alles an seinem Platz. */
 @media (prefers-reduced-motion:no-preference){
   .wechsel>*{animation:rein .2s ease-out}
