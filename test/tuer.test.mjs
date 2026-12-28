@@ -63,3 +63,28 @@ test('Ein Wort: Passkey, an der Tür und im Profil', () => {
 test('Die Datenschutzerklärung nennt, was sich das Gerät zum Passkey merkt', () => {
   assert.match(readFileSync(new URL('../public/datenschutz/index.html', import.meta.url), 'utf8'), /auf diesem Gerät schon mit einem Passkey angemeldet/);
 });
+
+// Die Tür in einem kleinen Nachbau der Seite: zwei Formulare nacheinander, die Antworten kommen verkehrt herum
+test('Eine späte Antwort für eine verlassene Adresse ersetzt den neueren Vorgang nicht', async () => {
+  const gebaut = [], offen = [];
+  const el = () => { const e = { isConnected: true, an: {}, setAttribute() {}, append() {}, focus() {}, addEventListener(n, f) { this.an[n] = f; } }; gebaut.push(e); return e; };
+  const ruf = (methode, pfad, body) => new Promise(fertig => offen.push({ body, fertig }));
+  const seite = new Function('el', 'ruf', `
+    let vorgang = null, wege = null, stand = null, mailAuf = true, mailAdresse = '', gezeigt = 0;
+    const knopf = (klasse, text, bild, tun) => ({ text, tun }), zeige = () => { gezeigt++; }, lade = async () => {}, rueckkehr = () => '';
+    const kannPasskey = () => false, kenntPasskey = () => false, location = { hash: '' }, setTimeout = () => {};
+    ${stueck('const ziffern =', 'async function passkeyAnmelden')}
+    ${tuer}
+    return { anmeldung, stand: () => ({ vorgang, mailAdresse, gezeigt }) };`)(el, ruf);
+  // Je Formular legt die Tür zuerst das Formular und dann das Feld an
+  const neu = () => { const ab = gebaut.length, form = seite.anmeldung(); return { form, feld: gebaut[ab + 1] }; };
+  const sende = (f, adresse) => { f.feld.value = adresse; f.form.an.submit({ preventDefault() {} }); };
+  const erstes = neu(); sende(erstes, 'a@example.com');
+  // „Zurück zur Startseite“ und wieder zur Anmeldung: Das erste Formular ist weg, ein neues steht da
+  erstes.form.isConnected = false;
+  const zweites = neu(); sende(zweites, 'b@example.com');
+  assert.deepEqual(offen.map(r => r.body.email), ['a@example.com', 'b@example.com']);
+  offen[1].fertig({ challenge: 'B' }); await new Promise(setImmediate);
+  offen[0].fertig({ challenge: 'A' }); await new Promise(setImmediate);
+  assert.deepEqual(seite.stand(), { vorgang: { email: 'b@example.com', challenge: 'B' }, mailAdresse: 'b@example.com', gezeigt: 1 });
+});
