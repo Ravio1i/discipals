@@ -38,17 +38,36 @@ function knopf(klasse, text, bild, tun) {
 const uhr = t => typeof t === 'number' ? new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : t || '';
 
 async function ruf(methode, pfad, body) {
-  const r = await fetch(pfad, { method: methode, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  let r;
+  // Ohne Netz wirft fetch einen englischen Satz des Browsers. Hier steht stattdessen, was Sache ist.
+  try { r = await fetch(pfad, { method: methode, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
+  catch (_) { throw Object.assign(new Error(methode === 'GET' ? 'Kein Netz.' : 'Kein Netz. Nichts wurde geändert.'), { netz: true }); }
   const o = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status });
   return o;
+}
+// Der letzte Stand bleibt als Kopie auf dem Gerät, damit die App ohne Netz nicht wie abgemeldet aussieht.
+// Abmelden und ein Nein des Servers (401) löschen die Kopie.
+const KOPIE = 'stand';
+let geladen = 0, ohneNetz = 0;
+function vergiss() { try { localStorage.removeItem(KOPIE); } catch (_) {} }
+function kopie() {
+  try { const k = JSON.parse(localStorage.getItem(KOPIE)); return k && k.stand && Array.isArray(k.stand.challenges) && typeof k.um === 'number' ? k : null; } catch (_) { return null; }
 }
 async function lade() {
   // Was sich nie ändert (Pool, eigener Name), wird nur einmal geholt, und alles gleichzeitig statt nacheinander
   try {
     const [s, p, i] = await Promise.all([ruf('GET', '/api/today'), pool.length ? null : ruf('GET', '/api/pool').catch(() => null), ich ? null : ruf('GET', '/api/me').catch(() => null)]);
-    stand = s; echt = true; if (p) { pool = p.pool; themen = p.topics || []; } if (s.me || i) ich = s.me || i;
-  } catch (e) { if (!stand || e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; } }
+    stand = s; echt = true; geladen = Date.now(); ohneNetz = 0; if (p) { pool = p.pool; themen = p.topics || []; } if (s.me || i) ich = s.me || i;
+    try { localStorage.setItem(KOPIE, JSON.stringify({ um: geladen, stand, ich })); } catch (_) {}
+  } catch (e) {
+    // Nur ein Nein des Servers macht zum Gast. Fehlt bloß das Netz, bleibt der letzte Stand stehen.
+    if (e.status === 401) { stand = structuredClone(LEER); echt = false; ich = null; ohneNetz = 0; vergiss(); return; }
+    if (stand && echt) { ohneNetz = geladen || ohneNetz || Date.now(); return; }
+    const k = stand ? null : kopie();
+    if (k) { stand = k.stand; ich = k.ich || null; echt = true; ohneNetz = k.um; }
+    else if (!stand) { stand = structuredClone(LEER); echt = false; ich = null; }
+  }
 }
 // Schon Geladenes wird sofort gezeigt. Ist es älter als ein paar Sekunden, kommt dahinter der neue Stand, und nur wenn er anders ist, baut sich die Seite neu.
 const merke = new Map();
@@ -68,9 +87,11 @@ async function tu(aendern, probe) {
   // Verglichen wird ohne Uhrzeiten und ohne Reihenfolge: Rutscht Erledigtes beim Server nur nach hinten, bleibt die Seite stehen
   const bild = () => JSON.stringify({ ...stand, challenges: [...stand.challenges].sort((a, b) => a.id < b.id ? -1 : 1) }, (k, v) => k === 'at' ? undefined : v);
   let vorab = null;
+  // Schlägt die Anfrage fehl und auch das Nachladen, muss der vorab gezeigte Stand wieder weg
+  const davor = echt ? structuredClone(stand) : null;
   if (echt && probe) { probe(); vorab = bild(); zeige(); }
   try { if (echt) { await aendern(); veraltet(); await lade(); } else probe?.(); }
-  catch (e) { meldung = e.message; if (echt) await lade(); }
+  catch (e) { meldung = e.message; if (echt) { stand = davor; frisch = null; await lade(); } }
   // Stimmt der echte Stand mit dem überein, was schon zu sehen ist, bleibt die Seite stehen
   if (vorab === null || meldung || bild() !== vorab) zeige();
 }
@@ -105,9 +126,12 @@ async function verkleinere(datei, max = 1280, quadrat = false) {
 function fotoWahl(c) {
   const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.capture = 'environment'; wahl.hidden = true;
   wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
-    const r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: await verkleinere(wahl.files[0]) });
+    const bild = await verkleinere(wahl.files[0]);
+    let r;
+    try { r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: bild }); }
+    catch (_) { throw new Error('Kein Netz. Das Foto wurde nicht gesendet.'); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Foto kam nicht an.');
-  }, () => { meldung = 'Fotos gehen erst mit Anmeldung.'; }));
+  }, () => { if (!echt) meldung = 'Fotos gehen erst mit Anmeldung.'; }));
   return wahl;
 }
 function fotoKnopf(c, klasse, text) {
@@ -1143,7 +1167,7 @@ async function profil() {
   const [dl, dunkel] = schalter('Dunkles Design', document.documentElement.dataset.thema === 'dunkel'); dl.classList.add('reihe');
   dunkel.addEventListener('change', () => document.getElementById('thema').click());
   liste.append(dl);
-  liste.append(reihe('Abmelden', 'Nur auf diesem Gerät.', knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
+  liste.append(reihe('Abmelden', 'Nur auf diesem Gerät.', knopf('link', 'Abmelden', null, async () => { await ruf('POST', '/api/auth/logout', {}).catch(() => {}); vergiss(); stand = null; ich = null; await lade(); location.hash = ''; zeige(); })));
   teile.push(liste);
   if (location.hash === '#profil' && meins === zeigNr) setze(...teile);
 }
@@ -1311,12 +1335,22 @@ addEventListener('keydown', ev => {
   if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
   ev.preventDefault(); insp.i += ev.key === 'ArrowRight' ? 1 : -1; insp.von = ev.key === 'ArrowRight' ? 1 : -1; bewege(); zeige();
 });
+const wann = t => (new Date(t).toDateString() === new Date().toDateString() ? '' : new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) + ', ') + uhr(t);
+// Zeile über der Seite, solange ein Stand aus der Zeit vor dem Netzausfall zu sehen ist
+const netz = el('p', 'netz'); netz.setAttribute('role', 'status'); netz.hidden = true; seite.before(netz);
+function netzZeile() {
+  netz.hidden = !(echt && ohneNetz);
+  if (netz.hidden) return;
+  netz.replaceChildren(el('span', null, `Kein Netz. Stand von ${wann(ohneNetz)}.`), knopf('link', 'Nochmal versuchen', null, () => lade().then(zeige)));
+}
+addEventListener('online', () => { if (ohneNetz) lade().then(zeige); });
 const SEITEN = { heute, gruppen, inspiration, profil };
 let zeigNr = 0;
 function zeige() {
   zeigNr++;
   clearInterval(takt);
   document.body.classList.toggle('gast', !echt);
+  netzZeile();
   kontoKnopf();
   if (!echt) return /^#join=/i.test(location.hash) ? heute() : /^#(anmelden|profil)$/.test(location.hash) ? anmelden() : willkommen();
   const gemerkt = sessionStorage.getItem(MERK);
