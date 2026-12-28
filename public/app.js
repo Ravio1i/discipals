@@ -1084,7 +1084,7 @@ function anmeldung() {
     // Wer den Dialog schließt, hat nichts falsch gemacht: keine Meldung
     try { await passkeyAnmelden(); await drin(); } catch (x) { if (x.name !== 'NotAllowedError') sag(x.message); }
   };
-  const { gross, klein } = tuerWege(wege, kannPasskey(), kenntPasskey()), nurMail = gross.length === 1;
+  const { gross, klein } = tuerWege(wege, kannPasskey(), kenntPasskey()), nurMail = !gross.some(n => n === 'apple' || n === 'google');
   const zurueck = rueckkehr();
   if (!vorgang && !mailAuf && !nurMail) {
     // Zuerst stehen nur Knöpfe da. Das Feld für die Adresse kommt erst nach dem Tipp auf die E-Mail
@@ -1101,21 +1101,24 @@ function anmeldung() {
   }
   if (vorgang) {
     label.textContent = `Code aus der Mail an ${vorgang.email}`; b.textContent = 'Anmelden';
-    feld.type = 'text'; feld.inputMode = 'numeric'; feld.autocomplete = 'one-time-code'; feld.maxLength = 7; feld.placeholder = '6 Ziffern'; feld.value = vorgang.devCode || '';
+    feld.type = 'text'; feld.inputMode = 'numeric'; feld.autocomplete = 'one-time-code'; feld.maxLength = 12; feld.placeholder = '6 Ziffern'; feld.value = vorgang.devCode || '';
     form.append(el('h1', '', 'Schau in deine Mails'), el('p', 'wort lang', 'Wir haben dir sechs Ziffern geschickt. Sie gelten ein paar Minuten.'));
   } else {
     label.textContent = 'E-Mail-Adresse'; b.textContent = 'Code schicken';
     feld.type = 'email'; feld.autocomplete = 'email'; feld.autocapitalize = 'none'; feld.spellcheck = false; feld.enterKeyHint = 'send'; feld.placeholder = 'du@beispiel.de'; feld.value = mailAdresse;
     form.append(el('h1', '', 'Anmelden'), el('p', 'wort lang', 'Wir schicken dir einen Code per Mail. Ein Passwort brauchst du nicht.'));
   }
+  // Ohne Apple und Google steht das Feld gleich da. Kennt das Gerät einen Passkey, steht er groß darüber
+  if (nurMail && !vorgang && gross.includes('passkey')) form.append(knopf('haken breit weg1', 'Mit Passkey anmelden', null, mitPasskey));
   form.append(label, feld, b, fehler);
+  // Solange eine Anfrage unterwegs ist, führt kein Link aus dem Schritt: Ihre Antwort träfe sonst auf einen anderen Stand
+  let laeuft = false, gesendet = '';
   if (zurueck) sag(zurueck);
-  if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { vorgang = null; mailAuf = true; zeige(); }));
-  else if (!nurMail) form.append(knopf('link', 'Zurück', null, () => { mailAuf = false; mailAdresse = feld.value.trim(); zeige(); }));
+  if (vorgang) form.append(knopf('link', 'Andere Adresse', null, () => { if (laeuft) return; vorgang = null; mailAuf = true; zeige(); }));
+  else if (!nurMail) form.append(knopf('link', 'Zurück', null, () => { if (laeuft) return; mailAuf = false; mailAdresse = feld.value.trim(); zeige(); }));
   else if (klein.length) form.append(knopf('link', 'Mit Passkey anmelden', null, mitPasskey));
   // Der Fokus liegt im Feld, sobald es erscheint. Auf der Startseite ohne Tipp nicht, dort ginge sonst gleich die Tastatur auf
   if (vorgang || mailAuf) setTimeout(() => { if (feld.isConnected) feld.focus(); }, 0);
-  let laeuft = false, gesendet = '';
   const ab = async () => {
     if (laeuft) return; laeuft = true; b.disabled = true; sag('');
     try {

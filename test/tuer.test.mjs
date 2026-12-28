@@ -42,6 +42,17 @@ test('Die Tür: erst Knöpfe, dann das Feld mit Fokus, der Code geht mit der sec
   assert.match(tuer, /if \(x\.name !== 'NotAllowedError'\) sag\(x\.message\)/, 'Abbruch ohne Meldung');
 });
 
+test('Ohne Apple und Google steht das Feld gleich da, ein bekannter Passkey groß darüber', () => {
+  assert.match(tuer, /nurMail = !gross\.some\(n => n === 'apple' \|\| n === 'google'\)/);
+  assert.match(tuer, /if \(nurMail && !vorgang && gross\.includes\('passkey'\)\) form\.append\(knopf\('haken breit weg1', 'Mit Passkey anmelden'/);
+});
+
+test('Ein eingefügter Code mit Strichen passt ins Feld, und unterwegs führt kein Link aus dem Schritt', () => {
+  assert.match(tuer, /feld\.maxLength = 12/);
+  assert.match(tuer, /'Andere Adresse', null, \(\) => \{ if \(laeuft\) return;/);
+  assert.match(tuer, /'Zurück', null, \(\) => \{ if \(laeuft\) return;/);
+});
+
 test('Ein Wort: Passkey, an der Tür und im Profil', () => {
   assert.ok(!/Mit Fingerabdruck|'Fingerabdruck oder Gesicht/.test(app));
   assert.match(app, /'Mit Passkey anmelden'/); assert.match(app, /'Passkey ist an' : 'Passkey'/);
