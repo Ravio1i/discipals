@@ -719,6 +719,25 @@ function frageLoeschen(c) {
   male(); document.body.append(d); d.showModal();
 }
 
+// Vorschau der Einladung: Wer den Link hat, sieht vor dem Anmelden, welche Gruppe es ist und was dort läuft.
+// Der Server gibt dafür nie Namen von Personen heraus. Ohne Netz bleibt es beim Satz ohne Vorschau.
+const schau = new Map();
+function vorschau(code) {
+  if (!schau.has(code)) {
+    schau.set(code, null);
+    ruf('GET', '/api/invite/' + code).then(v => schau.set(code, v), e => { if (e.status === 404) schau.set(code, { weg: true }); else schau.delete(code); return e.status === 404; })
+      .then(neu => { if (neu !== false && location.hash.toLowerCase() === '#join=' + code.toLowerCase()) zeige(); });
+  }
+  return schau.get(code);
+}
+function einladungBild(v) {
+  if (v.weg) return [];
+  const c = v.challenge, zeile = el('div', 'einl'), text = el('div', 'einltext');
+  if (c) { const r = ring({ id: c.title, days: c.days, day: c.day, color: c.color }, { days: '1'.repeat(c.day - 1) }); r.classList.add('mini', farbe({ id: c.title, color: c.color })); zeile.append(r); }
+  text.append(el('div', 'name', v.name), el('div', 'wort', [v.members === 1 ? '1 Person' : `${v.members} Leute`, c ? `„${c.title}“, Tag ${c.day} von ${c.days}` : 'gerade läuft keine Challenge'].join(' · ')));
+  zeile.append(text);
+  return [zeile, el('p', 'einlregel', 'Jeden Tag ein Punkt, wer fehlt, hat ein Loch.')];
+}
 // Wer über einen Einladungslink kommt und sich erst anmelden muss, landet danach wieder bei der Einladung
 const MERK = 'einladung';
 function heute() {
@@ -729,7 +748,9 @@ function heute() {
   const hinweise = echt && cs.length ? stand.groups.map(g => ausblick(g, g.plan.length > 0)).filter(Boolean) : [];
   if (beitritt) {
     const kasten = el('div', 'leer');
-    kasten.append(el('h1', '', 'Du bist eingeladen'), el('div', '', echt ? 'Tritt der Gruppe bei und mach mit.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
+    const v = vorschau(beitritt);
+    kasten.append(el('h1', '', 'Du bist eingeladen'), ...(v ? einladungBild(v) : []), el('div', '', v?.weg ? 'Dieser Einladungslink gilt nicht mehr. Lass dir einen neuen schicken.' : echt ? 'Tritt der Gruppe bei und mach mit.' : v ? 'Melde dich kurz an, danach bist du direkt in der Gruppe.' : 'Deine Leute warten schon. Melde dich kurz an, danach bist du direkt in der Gruppe.'));
+    if (v?.weg) { teile.push(kasten); return void setze(...teile); }
     if (!echt) { sessionStorage.setItem(MERK, beitritt); const a = el('a', 'haken schmal', 'Anmelden und beitreten'); a.href = '#anmelden'; kasten.append(a); }
     if (echt) {
       const eigen = stand.groups.length ? null : nameFeld(kasten);

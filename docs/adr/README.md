@@ -19,3 +19,4 @@ Short, one page per decision. The ADRs themselves are in German. New ADR: copy `
 | [0013](0013-anmeldewege-verbinden.md) | The same confirmed address always leads to the same account | Proposed | [#14](https://github.com/trashures/discipals/issues/14) |
 | [0014](0014-coderabbit-prueft-pull-requests.md) | CodeRabbit comments on pull requests but decides nothing | Accepted |  |
 | [0015](0015-konto-loeschen.md) | Deleting an account removes all of the person's entries and photos | Proposed | [#11](https://github.com/trashures/discipals/issues/11) |
+| [0016](0016-vorschau-der-einladung.md) | The invitation link shows the group before sign-in, but no person | Proposed | [#54](https://github.com/trashures/discipals/issues/54) |

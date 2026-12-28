@@ -250,6 +250,11 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .rkarte .name{font-size:17px;font-weight:700;letter-spacing:-.02em}
 .rkarte .wort{color:var(--leise)}
 .ring.mini{width:72px;height:72px;margin:0;--b:3px;--h:9px;--r:-31px}
+.einl{display:flex;align-items:center;gap:14px;margin:10px 0 12px}
+.einltext{flex:1;min-width:0}
+.einl .name{font-size:17px;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}
+.einl .wort{color:var(--leise);overflow-wrap:anywhere}
+.einlregel{margin:0 0 10px;font-weight:600}
 .titel.abstand{margin-top:28px}
 
 /* Neue Challenge in Schritten, Löschen, Anti-Challenge */

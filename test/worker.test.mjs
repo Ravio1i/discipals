@@ -222,3 +222,30 @@ test('eine Challenge lässt sich über die Adresse ändern, ein Fremder kommt ni
   assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Meins' }, keks: 'f' })), [404, 'challenge_not_found']);
   assert.equal((await ruf('PUT', `/api/challenges/${c.id}`, { body: { title: 'Meins' }, keks: null })).status, 401);
 });
+
+test('die Vorschau einer Einladung geht ohne Anmeldung und nennt keine Person', async () => {
+  const { db, ruf } = await app();
+  await person(db, 'mira', 'Mira Beispiel');
+  const g = await (await ruf('POST', '/api/groups', { body: { name: 'Die Jungs' } })).json();
+  await db.prepare('INSERT INTO members(group_id, user_id, joined_at) VALUES(?,?,?)').bind(g.id, 'mira', Date.now()).run();
+  const uhr = { UHR: () => Date.parse('2026-12-12T10:00:00+01:00') };
+  const leer = await ruf('GET', `/api/invite/${g.inviteCode}`, { keks: null, origin: null, env: uhr });
+  assert.equal(leer.status, 200);
+  assert.equal(leer.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await leer.json(), { name: 'Die Jungs', members: 2, challenge: null });
+  const c = await (await ruf('POST', `/api/groups/${g.id}/challenges`, { body: { template: 'liegestuetze', title: 'Liegestütz-Dezember', startDay: '2026-12-01' }, env: uhr })).json();
+  await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'Geheime Notiz' }, env: uhr });
+  const r = await ruf('GET', `/api/invite/${g.inviteCode.toUpperCase()}`, { keks: null, origin: null, env: uhr });
+  const text = await r.text(), v = JSON.parse(text);
+  // Nur diese Felder, sonst nichts: keine Namen, Kennungen, Einträge, kein Bild, kein Code für mehr
+  assert.deepEqual(Object.keys(v).sort(), ['challenge', 'members', 'name']);
+  assert.deepEqual(Object.keys(v.challenge).sort(), ['color', 'day', 'days', 'kind', 'title']);
+  assert.deepEqual([v.members, v.challenge.title, v.challenge.day, v.challenge.days], [2, 'Liegestütz-Dezember', 12, c.days]);
+  for (const nie of ['Lio', 'Mira', 'lio', 'mira', 'Geheime', g.id, c.id]) assert.ok(!text.includes(nie), nie);
+  // Ein falscher oder alter Code verrät nichts, und schreiben geht über diese Adresse nicht
+  assert.deepEqual(await code(await ruf('GET', '/api/invite/gibtsnicht', { keks: null, origin: null })), [404, 'invite_not_found']);
+  const neu = await (await ruf('POST', `/api/groups/${g.id}/invite`)).json();
+  assert.deepEqual(await code(await ruf('GET', `/api/invite/${g.inviteCode}`, { keks: null, origin: null })), [404, 'invite_not_found']);
+  assert.equal((await ruf('GET', `/api/invite/${neu.inviteCode}`, { keks: null, origin: null })).status, 200);
+  assert.notEqual((await ruf('POST', `/api/invite/${neu.inviteCode}`, { keks: null, body: {} })).status, 200);
+});

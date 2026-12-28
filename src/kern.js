@@ -76,6 +76,19 @@ export async function beitreten(db, userId, eingabe, jetzt = Date.now()) {
   return g;
 }
 
+// Vorschau einer Einladung, ohne Anmeldung (ADR-0016): Der Code ist der Leseschlüssel. Es gibt nur, was die Gruppe
+// als Ganzes beschreibt: Name, Zahl der Leute und die laufende Challenge. Nie Namen, Kennungen, Einträge oder das Bild.
+export async function einladung(db, wert, jetzt = Date.now()) {
+  const c = typeof wert === 'string' && /^[a-z0-9]{4,20}$/i.test(wert) ? wert.toLowerCase() : null;
+  const g = c && await db.prepare('SELECT id, name, timezone, (SELECT COUNT(*) FROM members m WHERE m.group_id=groups.id) AS leute FROM groups WHERE invite_code=?').bind(c).first();
+  if (!g) throw new Fehler(404, 'invite_not_found', 'Dieser Einladungslink gilt nicht mehr.');
+  const tag = heute(g.timezone, new Date(jetzt));
+  // Laufen mehrere, zählt die, die am längsten läuft
+  const l = (await db.prepare('SELECT title, start_day, days, kind, color FROM challenges WHERE group_id=? AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results
+    .find(z => plus(z.start_day, z.days - 1) >= tag);
+  return { name: g.name, members: g.leute, challenge: l ? { title: l.title, day: abstand(l.start_day, tag) + 1, days: l.days, kind: l.kind, color: l.color ?? null } : null };
+}
+
 // Alles zu einer Gruppe: wer dabei ist und welche Challenges laufen, kommen oder vorbei sind
 export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
   const g = await mitglied(db, userId, groupId), tag = heute(g.timezone, new Date(jetzt));

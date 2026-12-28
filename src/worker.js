@@ -4,7 +4,7 @@ import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as wege from './wege.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, loescheKonto, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
+import { Fehler, neueGruppe, beitreten, einladung, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, loescheKonto, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -47,6 +47,9 @@ export async function api(req, env, ctx) {
     return json({ ok: true, db });
   }
   if (pathname === '/api/pool' && m === 'GET') return json({ pool: POOL, topics: THEMEN });
+  // Die Vorschau einer Einladung sieht, wer den Link hat, schon vor der Anmeldung: nur Gruppe, Zahl der Leute und Challenge (ADR-0016)
+  let v;
+  if ((v = pathname.match(/^\/api\/invite\/([a-z0-9]{4,20})$/i)) && m === 'GET') return json(await einladung(env.DB, v[1], env.UHR ? env.UHR() : Date.now()));
 
   // Anmeldung über Google und Apple. Der Rückruf von Apple ist ein POST von dessen Seite, ihn schützt der Zustands-Keks.
   let o;
