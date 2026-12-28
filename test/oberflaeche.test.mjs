@@ -144,8 +144,9 @@ test('Konto löschen steht im Profil, braucht zwei Tipps und räumt danach das G
   assert.match(teil, /Das lässt sich nicht zurückholen\./);
   assert.match(teil, /knopf\('haken gefahr', 'Endgültig löschen'/, 'zweiter Tipp: löscht');
   assert.match(teil, /ja\.disabled = true; setTimeout\(\(\) => \{ ja\.disabled = false; \}, 700\);/, 'ein doppelter Tipp löscht nicht');
+  assert.match(teil, /d\.querySelector\('\.tun'\)\.prepend\(ja\)/, 'der Knopf hängt im Dialog');
   // Sagt der Server nein (zum Beispiel: erst frisch anmelden), bleibt alles stehen und der Satz steht im Dialog
-  assert.match(teil, /try \{ await ruf\('DELETE', '\/api\/me'\); \} catch \(x\) \{ fehler\.textContent = x\.message;[^\n]*return; \}\n\s+vergiss\(\); stand = null; ich = null;/);
+  assert.match(teil, /try \{ await ruf\('DELETE', '\/api\/me', \{ id: wer \}\); \} catch \(x\) \{ fehler\.textContent = x\.netz \? '[^']+' : x\.message; fehler\.hidden = false; ja\.disabled = false; return; \}\n\s+vergiss\(\); stand = null; ich = null;/);
 });
 
 // Das Raster im Profil bestand bei neuen Leuten fast nur aus grauen Punkten, als hätten sie Wochen verpasst
@@ -163,4 +164,16 @@ test('der Ring im Profil zeigt Neuen ihren Anfang und allen anderen die letzten 
   // Wer nach langer Pause zurückkommt, ist nicht neu, auch wenn die alten Einträge vor dem Kalender liegen
   assert.equal(zahl(ringTage(k([0], 5)), 'vor'), 0); assert.equal(zahl(ringTage(k([], 5)), 'vor'), 0);
   for (const r of [k([]), k([0]), k([0, 50])]) assert.equal(ringTage(r).length, 30);
+});
+
+test('Dialoge im Profil: späte Antworten öffnen nichts mehr und überschreiben nichts Neueres', () => {
+  const js = lies('app.js'), nochHier = (l, wer) => new Function('location', 'stelle', js.slice(js.indexOf('const nochHier'), js.indexOf('// Erinnerungen: oben dieses')).replaceAll('ich?.id', 'stelle.id') + 'return nochHier();')(l, wer);
+  const ort = { hash: '#profil' }, wer = { id: 'a' }, hier = nochHier(ort, wer);
+  assert.equal(hier(), true);
+  ort.hash = '#heute'; assert.equal(hier(), false, 'Seite gewechselt');
+  ort.hash = '#profil'; wer.id = 'b'; assert.equal(hier(), false, 'andere Person');
+  assert.match(js, /if \(hier\(\)\) blatt\('Erinnerungen'/); assert.match(js, /if \(hier\(\)\) blatt\('Anmeldung'/);
+  assert.match(js, /if \(meiner !== lauf\) return;/);
+  // Kam die Anmeldung beim Server nicht an, bleibt auch im Browser kein Abo, das wie „An“ aussieht
+  assert.match(js, /catch \(x\) \{ if \(!schon\) await abo\.unsubscribe\(\)\.catch\(\(\) => \{\}\); throw x; \}/);
 });

@@ -1146,8 +1146,10 @@ const pushAbo = async () => (await navigator.serviceWorker.ready).pushManager.ge
 async function pushAn() {
   if (await Notification.requestPermission() !== 'granted') throw new Error('Mitteilungen sind für Discipals gesperrt. Erlaube sie in den Einstellungen deines Geräts.');
   const { key } = await ruf('GET', '/api/push/key'), reg = await navigator.serviceWorker.ready;
-  const abo = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await ruf('POST', '/api/push/subscribe', { endpoint: abo.endpoint });
+  const schon = await reg.pushManager.getSubscription(), abo = schon || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  // Kennt der Server das Gerät nicht, darf es auch hier nicht als „An“ gelten
+  try { await ruf('POST', '/api/push/subscribe', { endpoint: abo.endpoint }); }
+  catch (x) { if (!schon) await abo.unsubscribe().catch(() => {}); throw x; }
 }
 async function pushAus() {
   const abo = await pushAbo();
@@ -1172,13 +1174,15 @@ function blatt(titel, inhalt, zu = 'Fertig') {
   document.body.append(d); d.showModal();
   return d;
 }
+// Ein Dialog, der erst laden muss, geht nur noch auf, wenn das Profil derselben Person offen ist
+const nochHier = () => { const wer = ich?.id; return () => location.hash === '#profil' && ich?.id === wer; };
 // Erinnerungen: oben dieses Gerät, darunter drei Schalter für das Konto (was überhaupt gemeldet wird)
 const PUSH_ARTEN = [['checkin', 'Wenn jemand abhakt und du noch fehlst'], ['tease', 'Wenn dich jemand anstupst'], ['evening', 'Abends um 20 Uhr, wenn noch etwas offen ist']];
 const pushIstAn = async () => kannPush() && Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
 // Ob dieses Gerät meldet, weiß nur der Browser. Die Seite wartet nicht darauf, das Wort kommt nach.
 const zeigePush = async () => { const wort = (await pushIstAn()) ? 'An' : 'Aus', an = seite.querySelector('.push-an'); if (an) an.textContent = wort; };
 async function erinnerungen() {
-  const an = await pushIstAn(), hin = el('p', 'hinweis'), kasten = el('div');
+  const hier = nochHier(), an = await pushIstAn(), hin = el('p', 'hinweis'), kasten = el('div');
   hin.setAttribute('role', 'status');
   const sag = x => { hin.textContent = x.message; };
   // Der Schalter springt zurück, wenn es nicht geklappt hat, und ist zu, solange die Anfrage läuft
@@ -1194,7 +1198,7 @@ async function erinnerungen() {
   const wahl = await ruf('GET', '/api/push/settings').catch(() => null);
   if (wahl) kasten.append(el('h3', 'titel', 'Auf allen Geräten'), ...PUSH_ARTEN.map(([art, text]) => zeile(text, wahl[art], ja => ruf('PUT', '/api/push/settings', { [art]: ja }))));
   kasten.append(hin, el('p', 'hinweis', 'Von 22 bis 7 Uhr ist Ruhe.'));
-  blatt('Erinnerungen', kasten);
+  if (hier()) blatt('Erinnerungen', kasten);
 }
 // Nach dem ersten eigenen Abhaken: einmal anbieten, unter dem Ring. Erst der Tipp auf „Einschalten“ löst die Frage des Systems aus.
 const PUSH_GEFRAGT = 'push-gefragt';
@@ -1215,11 +1219,14 @@ function pushFrage(cs) {
 }
 // Anmeldewege im Profil: verbinden und trennen. Der Server erlaubt beides nur kurz nach einer Anmeldung und sagt das dann.
 async function anmeldewege() {
-  const kasten = el('div');
-  let mailWeg = null;
+  const kasten = el('div'), hier = nochHier();
+  let mailWeg = null, lauf = 0;
   const male = async () => {
+    const meiner = ++lauf;
     if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
-    const [da, pk] = await Promise.all([ruf('GET', '/api/auth/ways').then(r => r.ways).catch(() => null), kannPasskey() ? ruf('GET', '/api/passkeys').catch(() => null) : null]);
+    const [da, pk] = await Promise.all([ruf('GET', '/api/auth/ways').then(r => r.ways).catch(() => null), kannPasskey() ? ruf('GET', '/api/passkeys').catch(() => ({ passkeys: null })) : null]);
+    // Eine ältere Antwort überschreibt keine neuere
+    if (meiner !== lauf) return;
     const zeilen = da ? [] : [el('p', 'wort hell', 'Lässt sich gerade nicht laden.')];
     for (const [name, titel] of da ? [['email', 'E-Mail'], ['google', 'Google'], ['apple', 'Apple']] : []) {
       const w = da.find(x => x.provider === name);
@@ -1244,7 +1251,7 @@ async function anmeldewege() {
       }
     }
     if (pk) {
-      const r = reihe('Passkey', pk.passkeys ? 'Eingerichtet' : 'Fingerabdruck, Gesicht oder Bildschirmsperre',
+      const r = reihe('Passkey', pk.passkeys ? 'Eingerichtet' : pk.passkeys === null ? 'Lässt sich gerade nicht laden.' : 'Fingerabdruck, Gesicht oder Bildschirmsperre',
         knopf('link', pk.passkeys ? 'Hinzufügen' : 'Einrichten', null, async () => { try { await passkeyAnlegen(ich); await male(); } catch (x) { r.sag(x); } }));
       if (pk.passkeys) r.append(sicher('Alle löschen', 'Wirklich löschen?', async () => { try { await ruf('DELETE', '/api/passkeys'); merkePasskey(false); await male(); } catch (x) { r.sag(x); } }));
       zeilen.push(r);
@@ -1255,7 +1262,7 @@ async function anmeldewege() {
     if (vorher) (kasten.querySelector('form input') || kasten.querySelector(`[aria-label="${vorher}"] button`))?.focus();
   };
   await male();
-  blatt('Anmeldung', kasten);
+  if (hier()) blatt('Anmeldung', kasten);
 }
 function frageName() {
   const form = el('form'), fehler = el('p', 'meldung'), ja = el('button', 'haken', 'Speichern');
@@ -1272,12 +1279,13 @@ function frageName() {
 }
 // Konto löschen: erst der Dialog, dann der Knopf darin, und der Server verlangt eine frische Anmeldung. Danach ist auf diesem Gerät nichts mehr vom Konto.
 function frageKontoWeg() {
-  const kasten = el('div'), fehler = el('p', 'meldung');
+  // Gelöscht wird nur dieses Konto, auch wenn sich in einem anderen Tab inzwischen jemand anderes angemeldet hat
+  const kasten = el('div'), fehler = el('p', 'meldung'), wer = ich.id;
   fehler.setAttribute('role', 'alert'); fehler.hidden = true;
   kasten.append(el('p', 'wort hell', 'Alle deine Einträge und Fotos sind dann weg, in jeder Gruppe. Das lässt sich nicht zurückholen.'), fehler);
   const d = blatt('Konto löschen?', kasten, 'Abbrechen'), ja = knopf('haken gefahr', 'Endgültig löschen', null, async () => {
     ja.disabled = true; fehler.hidden = true;
-    try { await ruf('DELETE', '/api/me'); } catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; return; }
+    try { await ruf('DELETE', '/api/me', { id: wer }); } catch (x) { fehler.textContent = x.netz ? 'Keine Antwort. Lade die Seite neu, dann siehst du, ob dein Konto weg ist.' : x.message; fehler.hidden = false; ja.disabled = false; return; }
     vergiss(); stand = null; ich = null; merkePasskey(false); d.close(); await lade(); location.hash = ''; zeige();
   });
   // Ein doppelter Tipp auf „Konto löschen“ darf nicht gleich diesen Knopf treffen
@@ -1321,7 +1329,8 @@ function verlauf(k) {
   legende.append('Am Tag abgehakt:');
   for (const [stufe, text] of [[1, '1'], [2, '2'], [3, 'mehr']]) legende.append(el('span', 'f s' + stufe), text);
   kasten.append(felder, legende);
-  blatt(`Seit dem ${kurz(tage[0].day)}`, kasten);
+  // Der Kalender reicht 15 Wochen zurück. Gibt es ältere Einträge, wäre „Seit dem“ falsch
+  blatt(k.total > k.days.reduce((n, t) => n + t.count, 0) ? 'Letzte 15 Wochen' : `Seit dem ${kurz(tage[0].day)}`, kasten);
 }
 // Eine Zeile der Einstellungen, die einen Dialog öffnet: links das Wort, rechts der Stand
 function pzeile(text, tun, wert) {

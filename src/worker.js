@@ -87,6 +87,8 @@ export async function api(req, env, ctx) {
   // Konto löschen: nur kurz nach einer Anmeldung, wie alles, was den Zugang betrifft. Die Fotos gehen danach aus dem Speicher.
   if (pathname === '/api/me' && m === 'DELETE') {
     await frisch();
+    // Die App nennt das Konto, das sie gezeigt hat. Hat sich in einem anderen Tab jemand anderes angemeldet, wird nichts gelöscht.
+    if (req.headers.has('content-type') && (await koerper(req)).id !== ich) throw new Fehler(409, 'account_changed', 'Inzwischen ist ein anderes Konto angemeldet. Lade die Seite neu.');
     const r = await loescheKonto(db, ich);
     for (const k of r.photoKeys) await env.FOTOS?.delete(k);
     return json({ deleted: true }, 200, { 'set-cookie': KEIN_KEKS });
