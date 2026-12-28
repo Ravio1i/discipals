@@ -1236,7 +1236,7 @@ async function profil() {
       }));
     liste.append(weg);
   }
-  teile.push(liste);
+  teile.push(liste, rechtliches());
   if (location.hash === '#profil' && meins === zeigNr) setze(...teile);
 }
 
@@ -1283,7 +1283,7 @@ function willkommen() {
   }
   const meme = teil('lp-zwei', [bilder], el('h2', '', 'Es gibt zwei Sorten.'), el('p', 'lang', 'Die einen sind vor dem Kaffee fertig. Die anderen brauchen jemanden, der nervt. Zusammen klappt es.'));
   const fuss = el('section', 'fuss');
-  fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Du kannst auch erst mal allein anfangen.'), los('Anmelden und mitmachen'));
+  fuss.append(el('h2', '', 'Und du so?'), el('p', 'lang', 'Melde dich an, leg eine Gruppe an und schick deinen Leuten den Link. Du kannst auch erst mal allein anfangen.'), los('Anmelden und mitmachen'), rechtliches());
   const lp = el('div', 'lp'); lp.append(buehne, kreis, push, meme, fuss);
   setze(lp);
   // Was ins Bild kommt, legt los
@@ -1292,10 +1292,16 @@ function willkommen() {
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('da'); io.unobserve(e.target); } }), { threshold: .3 });
   teile.forEach(t => io.observe(t));
 }
+// Impressum und Datenschutz sind eigene Seiten ohne Skript (public/impressum, public/datenschutz), erreichbar ohne Anmeldung
+function rechtliches() {
+  const n = el('nav', 'rechtlich'); n.setAttribute('aria-label', 'Rechtliches');
+  for (const [text, ziel] of [['Impressum', '/impressum/'], ['Datenschutz', '/datenschutz/']]) { const a = el('a', 'link', text); a.href = ziel; n.append(a); }
+  return n;
+}
 async function anmelden() {
   if (!wege) wege = await ruf('GET', '/api/auth/providers').catch(() => null);
   const zurueck = el('a', 'link zurueck', 'Zurück zur Startseite'), schmal = el('div', 'engseite'); zurueck.href = '#';
-  schmal.append(anmeldung(), zurueck);
+  schmal.append(anmeldung(), zurueck, rechtliches());
   if (!echt && /^#(anmelden|profil)$/.test(location.hash)) setze(schmal);
 }
 // Rechts oben: angemeldet der eigene Kreis zum Profil, sonst der Knopf zum Anmelden

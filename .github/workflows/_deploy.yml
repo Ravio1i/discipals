@@ -17,6 +17,8 @@ on:
     secrets:
       CLOUDFLARE_API_TOKEN:
         required: false
+      IMPRESSUM:
+        required: false
 
 permissions:
   contents: read
@@ -73,6 +75,12 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+
+      # Erst nach den Tests: Die prüfen, dass im Repo nur Platzhalter stehen
+      - name: Impressum und Datenschutz ausfüllen
+        env:
+          IMPRESSUM: ${{ secrets.IMPRESSUM }}
+        run: node deploy/rechtliches.mjs public
 
       # Erst das Schema, dann der Code: Migrationen dürfen nur ergänzen, der alte Code läuft damit kurz weiter
       - name: Datenbank migrieren

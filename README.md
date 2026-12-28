@@ -18,6 +18,7 @@ The core works locally: create a group, join via link, start a challenge from th
 - `src/pool.js`: ready-made challenges to choose from
 - `migrations/`: database schema (D1). Everything belongs to a group so the database can be split later
 - `public/`: the installable web app without a build step
+- `public/impressum/`, `public/datenschutz/`: legal notice and privacy policy as plain pages without script, linked from the start page, the sign-in page and the profile. Name and address are placeholders in the repository, `deploy/rechtliches.mjs` fills them in during the deployment. If the app stores something new or uses another service, change the privacy policy in the same pull request
 - `test/`: tests with `node --test` against a real in-memory SQLite database
 
 ## Running it locally
@@ -47,9 +48,10 @@ npm test
 Dev and production have their own Workers, databases and secrets, all restricted to the EU in the "discipals" Cloudflare account.
 
 1. Repository secret `CLOUDFLARE_API_TOKEN`: a token for this account only, with the permissions Workers Editor and D1 Write, plus Workers Routes Write for the zone discipals.app. Workers Editor cannot create new Workers, both already exist
-2. Secrets per environment, see below. `AUTH_SECRET` is set in dev and prod
-3. Settings > General > Pull Requests: choose "Pull request title" as the default for squash merges, otherwise GitHub uses the commit's own title when there is only one commit
-4. Photos: one bucket per environment in the EU, `discipals-dev-fotos` and `discipals-fotos`
+2. Repository secret `IMPRESSUM` for the legal notice and the privacy policy, four lines: name, street with house number, postal code with town, email address. Without it no deployment runs
+3. Secrets per environment, see below. `AUTH_SECRET` is set in dev and prod
+4. Settings > General > Pull Requests: choose "Pull request title" as the default for squash merges, otherwise GitHub uses the commit's own title when there is only one commit
+5. Photos: one bucket per environment in the EU, `discipals-dev-fotos` and `discipals-fotos`
 
 ## Next
 
