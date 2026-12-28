@@ -1125,7 +1125,7 @@ function anmeldung() {
     } catch (x) {
       sag(x.message); b.disabled = false; laeuft = false;
       // Wer den Code verbessert, während der alte noch unterwegs war: Der neue geht danach einmal von selbst ab
-      const neu = vorgang ? ziffern(feld.value) : '';
+      const neu = vorgang && feld.isConnected ? ziffern(feld.value) : '';
       if (neu.length === 6 && neu !== gesendet) ab();
     }
   };
