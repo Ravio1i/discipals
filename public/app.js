@@ -99,11 +99,18 @@ let frisch = null;
 const letzter = (p, z) => { if (p.days) p.days = p.days.slice(0, -1) + z; };
 // Was gerade zu sehen ist, kann aus einem älteren Stand stammen. Geändert wird deshalb immer die Challenge im aktuellen Stand.
 const aktuell = c => stand.challenges.find(x => x.id === c.id) || c;
-const hakeAb = (alt, note) => tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }), () => {
-  const c = aktuell(alt), ich = c.members.find(p => p.me);
-  if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; stand.open--; ich.at = Date.now(); }
-  ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
-});
+// hakt zählt die Anfragen, die noch laufen: Solange ist das Abhaken nur vorab zu sehen und nicht bestätigt (siehe pushFrage)
+let hakt = 0;
+const hakeAb = async (alt, note) => {
+  if (echt) hakt++;
+  await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).finally(() => { hakt--; }), () => {
+    const c = aktuell(alt), ich = c.members.find(p => p.me);
+    if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; stand.open--; ich.at = Date.now(); }
+    ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
+  });
+  // Bleibt die Seite stehen, weil der Server den vorab gezeigten Stand bestätigt, fehlt das Angebot noch
+  if (!hakt && !meldung && !document.querySelector('.pushfrage') && pushFrage(stand.challenges).length) zeige();
+};
 // Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
 // Mit quadrat wird die Mitte ausgeschnitten (Gruppenbild).
 async function verkleinere(datei, max = 1280, quadrat = false) {
@@ -199,7 +206,7 @@ function karte(p, nr) {
 }
 // Anstupsen: Wer selbst durch ist, darf jede fehlende Person einmal am Tag anstupsen
 async function stupse(c, p, sag, b) {
-  if (!c.teasing) return sag('In dieser Challenge wird nicht geneckt.');
+  if (!c.teasing) return sag('In dieser Challenge wird nicht angestupst.');
   if (!c.done) return sag('Erst selbst abhaken, dann darfst du anstupsen.');
   if (gestupst.has(c.id + p.id)) return sag(`${p.name} ist heute schon angestupst.`);
   try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id }); }
@@ -393,7 +400,7 @@ function meinTag(cs, hinweise) {
   const reihe = (titel, liste) => { const ul = el('ul', 'liste'); ul.append(...liste.map(zeile)); return [el('h2', 'titel', titel), ul]; };
   // Im Ring hat jede Challenge ihren festen Platz, egal ob schon erledigt
   const fest = [...(zaehlt.length ? zaehlt : cs)].sort((a, b) => (a.group.name + a.title + a.id).localeCompare(b.group.name + b.title + b.id, 'de'));
-  links.append(tagesring(fest));
+  links.append(tagesring(fest), ...pushFrage(cs));
   if (offen.length) rechts.append(...reihe(`Offen · ${offen.length}`, offen));
   if (fertig.length) {
     // Viel Erledigtes klappt ein, solange noch etwas offen ist
@@ -599,7 +606,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       titel.addEventListener('input', vorschau);
       mehr.append(el('div', 'marke oben', 'Ziel'), ziele, satz, schau);
       zeigZiel();
-      const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Necken erlaubt', x.teasing);
+      const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Anstupsen erlaubt', x.teasing);
       mehr.append(fl);
       const lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
@@ -696,7 +703,7 @@ function frageLoeschen(c) {
   const male = () => {
     const opt = (name, text, wert) => { const b = knopf('option', '', null, () => { weg = wert; male(); }); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(weg === wert)); return b; };
     wahl.replaceChildren(...(vorbei ? [] : [opt(c.state === 'upcoming' ? 'Absagen' : 'Beenden, Einträge behalten', c.state === 'upcoming' ? 'Sie startet dann nicht' : 'Gestern war dann der letzte Tag', false)]), opt('Ganz löschen', 'Mit allen Einträgen und Fotos', true));
-    warn.textContent = weg ? `${c.entries ? `${mz(c.entries, 'Eintrag', 'Einträge')} von euch ${c.entries === 1 ? 'ist' : 'sind'} dann weg` : 'Alle Einträge dazu sind dann weg'}, auch aus Kalender und Streak. Das lässt sich nicht zurückholen.` : '';
+    warn.textContent = weg ? `${c.entries ? `${mz(c.entries, 'Eintrag', 'Einträge')} von euch ${c.entries === 1 ? 'ist' : 'sind'} dann weg` : 'Alle Einträge dazu sind dann weg'}, auch aus Kalender und Serie. Das lässt sich nicht zurückholen.` : '';
     warn.hidden = !weg; ja.textContent = weg ? 'Endgültig löschen' : c.state === 'upcoming' ? 'Absagen' : 'Beenden'; ja.classList.toggle('gefahr', weg);
   };
   fehler.setAttribute('role', 'alert'); fehler.hidden = true;
@@ -723,7 +730,7 @@ function heute() {
       kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { if (eigen) await merkeName(eigen.value); await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     }
     teile.push(kasten);
-  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), merke); }
+  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), ...pushFrage(cs), merke); }
   else if (cs.length) teile.push(gruss(false), ...meinTag(cs, hinweise));
   else {
     teile.push(gruss());
@@ -1112,12 +1119,40 @@ function reihe(titel, text, ...tun) {
   r.sag = x => { hin.textContent = x.name === 'NotAllowedError' ? 'Abgebrochen.' : x.message; };
   return r;
 }
+// Im Profil: an oder aus für dieses Gerät, darunter drei Schalter für das Konto (was überhaupt gemeldet wird)
+const PUSH_ARTEN = [['checkin', 'Wenn jemand abhakt und du noch fehlst'], ['tease', 'Wenn dich jemand anstupst'], ['evening', 'Abends um 20 Uhr, wenn noch etwas offen ist']];
 async function erinnerungen() {
-  if (!kannPush()) return reihe('Erinnerungen', 'Gehen auf diesem Gerät nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.');
-  const an = Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
-  const r = reihe('Erinnerungen', 'Wenn jemand abhakt und du noch fehlst.',
-    knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }));
-  return r;
+  const kann = kannPush(), an = kann && Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
+  const r = kann ? reihe('Erinnerungen', 'Mitteilungen auf diesem Gerät. Von 22 bis 7 Uhr ist Ruhe.',
+    knopf('link', an ? 'Ausschalten' : 'Einschalten', null, async () => { try { await (an ? pushAus() : pushAn()); zeige(); } catch (x) { r.sag(x); } }))
+    : reihe('Erinnerungen', 'Gehen auf diesem Gerät nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.');
+  // Die Schalter gehören zum Konto und gelten für jedes Gerät: Sie stehen auch da, wenn dieses Gerät nichts meldet
+  const wahl = await ruf('GET', '/api/push/settings').catch(() => null);
+  if (!wahl) return [r];
+  if (!an) r.querySelector('.wort').textContent += ' Die Schalter darunter gelten für alle deine Geräte.';
+  return [r, ...PUSH_ARTEN.map(([art, text]) => {
+    const [l, k] = schalter(text, wahl[art]);
+    l.classList.add('reihe', 'art');
+    k.addEventListener('change', async () => { try { await ruf('PUT', '/api/push/settings', { [art]: k.checked }); } catch (x) { k.checked = !k.checked; r.sag(x); } });
+    return l;
+  })];
+}
+// Nach dem ersten eigenen Abhaken: einmal anbieten, unter dem Ring. Erst der Tipp auf „Einschalten“ löst die Frage des Systems aus.
+const PUSH_GEFRAGT = 'push-gefragt';
+function pushFrage(cs) {
+  let gefragt = true;
+  try { gefragt = !!localStorage.getItem(PUSH_GEFRAGT); } catch (_) {}
+  if (gefragt || !ich || !kannPush() || Notification.permission !== 'default' || hakt || !cs.some(c => c.done && !c.waiting)) return [];
+  const z = el('div', 'pushfrage'), wort = el('p', '', 'Sollen wir dir Bescheid sagen, wenn die anderen abhaken?');
+  const merk = () => { try { localStorage.setItem(PUSH_GEFRAGT, '1'); } catch (_) {} };
+  wort.setAttribute('role', 'status');
+  z.append(wort, knopf('link', 'Einschalten', null, async () => {
+    merk();
+    try { await pushAn(); wort.textContent = 'Mitteilungen sind an. Ändern kannst du das im Profil.'; }
+    catch (x) { wort.textContent = x.message; }
+    z.querySelectorAll('button').forEach(b => b.remove());
+  }), knopf('link', 'Nicht jetzt', null, () => { merk(); z.remove(); }));
+  return [z];
 }
 // Anmeldewege im Profil: verbinden und trennen. Der Server erlaubt beides nur kurz nach einer Anmeldung und sagt das dann.
 let mailWeg = null;
@@ -1150,7 +1185,7 @@ async function anmeldewege() {
   }
   return zeilen;
 }
-// Profil: oben wer du bist und deine Zahlen, dann der Streak-Kalender, unten die Einstellungen in einer Liste
+// Profil: oben wer du bist und deine Zahlen, dann der Kalender der Serie, unten die Einstellungen in einer Liste
 let nameAuf = false;
 async function profil() {
   // Lädt der Kalender nicht, bleiben Name, Einstellungen und Abmelden trotzdem erreichbar
@@ -1178,7 +1213,7 @@ async function profil() {
       const form = formular('Neuer Name', 'Dein Name', 'Speichern', name => tu(async () => { ich = await ruf('PUT', '/api/me', { name }); nameAuf = false; }));
       form.classList.add('innen'); form.querySelector('input').value = ich.name; liste.append(form);
     }
-    liste.append(await erinnerungen(), ...await anmeldewege());
+    liste.append(...await erinnerungen(), ...await anmeldewege());
     if (kannPasskey()) {
       const { passkeys } = await ruf('GET', '/api/passkeys').catch(() => ({ passkeys: 0 }));
       const r = reihe(passkeys ? 'Fingerabdruck oder Gesicht ist an' : 'Fingerabdruck oder Gesicht', 'Anmelden ohne Code.',
@@ -1385,4 +1420,8 @@ function zeige() {
 }
 addEventListener('hashchange', () => { zurueckText = ''; bewege(); zeige(); });
 lade().then(zeige);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Tipp auf eine Mitteilung: die offene App springt zu „Heute“
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.geh !== 'heute') return; e.ports[0]?.postMessage('da'); if (location.hash !== '#heute') location.hash = '#heute'; });
+}

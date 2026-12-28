@@ -182,6 +182,11 @@ button:disabled{opacity:.6}
 .reihe .wort{color:var(--leise)}
 .reihe .hin:empty{display:none}
 .reihe .hin{color:var(--ink);margin-top:4px}
+.reihe.art{font-weight:400;color:var(--leise);padding:4px 0 4px 14px}
+.reihe.art+.reihe.art,.reihe+.reihe.art{border-top:0}
+.pushfrage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 20px;margin:10px 0 0;text-align:center}
+.pushfrage p{flex:1 1 100%;margin:0;color:var(--leise)}
+.pushfrage .link{min-height:44px}
 .leer.innen{margin:0 0 12px;padding:0;background:none}
 
 /* Gruppen: Kopf mit Einladen, Rückfrage vor dem Start einer Challenge */
