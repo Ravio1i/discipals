@@ -1115,14 +1115,19 @@ function anmeldung() {
   else if (klein.length) form.append(knopf('link', 'Mit Passkey anmelden', null, mitPasskey));
   // Der Fokus liegt im Feld, sobald es erscheint. Auf der Startseite ohne Tipp nicht, dort ginge sonst gleich die Tastatur auf
   if (vorgang || mailAuf) setTimeout(() => { if (feld.isConnected) feld.focus(); }, 0);
-  let laeuft = false;
+  let laeuft = false, gesendet = '';
   const ab = async () => {
     if (laeuft) return; laeuft = true; b.disabled = true; sag('');
     try {
-      if (vorgang) { await ruf('POST', '/api/auth/email/verify', { challenge: vorgang.challenge, code: ziffern(feld.value) }); vorgang = null; return await drin(); }
+      if (vorgang) { gesendet = ziffern(feld.value); await ruf('POST', '/api/auth/email/verify', { challenge: vorgang.challenge, code: gesendet }); vorgang = null; return await drin(); }
       mailAdresse = feld.value.trim(); vorgang = { email: mailAdresse, ...await ruf('POST', '/api/auth/email/start', { email: feld.value }) };
       zeige();
-    } catch (x) { sag(x.message); b.disabled = false; laeuft = false; }
+    } catch (x) {
+      sag(x.message); b.disabled = false; laeuft = false;
+      // Wer den Code verbessert, während der alte noch unterwegs war: Der neue geht danach einmal von selbst ab
+      const neu = vorgang ? ziffern(feld.value) : '';
+      if (neu.length === 6 && neu !== gesendet) ab();
+    }
   };
   form.addEventListener('submit', e => { e.preventDefault(); ab(); });
   // Mit der sechsten Ziffer geht der Code von selbst ab, auch beim Einfügen und beim Vorschlag der Tastatur

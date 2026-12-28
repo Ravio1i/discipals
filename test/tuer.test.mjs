@@ -37,7 +37,8 @@ test('Die Tür: erst Knöpfe, dann das Feld mit Fokus, der Code geht mit der sec
   assert.match(tuer, /if \(vorgang \|\| mailAuf\) setTimeout\(\(\) => \{ if \(feld\.isConnected\) feld\.focus\(\); \}, 0\)/);
   assert.match(tuer, /if \(vorgang\) feld\.addEventListener\('input', \(\) => \{ if \(ziffern\(feld\.value\)\.length === 6\) ab\(\); \}\)/);
   assert.match(tuer, /if \(laeuft\) return; laeuft = true/, 'nie zweimal zugleich');
-  assert.match(tuer, /code: ziffern\(feld\.value\)/);
+  assert.match(tuer, /gesendet = ziffern\(feld\.value\); await ruf\('POST', '\/api\/auth\/email\/verify', \{ challenge: vorgang\.challenge, code: gesendet \}\)/);
+  assert.match(tuer, /if \(neu\.length === 6 && neu !== gesendet\) ab\(\);/, 'ein verbesserter Code geht einmal nach, derselbe falsche nie');
   assert.match(tuer, /if \(x\.name !== 'NotAllowedError'\) sag\(x\.message\)/, 'Abbruch ohne Meldung');
 });
 
