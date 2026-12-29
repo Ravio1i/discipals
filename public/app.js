@@ -1056,7 +1056,9 @@ const aufGruppen = () => !!gruppenOrt(location.hash);
 let liesOrt = true;
 function ausOrt() {
   if (!liesOrt) return; liesOrt = false;
-  const o = gruppenOrt(location.hash), g = o?.id && stand.groups.find(x => x.id === o.id); if (!g) return;
+  const o = gruppenOrt(location.hash), g = o?.id && stand.groups.find(x => x.id === o.id);
+  // Eine Adresse mit unbekannter Gruppe zeigt die erste, nicht die zuletzt gewählte
+  if (!g) { if (o?.id) { gewaehlt = null; neuAuf = false; } return; }
   gewaehlt = g.id; neuAuf = false;
   const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null };
   if (o.einst) z.tab = 'leute'; else if (z.tab === 'leute') z.tab = 'runde';
@@ -1073,7 +1075,7 @@ async function gruppen() {
   const fertig = () => { if (aufGruppen() && meins === zeigNr) { setze(...teile); if (z.fokus) { z.fokus = false; seite.querySelector('[data-gewaehlt]')?.focus(); } } };
   // Die Adresse folgt der Seite, ohne einen Schritt im Verlauf. Nur in die Einstellungen führt ein echter Schritt: Zurück verlässt sie wieder
   if (!neuAuf && aufGruppen() && location.hash !== gruppenHash(g.id, z.tab === 'leute')) history.replaceState(null, '', gruppenHash(g.id, z.tab === 'leute'));
-  const optionen = () => { neuAuf = false; if (z.tab === 'leute') return zeige(); location.hash = gruppenHash(g.id, true); };
+  const optionen = () => { neuAuf = false; if (z.tab === 'leute') return zeige(); liesOrt = true; location.hash = gruppenHash(g.id, true); };
   const wahl = el('div', 'wahl breit rollt');
   wahl.setAttribute('role', 'group'); wahl.setAttribute('aria-label', 'Gruppe wechseln');
   for (const x of stand.groups) {
@@ -1097,7 +1099,7 @@ async function gruppen() {
   teile.push(wahl);
   if (neuAuf) { teile.push(neueGruppe()); return fertig(); }
   if (z.tab === 'leute') {
-    const b = knopf('link', '‹ Zurück zur Gruppe', null, () => { location.hash = gruppenHash(g.id, false); });
+    const b = knopf('link', '‹ Zurück zur Gruppe', null, () => { liesOrt = true; location.hash = gruppenHash(g.id, false); });
     teile.push(b, el('h1', 'gross', g.name), el('p', 'lage', 'Einstellungen'), ...await verwaltung(g, z));
     return fertig();
   }
@@ -1643,7 +1645,7 @@ function zeige() {
   if (!echt) { const an = /^#(anmelden|profil)$/.test(location.hash), ein = /^#join=/i.test(location.hash); document.title = seitenTitel(ein ? 'Einladung' : an ? 'Anmelden' : ''); return ein ? heute() : an ? anmelden() : willkommen(); }
   const gemerkt = sessionStorage.getItem(MERK);
   if (gemerkt) { sessionStorage.removeItem(MERK); if (/^[a-z0-9]{4,20}$/i.test(gemerkt)) return void (location.hash = '#join=' + gemerkt); }
-  const name = aufGruppen() ? 'gruppen' : SEITEN[location.hash.slice(1)] ? location.hash.slice(1) : 'heute';
+  const name = aufGruppen() ? 'gruppen' : Object.hasOwn(SEITEN, location.hash.slice(1)) ? location.hash.slice(1) : 'heute';
   ausOrt();
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.title = seitenTitel(/^#join=/i.test(location.hash) ? 'Einladung' : TITEL[name]);

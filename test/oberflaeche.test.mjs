@@ -278,13 +278,21 @@ test('die gewählte Gruppe und ihre Einstellungen stehen in der Adresse', () => 
   assert.equal(gruppenHash(null, true), '#gruppen');
   for (const id of ['g1', 'a-b_C9']) for (const einst of [false, true]) assert.deepEqual(gruppenOrt(gruppenHash(id, einst)), { id, einst });
   // Nur eine Gruppe, in der man ist, wird gewählt, und nur nach einem Wechsel der Adresse
-  assert.match(app, /if \(!liesOrt\) return; liesOrt = false;\n  const o = gruppenOrt\(location\.hash\), g = o\?\.id && stand\.groups\.find\(x => x\.id === o\.id\); if \(!g\) return;/);
+  assert.match(app, /if \(!liesOrt\) return; liesOrt = false;\n  const o = gruppenOrt\(location\.hash\), g = o\?\.id && stand\.groups\.find\(x => x\.id === o\.id\);/);
+  // Unbekannte Gruppe in der Adresse: die erste zeigen, nicht die zuletzt gewählte
+  assert.match(app, /if \(!g\) \{ if \(o\?\.id\) \{ gewaehlt = null; neuAuf = false; \} return; \}/);
+  // Stift und Zurück lesen die neue Adresse auch dann, wenn die Seite vor dem hashchange neu zeichnet
+  assert.match(app, /liesOrt = true; location\.hash = gruppenHash\(g\.id, true\)/);
+  assert.match(app, /liesOrt = true; location\.hash = gruppenHash\(g\.id, false\)/);
+  // Nur eigene Seitennamen, nie geerbte wie "constructor"
+  assert.match(app, /Object\.hasOwn\(SEITEN, location\.hash\.slice\(1\)\)/);
+  assert.doesNotMatch(app, /SEITEN\[location\.hash/);
   assert.match(app, /addEventListener\('hashchange', \(\) => \{[^\n]*liesOrt = true; bewege\(\); zeige\(\);/);
   assert.match(app, /const name = aufGruppen\(\) \? 'gruppen' :/);
   // Die Adresse folgt der Seite ohne Schritt im Verlauf, in die Einstellungen führt ein echter Schritt
   assert.match(app, /history\.replaceState\(null, '', gruppenHash\(g\.id, z\.tab === 'leute'\)\)/);
   assert.match(app, /location\.hash = gruppenHash\(g\.id, true\)/);
-  assert.match(app, /'‹ Zurück zur Gruppe', null, \(\) => \{ location\.hash = gruppenHash\(g\.id, false\); \}/);
+  assert.match(app, /'‹ Zurück zur Gruppe', null, \(\) => \{ liesOrt = true; location\.hash = gruppenHash\(g\.id, false\); \}/);
 });
 
 test('der Stift zu den Einstellungen sitzt immer an der gewählten Gruppe', () => {
