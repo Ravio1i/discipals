@@ -77,6 +77,13 @@ button:disabled{opacity:1;cursor:default}
 .wahl.breit{margin:8px 0 2px}
 .wahl.rollt{overflow-x:auto;scrollbar-width:none;margin-top:4px}
 .wahl.rollt .klein{flex:none}
+/* Gruppen umordnen: Der Rand lässt der angehobenen Gruppe Platz, ohne die Zeile zu verschieben */
+.wahl.breit.rollt{padding:8px;margin:-4px -8px -6px}
+.wahl [data-gruppe]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.wahl [data-gruppe] img{pointer-events:none}
+.wahl.sortiert{cursor:grabbing}
+.wahl.sortiert .klein{cursor:grabbing}
+.wahl .gehoben{position:relative;z-index:1;box-shadow:0 2px 5px color-mix(in srgb,var(--ink) 30%,transparent)}
 
 /* Heute: Ring aus den Tagen der Challenge, in der Mitte wird abgehakt */
 .ring{position:relative;width:280px;height:280px;margin:6px auto 0;flex:none;--b:11px;--h:26px}

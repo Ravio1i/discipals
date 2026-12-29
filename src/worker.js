@@ -4,7 +4,7 @@ import * as passkey from './passkey.js';
 import * as oidc from './oidc.js';
 import * as wege from './wege.js';
 import * as push from './push.js';
-import { Fehler, neueGruppe, beitreten, einladung, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, loescheKonto, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
+import { Fehler, neueGruppe, sortiere, beitreten, einladung, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, gruppenKalender, gruppe, benenneUm, aendere, bildPlatz, setzeBild, bildVon, stelleEin, stelleRhythmus, zeitraumDer, setzeAdmin, entferne, neuerLink, verlasse, loescheKonto, beende, loesche, fotoPlatz, darfFoto, fotos, schlageVor, stimme, nimmAn, verwirf } from './kern.js';
 
 const json = (o, status = 200, kopf = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...kopf } });
 const fehler = (status, code, message) => json({ error: { code, message } }, status);
@@ -131,6 +131,7 @@ export async function api(req, env, ctx) {
   if (pathname === '/api/today' && m === 'GET') return json(await heuteFuer(db, ich));
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
+  if (pathname === '/api/me/groups' && m === 'PUT') return json(await sortiere(db, ich, await koerper(req)));
   if (pathname === '/api/join' && m === 'POST') return json(await beitreten(db, ich, await koerper(req)));
   const raeume = async keys => { for (const k of keys) await env.FOTOS?.delete(k); };
   if (t = pathname.match(/^\/api\/groups\/([\w-]{1,40})$/)) {
