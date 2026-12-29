@@ -1068,14 +1068,82 @@ function ausOrt() {
   const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null };
   if (o.einst) z.tab = 'leute'; else if (z.tab === 'leute') z.tab = 'runde';
 }
+// Gruppen nach einer Liste von Kennungen ordnen. Was nicht darin steht, bleibt hinten, wie beim Server
+const ordne = (gruppen, folge) => { const nr = g => { const n = folge.indexOf(g.id); return n < 0 ? folge.length : n; }; return gruppen.sort((a, b) => nr(a) - nr(b)); };
+// Wie viele Plätze ein gezogenes Element weiterrückt: Es tauscht, sobald seine Kante über die Mitte des Nachbarn geht
+const tauscht = (links, breite, vor, nach) => nach && links + breite > nach.links + nach.breite / 2 ? 1 : vor && links < vor.links + vor.breite / 2 ? -1 : 0;
+// Lange halten hebt eine Gruppe an, Ziehen schiebt sie an ihren Platz. Wer vorher wischt, rollt die Reihe wie immer,
+// und ein kurzer Tipp wechselt die Gruppe. Solange gezogen wird, wartet jedes Neuzeichnen (siehe setze).
+let zieht = false, wartet = false;
+function sortierbar(reihe, fertig) {
+  let halt = null;
+  const plaetze = () => [...reihe.children].filter(x => x.dataset.gruppe), folge = () => plaetze().map(x => x.dataset.gruppe);
+  reihe.addEventListener('pointerdown', e => {
+    const teil = e.target.closest('[data-gruppe]');
+    if (halt || !teil || !e.isPrimary || e.button || e.target.closest('.stift')) return;
+    const ende = new AbortController(), hoer = { signal: ende.signal }, x0 = e.clientX, y0 = e.clientY, zeiger = e.pointerId;
+    let x = x0, griff = 0, vorher = null, bild = 0;
+    const mass = t => t?.dataset.gruppe ? { links: t.offsetLeft - reihe.offsetLeft, breite: t.offsetWidth } : null;
+    const rutsche = (t, von) => { if (!matchMedia('(prefers-reduced-motion:reduce)').matches) t.animate([{ transform: `translateX(${von}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); };
+    const stelleHin = () => {
+      const r = reihe.getBoundingClientRect(), alle = plaetze(), rand = mass(alle.at(-1)), breite = teil.offsetWidth;
+      const links = Math.max(mass(alle[0]).links, Math.min(rand.links + rand.breite - breite, x - r.left + reihe.scrollLeft - griff));
+      for (let n; n = tauscht(links, breite, mass(teil.previousElementSibling), mass(teil.nextElementSibling));) {
+        // Bewegt wird der Nachbar, nicht das gezogene Element: Aus der Seite genommen, verlöre es den Finger
+        const nachbar = n > 0 ? teil.nextElementSibling : teil.previousElementSibling, alt = nachbar.offsetLeft;
+        n > 0 ? teil.before(nachbar) : teil.after(nachbar);
+        rutsche(nachbar, alt - nachbar.offsetLeft);
+      }
+      teil.style.transform = `translateX(${links - mass(teil).links}px) scale(1.05)`;
+    };
+    // Am Rand rollt die Reihe mit, sonst käme man bei vielen Gruppen nicht ans andere Ende
+    const rolle = () => {
+      const r = reihe.getBoundingClientRect(), zug = x < r.left + 36 ? -7 : x > r.right - 36 ? 7 : 0;
+      if (zug) { reihe.scrollLeft += zug; stelleHin(); }
+      bild = requestAnimationFrame(rolle);
+    };
+    const hebe = () => {
+      if (!teil.isConnected) return schluss();
+      zieht = true; vorher = folge().join();
+      griff = x0 - teil.getBoundingClientRect().left;
+      teil.classList.add('gehoben'); reihe.classList.add('sortiert');
+      navigator.vibrate?.(12);
+      stelleHin(); bild = requestAnimationFrame(rolle);
+    };
+    const uhrwerk = setTimeout(hebe, 400);
+    function schluss(gilt) {
+      clearTimeout(uhrwerk); cancelAnimationFrame(bild); ende.abort(); halt = null;
+      if (vorher === null) return;
+      teil.classList.remove('gehoben'); teil.style.transform = ''; reihe.classList.remove('sortiert');
+      // Das Loslassen ist kein Tipp auf die Gruppe
+      const still = c => { c.stopPropagation(); c.preventDefault(); };
+      addEventListener('click', still, true); setTimeout(() => removeEventListener('click', still, true), 60);
+      const neu = folge(), offen = wartet; zieht = wartet = false;
+      if (gilt && neu.join() !== vorher) fertig(neu); else if (offen || neu.join() !== vorher) zeige();
+    }
+    halt = { aktiv: () => vorher !== null };
+    addEventListener('pointermove', m => {
+      if (m.pointerId !== zeiger) return;
+      x = m.clientX;
+      if (vorher !== null) stelleHin(); else if (Math.hypot(x - x0, m.clientY - y0) > 8) schluss();
+    }, hoer);
+    addEventListener('pointerup', m => { if (m.pointerId === zeiger) schluss(true); }, hoer);
+    addEventListener('pointercancel', m => { if (m.pointerId === zeiger) schluss(); }, hoer);
+    addEventListener('blur', () => schluss(), hoer);
+  });
+  // Angehoben gehört der Finger dem Ziehen, nicht dem Rollen. Das geht nur mit einem Lauscher, der nicht passiv ist
+  reihe.addEventListener('touchmove', e => { if (halt?.aktiv() && e.cancelable) e.preventDefault(); }, { passive: false });
+  reihe.addEventListener('contextmenu', e => { if (halt) e.preventDefault(); });
+  reihe.addEventListener('dragstart', e => e.preventDefault());
+}
 // Gruppen: oben wechseln und neu anlegen, darunter eine Gruppe mit Einladen, Kalender, Fotos und Leuten, dazu neue Challenges
 let neuAuf = false;
 async function gruppen() {
   if (!stand.groups.length) return setze(el('h1', 'gross', 'Gruppen'), hinweisKarte('Noch keine Gruppe', 'Leg eine an, allein oder mit deinen Leuten. Oder lass dir einen Einladungslink schicken.'), neueGruppe());
   const g = stand.groups.find(x => x.id === gewaehlt) || stand.groups[0], teile = [];
   if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); meldung = ''; }
-  // Wechseln und anlegen stehen immer ganz oben. An der gewählten Gruppe sitzt immer der Stift zu Leuten und Einstellungen,
-  // lange drücken führt auch hin.
+  // Wechseln und anlegen stehen immer ganz oben. An der gewählten Gruppe sitzt immer der Stift zu Leuten und Einstellungen.
+  // Lange halten und ziehen ordnet die Gruppen um.
   const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null }, meins = zeigNr;
   const fertig = () => { if (aufGruppen() && meins === zeigNr) { setze(...teile); if (z.fokus) { z.fokus = false; seite.querySelector('[data-gewaehlt]')?.focus(); } } };
   // Die Adresse folgt der Seite, ohne einen Schritt im Verlauf. Nur in die Einstellungen führt ein echter Schritt: Zurück verlässt sie wieder
@@ -1085,22 +1153,21 @@ async function gruppen() {
   wahl.setAttribute('role', 'group'); wahl.setAttribute('aria-label', 'Gruppe wechseln');
   for (const x of stand.groups) {
     const hier = x.id === g.id && !neuAuf;
-    let lang = false, uhrwerk;
-    const b = knopf('klein hell', x.name, null, () => { if (lang) return void (lang = false); if (!hier) { gewaehlt = x.id; neuAuf = false; bewege(); zeige(); } });
+    const b = knopf('klein hell', x.name, null, () => { if (!hier) { gewaehlt = x.id; neuAuf = false; bewege(); zeige(); } });
     b.setAttribute('aria-pressed', String(hier)); wahl.append(b);
     if (x.image) { b.prepend(gruppenBild(x)); b.classList.add('mitgb'); }
+    b.dataset.gruppe = x.id;
     if (hier) {
-      b.addEventListener('pointerdown', () => { uhrwerk = setTimeout(() => { lang = true; optionen(); }, 550); });
-      for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, () => clearTimeout(uhrwerk));
-      b.addEventListener('contextmenu', e => e.preventDefault());
       // Der Stift gehört zur gewählten Gruppe und ist immer da: Name und Stift stecken zusammen in einer Pille
       const stift = knopf('rund flach stift', '', 'stift', optionen), pille = el('span', 'gpille');
       stift.setAttribute('aria-label', `${x.name} bearbeiten: Leute und Einstellungen`); stift.setAttribute('aria-pressed', String(z.tab === 'leute'));
-      b.replaceWith(pille); pille.append(b, stift);
+      b.replaceWith(pille); pille.append(b, stift); delete b.dataset.gruppe; pille.dataset.gruppe = x.id;
     }
   }
   const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; entwurf = null; zeige(); });
   plus.setAttribute('aria-pressed', String(neuAuf)); wahl.append(plus);
+  // Die offene Gruppe bleibt offen, auch wenn sie nur als erste der Liste gezeigt wurde
+  if (stand.groups.length > 1) sortierbar(wahl, folge => { gewaehlt = g.id; tu(() => ruf('PUT', '/api/me/groups', { order: folge }), () => ordne(stand.groups, folge)); });
   teile.push(wahl);
   if (neuAuf) { teile.push(neueGruppe()); return fertig(); }
   if (z.tab === 'leute') {
@@ -1575,6 +1642,8 @@ const merkmal = e => [e.tagName, e.type, e.placeholder, e.name, e.getAttribute('
 const stelle = e => { const m = merkmal(e); return [m, [...seite.querySelectorAll(e.tagName)].filter(x => merkmal(x) === m).indexOf(e)]; };
 const finde = ([m, n]) => [...seite.querySelectorAll(m.split('|')[0])].filter(x => merkmal(x) === m)[n];
 function setze(...teile) {
+  // Mitten im Ziehen bleibt die Seite stehen, gezeichnet wird nach dem Loslassen
+  if (zieht) return void (wartet = true);
   const aktiv = seite.contains(document.activeElement) && document.activeElement !== seite ? document.activeElement : null, wo = aktiv && stelle(aktiv);
   const gerollt = bewegt ? [] : [...seite.querySelectorAll('.rollt')].map(e => e.scrollLeft);
   const getippt = bewegt ? [] : [...seite.querySelectorAll('input,textarea')].filter(e => !/^(checkbox|radio|file)$/.test(e.type)).map(e => [e.value, stelle(e)]);
