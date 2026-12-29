@@ -535,7 +535,6 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   @keyframes plopp{from{opacity:0;scale:.6}}
   @keyframes welle{from{opacity:1;scale:.4}to{opacity:0;scale:1.5}}
   @keyframes wackel{from{rotate:-8deg}to{rotate:8deg}}
-  @keyframes zieh{from{stroke-dashoffset:140}}
   @keyframes zitter{25%{translate:-4px 0;rotate:-3deg}50%{translate:4px 0;rotate:3deg}75%{translate:-2px 0}}
   @keyframes funkel{from{opacity:.25;scale:.8}}
   @keyframes schub{0%,100%{translate:0 0}50%{translate:4px 0}}

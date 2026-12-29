@@ -842,7 +842,6 @@ async function fotoWand(g) {
   return teile;
 }
 // Leute und Verwaltung einer Gruppe: wer dabei ist, was läuft, einladen, umbenennen, gehen
-const datum = ms => new Date(ms).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
 const ZUSTAND = { running: 'läuft', upcoming: 'kommt', done: 'vorbei' };
 async function verwaltung(g, z) {
   const d = await hol(`/api/groups/${g.id}`).catch(() => null);
@@ -903,7 +902,6 @@ async function verwaltung(g, z) {
 }
 // Die Runde der Gruppe: ein Zeitraum mit seinen Challenges, zum Blättern. Was läuft, hat den großen Ring zum Abhaken,
 // was kommt oder vorbei ist, einen kleinen. Ein leerer Zeitraum lädt zum Planen ein.
-const STAND = { running: 'läuft', upcoming: 'kommt', done: 'vorbei' };
 async function runde(g, z) {
   const r = await hol(`/api/groups/${g.id}/periods/${z.versatz || 0}`).catch(() => null);
   // Die Nachbarn schon mal holen, damit das Blättern sofort da ist
