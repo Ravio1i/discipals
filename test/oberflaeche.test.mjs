@@ -220,3 +220,46 @@ test('die Einladung zeigt Gruppe, Leute, Challenge und die Regel, ein alter Link
     assert.equal(netz.rufe, 2);
   })();
 });
+
+// Issue 56: Entwurf der neuen Challenge, Namen der Dialoge, Fenstertitel und Fokus
+test('Der Entwurf einer neuen Challenge übersteht das Schließen, bis er angelegt oder verworfen ist', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  // Schließen merkt den Stand je Gruppe, gelesen aus den Feldern, aber nur für die leere „Neue Challenge“
+  assert.match(app, /const merk = !bearb && !vorab, alt = merk \? entwuerfe\.get\(g\.id\) : null;/);
+  assert.match(app, /d\.addEventListener\('close', \(\) => \{\n    if \(merk && !e\.fertig\) \{ if \(e\.schritt === 'eigen'\) e\.lies\?\.\(\); e\.lies = null; entwurfVoll\(e\) \? entwuerfe\.set\(g\.id, e\) : entwuerfe\.delete\(g\.id\); \}/);
+  // Anlegen und Vorschlagen räumen ihn weg, bevor der Dialog schließt
+  assert.equal(app.match(/\{ \.\.\.wasGenau\(\), \.\.\.wannGenau\(\) \}\); fertig\(\); merke\.clear\(\); d\.close\(\);/g).length, 2);
+  // Verwerfen ist ein eigener Knopf am wiedergefundenen Entwurf
+  assert.match(app, /'Dein Entwurf von vorhin\. '\); z\.append\(knopf\('link', 'Verwerfen', null, \(\) => \{ entwuerfe\.delete\(g\.id\)/);
+  const voll = new Function('e', 'return ' + app.match(/const entwurfVoll = e => (.*);/)[1]);
+  const leer = { schritt: 'eigen', eigen: { title: ' ', kind: 'streak', startAmount: '', unit: '', needsPhoto: false } };
+  assert.equal(voll(leer), false);
+  assert.equal(voll({ ...leer, eigen: { ...leer.eigen, title: 'Treppen' } }), true);
+  assert.equal(voll({ ...leer, eigen: { ...leer.eigen, kind: 'anti' } }), true);
+  assert.equal(voll({ ...leer, schritt: 'wann' }), true);
+});
+
+test('Jeder Dialog hat einen Namen, der Fenstertitel nennt die Seite, der Fokus geht nach dem Wechsel auf die Seite', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const auf = app.match(/.*d\.showModal\(\);/g);
+  assert.equal(auf.length, 6);
+  for (const z of auf) assert.ok(/benenne\(d\); d\.showModal\(\)/.test(z) || /document\.body\.append\(d\); d\.showModal\(\);/.test(z) && app.includes("h.id = 'blatt-titel'; d.setAttribute('aria-labelledby', h.id);"), z);
+  assert.match(app, /d\.replaceChildren\(\.\.\.teile\);\n    benenne\(d\);/);
+  const titel = new Function('name', 'return ' + app.match(/const seitenTitel = name => (.*);/)[1]);
+  assert.equal(titel('Gruppen'), 'Gruppen · Discipals');
+  assert.equal(titel(''), 'Discipals');
+  assert.match(app, /TITEL = \{ heute: 'Heute', gruppen: 'Gruppen', inspiration: 'Inspiration', profil: 'Profil' \}/);
+  assert.match(app, /bewege\(\); zeige\(\); if \(!document\.querySelector\('dialog\[open\]'\)\) seite\.focus\(\{ preventScroll: true \}\); \}\);/);
+});
+
+test('Die erste Challenge einer neuen Gruppe zeigt höchstens acht Ideen, der Knopf bleibt unten stehen', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
+  const sicht = new Function('IDEEN_ZUERST', 'return ' + app.match(/const ideenSicht = (.*);/)[1])(+app.match(/const IDEEN_ZUERST = (\d+);/)[1]);
+  const pool = Array.from({ length: 30 }, (_, i) => ({ id: 'p' + i }));
+  assert.equal(sicht(pool, null, false).length, 8);
+  assert.deepEqual(sicht(pool, 'p20', false).map(p => p.id).slice(-2), ['p7', 'p20']);
+  assert.equal(sicht(pool, null, true).length, 30);
+  assert.match(app, /e\.mehrIdeen \? 'Weniger Ideen' : 'Mehr Ideen'/);
+  assert.match(app, /male\(\); reihe\.classList\.add\('klebt'\);/);
+  assert.match(css, /\.tun\.klebt\{position:sticky;bottom:calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
+});

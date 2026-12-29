@@ -45,6 +45,9 @@ main{flex:1;display:flex;flex-direction:column;outline:0;padding:6px 0 10px}
 /* Knöpfe: leicht, nichts Schweres */
 .tun{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;min-height:46px}
 .tun.mittig{justify-content:center}
+/* Der Knopf unter einer langen Liste bleibt am unteren Rand stehen, am Handy über der Leiste */
+.tun.klebt{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:2;padding:8px 0;background:var(--bg)}
+.leer .tun.klebt{background:var(--fl)}
 .haken{height:46px;padding:0 20px 0 16px;border-radius:23px;border:0;background:var(--akz);color:var(--auf);font-size:15px;font-weight:600;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
 .haken.schmal{align-self:flex-start;margin-top:10px;padding:0 20px}
 .haken.breit{width:100%;justify-content:center;padding:0 20px}
@@ -428,6 +431,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 
 /* Großer Bildschirm: breite Seite statt einer Handyspalte in der Mitte */
 @media (min-width:860px){
+  .tun.klebt{bottom:0}
   .app,.gast .app{max-width:1080px;padding:20px 32px 48px}
   .kopf{height:52px;margin-bottom:18px}
   .nav{position:static;translate:none;box-shadow:none;background:transparent;margin-right:auto;margin-left:18px;padding:0}
