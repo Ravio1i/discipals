@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { neueDb, person } from './d1.mjs';
-import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender } from '../src/kern.js';
+import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, zeitraumDer, schlageVor, nimmAn } from '../src/kern.js';
 
 const am = (tag, uhr = '10:00') => Date.parse(`${tag}T${uhr}:00+01:00`);
 const code = c => ({ status: c.status, code: c.code });
@@ -198,6 +198,30 @@ test('wer später dazukommt, zählt erst ab dann, und wer geht, bleibt im Kalend
   assert.deepEqual(k.days[4].entries.map(e => [e.name, e.note]), [['Lio', ''], ['Mira', 'noch da']]);
   const leute = (await lies(db, 'lio', g.id, am('2026-12-24'))).members;
   assert.deepEqual(leute.map(p => [p.name, p.since]), [['Lio', null], ['Ben', { day: 12, title: 'Liegestütz-Dezember' }]]);
+});
+
+test('eine Challenge mit Text-Pflicht lässt sich nur mit Text abhaken', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24');
+  const c = await starteChallenge(db, 'lio', g.id, { title: 'Etwas lernen', startDay: '2026-12-01', needsText: true });
+  const ohneText = e => e.status === 422 && e.code === 'text_required';
+  for (const e of [{}, { note: '' }, { note: '  ' }]) await assert.rejects(hakeAb(db, 'lio', c.id, e, tag), ohneText);
+  assert.equal(db.roh.prepare('SELECT COUNT(*) AS n FROM checkins').get().n, 0);
+  await hakeAb(db, 'lio', c.id, { note: ' Knoten ' }, tag);
+  // Ändern geht, leeren nicht, und ein Foto dazu lässt den Text stehen
+  await hakeAb(db, 'lio', c.id, { note: 'Palstek' }, tag);
+  await assert.rejects(hakeAb(db, 'lio', c.id, { note: '' }, tag), ohneText);
+  await hakeAb(db, 'lio', c.id, { photoKey: 'g/abc/1' }, tag);
+  const h = (await heuteFuer(db, 'lio', tag)).challenges[0];
+  assert.deepEqual([h.needsText, h.members[0].note, h.members[0].photo], [true, 'Palstek', 'g/abc/1']);
+  assert.equal((await zeitraumDer(db, 'lio', g.id, 0, tag)).challenges[0].needsText, true);
+});
+
+test('Text-Pflicht: gilt auch aus einem Vorschlag, nicht beim Lassen, und ohne Angabe ist sie aus', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24');
+  const v = await schlageVor(db, 'mira', g.id, { title: 'Komplimente', period: 0, needsText: true }, tag);
+  assert.equal((await nimmAn(db, 'lio', v.id, tag)).needsText, true);
+  assert.equal((await starteChallenge(db, 'lio', g.id, { title: 'Kein Fleisch', kind: 'anti', needsText: true }, tag)).needsText, false);
+  assert.equal((await starteChallenge(db, 'lio', g.id, { title: 'Plank' }, tag)).needsText, false);
 });
 
 test('eine eigene Challenge nimmt Titel, Dauer, Zahl, Foto und Necken an und prüft die Angaben', async () => {

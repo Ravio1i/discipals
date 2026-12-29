@@ -124,7 +124,7 @@ let hakt = 0;
 const erstesHeute = c => { const t = stand.groups.find(g => g.id === c.group.id)?.today; return !!t && c.reportDay === t && !stand.challenges.some(x => x.id !== c.id && x.reportDay === t && x.members.some(p => p.me && p.done && !p.slip)); };
 const hakeAb = async (alt, note) => {
   if (echt) hakt++;
-  await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).finally(() => { hakt--; }), () => {
+  await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).then(() => texte.delete(textZu(alt))).finally(() => { hakt--; }), () => {
     const c = aktuell(alt), ich = c.members.find(p => p.me);
     if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; if (erstesHeute(c)) stand.streak = (stand.streak || 0) + 1; stand.open--; ich.at = Date.now(); }
     ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
@@ -151,15 +151,18 @@ async function verkleinere(datei, max = 1280, quadrat = false) {
   }
   throw new Error('Das Foto ist zu groß.');
 }
+// Texte, die beim Abhaken geschrieben, aber noch nicht angekommen sind: Bricht das Foto oder das Netz ab, ist nichts verloren
+const texte = new Map(), textZu = c => `${c.id} ${c.reportDay}`;
 // Öffnet Kamera oder Galerie und hakt mit dem Foto ab
 function fotoWahl(c) {
   const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.capture = 'environment'; wahl.hidden = true;
   wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
-    const bild = await verkleinere(wahl.files[0]);
+    const bild = await verkleinere(wahl.files[0]), note = c.needsText && !c.done ? texte.get(textZu(c)) : null;
     let r;
-    try { r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: bild }); }
+    try { r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg', ...(note ? { 'x-note': encodeURIComponent(note) } : {}) }, body: bild }); }
     catch (_) { throw new Error('Kein Netz. Das Foto wurde nicht gesendet.'); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Foto kam nicht an.');
+    texte.delete(textZu(c));
   }, () => { if (!echt) meldung = 'Fotos gehen erst mit Anmeldung.'; }));
   return wahl;
 }
@@ -174,9 +177,24 @@ function fotoAuf(c, wahl) {
   reihe.append(knopf('haken', 'Foto aufnehmen', 'foto', () => { try { localStorage.setItem(FOTO_GESAGT, JSON.stringify([...fotoGesagt(), id].slice(-50))); } catch (_) {} d.close(); wahl.click(); }), knopf('link', 'Abbrechen', null, () => d.close()));
   d.append(reihe); d.addEventListener('close', () => d.remove()); document.body.append(d); benenne(d); d.showModal();
 }
+// Abhaken, wie es die Challenge verlangt: erst der Text, dann das Foto, sonst gleich
+function abhaken(c, wahl = null) {
+  const weiter = note => wahl ? fotoAuf(c, wahl) : hakeAb(c, note);
+  if (!c.needsText || c.done) return weiter();
+  const d = el('dialog', 'frage'), form = el('form'), reihe = el('div', 'tun'), ja = el('button', 'haken', wahl ? 'Weiter zum Foto' : 'Abhaken');
+  ja.type = 'submit'; form.append(el('p', 'satz', c.title));
+  const wort = feld(form, 'Dein Text für heute', 'text', texte.get(textZu(c)) || '', { maxLength: 200, required: true, enterKeyHint: wahl ? 'next' : 'done' });
+  wort.addEventListener('input', () => texte.set(textZu(c), wort.value));
+  reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close())); form.append(reihe); d.append(form);
+  form.addEventListener('submit', e => {
+    e.preventDefault(); wort.value = wort.value.trim(); if (!form.reportValidity()) return;
+    texte.set(textZu(c), wort.value); d.close(); weiter(wort.value);
+  });
+  d.addEventListener('close', () => d.remove()); document.body.append(d); benenne(d); d.showModal(); wort.focus();
+}
 function fotoKnopf(c, klasse, text) {
   const wahl = fotoWahl(c);
-  const b = knopf(klasse, text, 'foto', () => fotoAuf(c, wahl));
+  const b = knopf(klasse, text, 'foto', () => abhaken(c, wahl));
   if (!text) b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
   const huelle = el('span', 'huelle'); huelle.append(b, wahl);
   return huelle;
@@ -238,11 +256,11 @@ async function stupse(c, p, sag, b) {
 // Das Kommentarfeld klappt nur auf, wenn man es will
 function kommentar(c) {
   const form = el('form', 'zeile'), feld = el('input'), ich = c.members.find(p => p.me);
-  feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu'; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || '';
+  feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu'; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || ''; feld.required = !!c.needsText;
   const senden = el('button', 'rund voll'); senden.type = 'submit'; senden.setAttribute('aria-label', 'Kommentar speichern');
   senden.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg>';
   form.append(feld, senden);
-  form.addEventListener('submit', e => { e.preventDefault(); schreibt = null; hakeAb(c, feld.value); });
+  form.addEventListener('submit', e => { e.preventDefault(); feld.value = feld.value.trim(); if (!form.reportValidity()) return; schreibt = null; hakeAb(c, feld.value); });
   return form;
 }
 
@@ -274,7 +292,7 @@ function abhakFlaeche(c) {
   const b = el('button', 'abhak' + (ich?.slip ? ' riss' : c.done && !c.waiting ? ' voll' : '')), wahl = c.needsPhoto && !c.done ? fotoWahl(c) : null;
   b.type = 'button'; b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 20 20">${ich?.slip ? BILD.kreuz : BILD.haken}</svg>`;
   b.setAttribute('aria-label', c.waiting ? `${c.title}: morgen bestätigst du den ersten Tag` : ich?.slip ? `${c.title}: gestern nicht geschafft` : anti ? (c.done ? `${c.title}: gestern geschafft` : `${c.title}: gestern geschafft, bestätigen`) : c.done ? `${c.title}: heute geschafft` : c.needsPhoto ? `${c.title} mit Foto abhaken` : `${c.title} für heute abhaken`);
-  if (c.done) b.disabled = true; else b.addEventListener('click', () => wahl ? fotoAuf(c, wahl) : hakeAb(c));
+  if (c.done) b.disabled = true; else b.addEventListener('click', () => abhaken(c, wahl));
   return wahl ? [b, wahl] : [b];
 }
 // Anti-Challenge: Gestern hat es nicht geklappt. Die Ausnahme braucht einen Grund, die Gruppe sieht ihn.
@@ -410,7 +428,7 @@ function zeile(c) {
     antwort.append(knopf('klein voll', 'Geschafft', 'haken', () => hakeAb(c)), knopf('klein rand', 'Ausnahme', null, () => frageAusnahme(c)));
     antwort.setAttribute('role', 'group'); antwort.setAttribute('aria-label', `${c.title} gestern`); li.append(antwort);
   } else if (c.needsPhoto) li.append(fotoKnopf(c, 'ckreis', ''));
-  else { const b = knopf('ckreis', '', 'haken', () => hakeAb(c)); b.setAttribute('aria-label', `${c.title} abhaken`); li.append(b); }
+  else { const b = knopf('ckreis', '', 'haken', () => abhaken(c)); b.setAttribute('aria-label', `${c.title} abhaken`); li.append(b); }
   return li;
 }
 // Mehrere Challenges: oben der Tagesring, daneben oder darunter erst das Offene, dann das Erledigte
@@ -587,22 +605,22 @@ function tageWahl(g, f, neu) {
   return kasten;
 }
 // Aus einem Eintrag der Sammlung werden die Angaben im Formular. Alles bleibt änderbar.
-const ausPool = p => ({ ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto });
+const ausPool = p => ({ ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto, needsText: false });
 // Neue Challenge in Schritten: die eigene Challenge mit Art und Einzelheiten (auf Wunsch aus der Liste „Inspiration“ vorgefüllt), dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
 // Mit bearb (einer Challenge aus dem Zeitraum) wird dieselbe Maske zum Bearbeiten: Speichern statt Weiter, daneben Löschen.
 const entwuerfe = new Map();
 // Ein Entwurf lohnt das Merken, sobald etwas eingetragen ist
-const entwurfVoll = e => !!(e.eigen.title.trim() || e.eigen.startAmount || e.eigen.unit || e.eigen.kind !== 'streak' || e.eigen.needsPhoto || e.schritt === 'wann');
+const entwurfVoll = e => !!(e.eigen.title.trim() || e.eigen.startAmount || e.eigen.unit || e.eigen.kind !== 'streak' || e.eigen.needsPhoto || e.eigen.needsText || e.schritt === 'wann');
 function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = null) {
   // Nur die leere „Neue Challenge“ merkt sich einen Entwurf, nicht das Bearbeiten und nicht eine Idee aus der Inspiration
   const merk = !bearb && !vorab, alt = merk ? entwuerfe.get(g.id) : null;
-  const leer = () => ({ schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } });
+  const leer = () => ({ schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, needsText: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } });
   const d = el('dialog', 'frage'), e = alt || leer();
   const fertig = () => { e.fertig = true; entwuerfe.delete(g.id); };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   if (vorab) Object.assign(e.eigen, ausPool(vorab));
-  if (bearb) Object.assign(e.eigen, { title: bearb.title, kind: bearb.kind, startAmount: bearb.startAmount || '', step: bearb.step || '', unit: bearb.unit || '', needsPhoto: bearb.needsPhoto, teasing: bearb.teasing });
+  if (bearb) Object.assign(e.eigen, { title: bearb.title, kind: bearb.kind, startAmount: bearb.startAmount || '', step: bearb.step || '', unit: bearb.unit || '', needsPhoto: bearb.needsPhoto, needsText: bearb.needsText, teasing: bearb.teasing });
   const male = () => {
     const teile = [];
     if (e.schritt === 'was') {
@@ -644,9 +662,9 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       titel.addEventListener('input', vorschau);
       mehr.append(el('div', 'marke oben', 'Ziel'), ziele, satz, schau);
       zeigZiel();
-      const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Anstupsen erlaubt', x.teasing);
-      mehr.append(fl);
-      const lies = e.lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
+      const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [tl, braucht] = schalter('Braucht einen Text', x.needsText), [nl, necken] = schalter('Anstupsen erlaubt', x.teasing);
+      mehr.append(fl, tl);
+      const lies = e.lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, needsText: braucht.checked, teasing: necken.checked });
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
       const weiter = el('button', 'haken', bearb ? 'Speichern' : 'Weiter'), reihe = el('div', 'tun'), fehler = el('p', 'meldung'); weiter.type = 'submit';
@@ -659,7 +677,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
         ev.preventDefault(); lies();
         if (!bearb) { e.p = { title: x.title.trim(), eigen: true, kind: x.kind }; e.schritt = 'wann'; return male(); }
         weiter.disabled = true;
-        try { await ruf('PUT', `/api/challenges/${bearb.id}`, { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing }); merke.clear(); d.close(); await lade(); zeige(); }
+        try { await ruf('PUT', `/api/challenges/${bearb.id}`, { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, needsText: x.needsText, teasing: x.teasing }); merke.clear(); d.close(); await lade(); zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; weiter.disabled = false; }
       });
       teile.push(form);
@@ -675,7 +693,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       warn.textContent = !z ? '' : z.doppelt ? `„${e.p.title}“ läuft in der Zeit schon.`
         : z.dazu.length ? `Dann läuft auch ${z.dazu.map(c => `„${c.title}“ (bis ${kurz(c.endDay)})`).join(' und ')}.` : '';
       warn.hidden = !warn.textContent; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
-      const wasGenau = () => { const x = e.eigen; return { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, teasing: x.teasing }; };
+      const wasGenau = () => { const x = e.eigen; return { title: x.title, kind: x.kind, unit: x.unit, startAmount: +x.startAmount || 0, step: +x.step || 0, needsPhoto: x.needsPhoto, needsText: x.needsText, teasing: x.teasing }; };
       const wannGenau = () => f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;

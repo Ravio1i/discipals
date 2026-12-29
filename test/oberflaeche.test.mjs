@@ -242,7 +242,7 @@ test('Der Entwurf einer neuen Challenge übersteht das Schließen, bis er angele
 test('Jeder Dialog hat einen Namen, der Fenstertitel nennt die Seite, der Fokus geht nach dem Wechsel auf die Seite', () => {
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const auf = app.match(/.*d\.showModal\(\);/g);
-  assert.equal(auf.length, 6);
+  assert.equal(auf.length, 7);
   for (const z of auf) assert.ok(/benenne\(d\); d\.showModal\(\)/.test(z) || /document\.body\.append\(d\); d\.showModal\(\);/.test(z) && app.includes("h.id = 'blatt-titel'; d.setAttribute('aria-labelledby', h.id);"), z);
   assert.match(app, /d\.replaceChildren\(\.\.\.teile\);\n    benenne\(d\);/);
   const titel = new Function('name', 'return ' + app.match(/const seitenTitel = name => (.*);/)[1]);
@@ -392,4 +392,14 @@ test('Startbildschirm: Karte erst nach dem ersten Abhaken, einmal, nie installie
   assert.match(js, /const installiert = \(\) => matchMedia\('\(display-mode: standalone\)'\)\.matches \|\| navigator\.standalone === true;/);
   // Das Zeichen im Kopf hat wie das Icon ein Loch
   assert.match(css, /\.vier i:last-child\{background:none;border:1\.5px dashed var\(--s3\)\}/);
+});
+
+test('Text-Pflicht: Schalter neben dem fürs Foto, und jeder Weg zum Abhaken fragt vorher nach dem Text', () => {
+  const js = lies('app.js');
+  assert.match(js, /schalter\('Braucht ein Foto', x\.needsPhoto\), \[tl, braucht\] = schalter\('Braucht einen Text', x\.needsText\)/);
+  assert.equal(js.match(/needsText: x\.needsText/g).length, 2, 'Anlegen, Vorschlagen und Bearbeiten senden den Schalter');
+  // Direkt abhaken nur das Lassen und der Kommentar danach, sonst immer über abhaken()
+  const direkt = js.split('\n').filter(z => /\bhakeAb\(/.test(z));
+  assert.equal(direkt.length, 3, direkt.join('\n'));
+  assert.equal(js.match(/=> fotoAuf\(/g), null);
 });

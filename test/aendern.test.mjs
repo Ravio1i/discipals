@@ -44,6 +44,21 @@ test('nur was angegeben ist, ändert sich; Foto und Necken lassen sich umschalte
   await hakeAb(db, 'lio', c.id, {}, heute);
 });
 
+test('Text-Pflicht mitten in der Challenge: Einträge ohne Text bleiben gültig, neue brauchen einen', async () => {
+  const { db, g } = await gruppe(am('2026-12-01'));
+  const c = await starteChallenge(db, 'lio', g.id, { title: 'Lesen', startDay: '2026-12-01', days: 31 }, am('2026-12-01'));
+  await hakeAb(db, 'lio', c.id, {}, am('2026-12-23')); await hakeAb(db, 'lio', c.id, {}, heute);
+  assert.equal((await aendere(db, 'lio', c.id, { needsText: true }, heute)).needsText, true);
+  const h = (await heuteFuer(db, 'lio', heute)).challenges[0];
+  assert.deepEqual([h.needsText, h.done, h.streak], [true, true, 2]);
+  await hakeAb(db, 'lio', c.id, { photoKey: 'g/x/1' }, heute);
+  await assert.rejects(hakeAb(db, 'mira', c.id, {}, heute), e => e.code === 'text_required');
+  // Eine Änderung ohne Angabe dazu lässt den Schalter stehen
+  assert.equal((await aendere(db, 'lio', c.id, { title: 'Bücher' }, heute)).needsText, true);
+  assert.equal((await aendere(db, 'lio', c.id, { needsText: false }, heute)).needsText, false);
+  await hakeAb(db, 'mira', c.id, {}, heute);
+});
+
 test('falsche Angaben, ein vergebener Name und fehlendes Recht werden abgelehnt', async () => {
   const { db, g } = await gruppe(am('2026-12-01'));
   const c = await starteChallenge(db, 'lio', g.id, { title: 'Lesen', startDay: '2026-12-01', days: 31 }, am('2026-12-01'));

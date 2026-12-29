@@ -189,10 +189,13 @@ export async function api(req, env, ctx) {
     const bild = new Uint8Array(await req.arrayBuffer());
     if (bild.length > FOTO_MAX) throw new Fehler(413, 'photo_too_large', 'Das Foto ist zu groß.');
     if (bild.length < 4 || bild[0] !== 0xff || bild[1] !== 0xd8 || bild[2] !== 0xff) throw new Fehler(422, 'photo_invalid', 'Das ist kein JPEG.');
+    // Der Text zum Foto steht kodiert im Kopf der Anfrage, nicht in der Adresse: Adressen landen in Protokollen
+    let note;
+    try { note = req.headers.has('x-note') ? decodeURIComponent(req.headers.get('x-note')) : undefined; } catch (_) { throw new Fehler(422, 'field_invalid', 'Der Text passt nicht.'); }
     const key = await fotoPlatz(db, ich, t[1]);
     await env.FOTOS.put(key, bild, { httpMetadata: { contentType: 'image/jpeg' } });
     let r;
-    try { r = await hakeAb(db, ich, t[1], { photoKey: key }); } catch (e) { await env.FOTOS.delete(key); throw e; }
+    try { r = await hakeAb(db, ich, t[1], { photoKey: key, note }); } catch (e) { await env.FOTOS.delete(key); throw e; }
     if (r.replaced) await env.FOTOS.delete(r.replaced);
     if (r.first) await danach(() => push.nachAbhaken(db, ich, t[1], pushOpt));
     return json({ day: r.day, first: r.first, photo: key });
