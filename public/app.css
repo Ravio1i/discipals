@@ -18,7 +18,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .logo{text-decoration:none;display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700;letter-spacing:-.02em}
 .vier{display:grid;grid-template-columns:7px 7px;gap:2px}
 .vier i{width:7px;height:7px;border-radius:50%;background:var(--s2)}
-.vier i:first-child{background:var(--s1)}.vier i:last-child{background:var(--s3)}
+.vier i:first-child{background:var(--s1)}.vier i:last-child{background:none;border:1.5px dashed var(--s3)}
 .rechts{display:flex;align-items:center;gap:8px}
 /* Rechts oben: angemeldet der eigene Kreis zum Profil, sonst der Knopf zum Anmelden */
 .konto{height:44px;padding:0 18px;border-radius:22px;background:var(--akz);color:var(--auf);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;text-decoration:none}
@@ -208,6 +208,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .pushfrage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 20px;margin:10px 0 0;text-align:center}
 .pushfrage p{flex:1 1 100%;margin:0;color:var(--leise)}
 .pushfrage .link{min-height:44px}
+.schritte{margin:0 0 12px;padding-left:22px;font-size:16px;line-height:1.5}.schritte li{margin:0 0 6px}
 .leer.innen{margin:0 0 12px;padding:0;background:none}
 
 /* Gruppen: Kopf mit Einladen, Rückfrage vor dem Start einer Challenge */
