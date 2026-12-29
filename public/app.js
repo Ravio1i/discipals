@@ -116,11 +116,13 @@ const letzter = (p, z) => { if (p.days) p.days = p.days.slice(0, -1) + z; };
 const aktuell = c => stand.challenges.find(x => x.id === c.id) || c;
 // hakt zählt die Anfragen, die noch laufen: Solange ist das Abhaken nur vorab zu sehen und nicht bestätigt (siehe pushFrage)
 let hakt = 0;
+// Die Serie über alles wächst vorab nur im klaren Fall: der erste Haken für heute. Alles andere zeigt der Server gleich danach
+const erstesHeute = c => { const t = stand.groups.find(g => g.id === c.group.id)?.today; return !!t && c.reportDay === t && !stand.challenges.some(x => x.id !== c.id && x.reportDay === t && x.members.some(p => p.me && p.done && !p.slip)); };
 const hakeAb = async (alt, note) => {
   if (echt) hakt++;
   await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).finally(() => { hakt--; }), () => {
     const c = aktuell(alt), ich = c.members.find(p => p.me);
-    if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; stand.open--; ich.at = Date.now(); }
+    if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; if (erstesHeute(c)) stand.streak = (stand.streak || 0) + 1; stand.open--; ich.at = Date.now(); }
     ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
   });
   // Bleibt die Seite stehen, weil der Server den vorab gezeigten Stand bestätigt, fehlt das Angebot noch
@@ -202,7 +204,7 @@ function foto(key, name, klasse = 'mini') {
 const nimmZurueck = alt => tu(() => ruf('DELETE', `/api/challenges/${alt.id}/checkin`), () => {
   const c = aktuell(alt), ich = c.members.find(p => p.me);
   if (!ich.done) return;
-  if (!ich.slip) c.streak = Math.max(0, c.streak - 1);
+  if (!ich.slip) { c.streak = Math.max(0, c.streak - 1); if (erstesHeute(c)) stand.streak = Math.max(0, (stand.streak || 0) - 1); }
   ich.done = false; ich.slip = false; ich.note = ''; c.done = false; stand.open++; letzter(ich, '0');
 });
 
@@ -317,7 +319,8 @@ function gruss(mitLage = true) {
   kasten.append(el('h1', 'gross', vorname ? `Hallo ${vorname}` : 'Hallo'));
   // Mit Tagesring steht die Zahl schon dort, zweimal zählen verwirrt nur
   if (mitLage) kasten.append(lage);
-  const streak = Math.max(0, ...cs.map(c => c.streak));
+  // Dieselbe Zahl wie der Ring im Profil: Tage in Folge mit mindestens einem Haken. Der Server rechnet sie an einer Stelle
+  const streak = stand.streak || 0;
   if (streak) kasten.append(el('span', 'sticker', `${mz(streak, 'Tag', 'Tage')} in Folge`));
   return kasten;
 }

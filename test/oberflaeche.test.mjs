@@ -293,3 +293,10 @@ test('der Stift zu den Einstellungen sitzt immer an der gewählten Gruppe', () =
   assert.doesNotMatch(bau, /matchMedia/);
   assert.match(bau, /if \(hier\) \{[\s\S]*knopf\('rund flach stift', '', 'stift', optionen\)[\s\S]*bearbeiten: Leute und Einstellungen/);
 });
+
+test('Heute zeigt die Serienzahl des Servers und rechnet keine eigene', () => {
+  const app = lies('app.js'), kern = readFileSync(new URL('../src/kern.js', import.meta.url), 'utf8');
+  assert.match(app, /const streak = stand\.streak \|\| 0;/);
+  assert.doesNotMatch(app, /Math\.max\(0, \.\.\.cs\.map\(c => c\.streak\)\)/);
+  assert.equal(kern.split('gesamtSerie(').length - 1, 2, 'Heute und Kalender rufen dieselbe Rechnung');
+});
