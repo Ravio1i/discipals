@@ -167,6 +167,11 @@ button:disabled{opacity:1;cursor:default}
 .anmeld .wort.lang{color:var(--leise);font-size:14px;margin-bottom:16px}
 .anmeld .haken.hell.breit{align-self:auto;width:100%}
 .anmeld .haken.breit.weg1{margin-top:4px}
+/* Die Wege sehen in allen Apps gleich aus: gleich hoch, das Zeichen links, die Schrift in der Mitte, der Passkey klein darunter */
+.anmeld .haken.weg,.anmeld .haken.weg1{position:relative;height:50px;border-radius:25px;padding:0 48px;font-size:16px}
+.anmeld .weg svg{position:absolute;left:20px;top:15px}.anmeld .weg svg.voll{stroke:none}
+.anmeld>.link{display:flex;margin:6px auto 0}
+@media (max-width:359px){.anmeld .haken.weg{padding:0 16px 0 44px;font-size:15px}.anmeld .haken.weg1{padding:0 16px;font-size:15px}}
 .oder{display:flex;align-items:center;gap:12px;margin:14px 0 6px;font-size:13px;color:var(--leise)}
 .oder::before,.oder::after{content:"";flex:1;height:1.5px;background:var(--aus)}
 
