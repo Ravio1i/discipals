@@ -285,7 +285,7 @@ test('die gewählte Gruppe und ihre Einstellungen stehen in der Adresse', () => 
   assert.match(app, /liesOrt = true; location\.hash = gruppenHash\(g\.id, true\)/);
   assert.match(app, /liesOrt = true; location\.hash = gruppenHash\(g\.id, false\)/);
   // Nur eigene Seitennamen, nie geerbte wie "constructor"
-  assert.match(app, /Object\.hasOwn\(SEITEN, location\.hash\.slice\(1\)\)/);
+  assert.match(app, /Object\.keys\(SEITEN\)\.find\(k => '#' \+ k === location\.hash\) \|\| 'heute'/);
   assert.doesNotMatch(app, /SEITEN\[location\.hash/);
   assert.match(app, /addEventListener\('hashchange', \(\) => \{[^\n]*liesOrt = true; bewege\(\); zeige\(\);/);
   assert.match(app, /const name = aufGruppen\(\) \? 'gruppen' :/);

@@ -1645,7 +1645,8 @@ function zeige() {
   if (!echt) { const an = /^#(anmelden|profil)$/.test(location.hash), ein = /^#join=/i.test(location.hash); document.title = seitenTitel(ein ? 'Einladung' : an ? 'Anmelden' : ''); return ein ? heute() : an ? anmelden() : willkommen(); }
   const gemerkt = sessionStorage.getItem(MERK);
   if (gemerkt) { sessionStorage.removeItem(MERK); if (/^[a-z0-9]{4,20}$/i.test(gemerkt)) return void (location.hash = '#join=' + gemerkt); }
-  const name = aufGruppen() ? 'gruppen' : Object.hasOwn(SEITEN, location.hash.slice(1)) ? location.hash.slice(1) : 'heute';
+  // Der Name kommt aus der eigenen Liste, nie aus der Adresse selbst: "#constructor" ruft so nichts Geerbtes auf
+  const name = aufGruppen() ? 'gruppen' : Object.keys(SEITEN).find(k => '#' + k === location.hash) || 'heute';
   ausOrt();
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.title = seitenTitel(/^#join=/i.test(location.hash) ? 'Einladung' : TITEL[name]);
