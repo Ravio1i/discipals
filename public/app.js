@@ -1075,6 +1075,9 @@ const tauscht = (links, breite, vor, nach) => nach && links + breite > nach.link
 // Lange halten hebt eine Gruppe an, Ziehen schiebt sie an ihren Platz. Wer vorher wischt, rollt die Reihe wie immer,
 // und ein kurzer Tipp wechselt die Gruppe. Solange gezogen wird, wartet jedes Neuzeichnen (siehe setze).
 let zieht = false, wartet = false;
+// Reihenfolgen gehen nacheinander zum Server, sonst könnte eine ältere, die unterwegs hängt, die neuere überschreiben
+let sortiert = Promise.resolve();
+const speichereFolge = folge => sortiert = sortiert.catch(() => {}).then(() => ruf('PUT', '/api/me/groups', { order: folge }));
 function sortierbar(reihe, fertig) {
   let halt = null;
   const plaetze = () => [...reihe.children].filter(x => x.dataset.gruppe), folge = () => plaetze().map(x => x.dataset.gruppe);
@@ -1167,7 +1170,7 @@ async function gruppen() {
   const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; entwurf = null; zeige(); });
   plus.setAttribute('aria-pressed', String(neuAuf)); wahl.append(plus);
   // Die offene Gruppe bleibt offen, auch wenn sie nur als erste der Liste gezeigt wurde
-  if (stand.groups.length > 1) sortierbar(wahl, folge => { gewaehlt = g.id; tu(() => ruf('PUT', '/api/me/groups', { order: folge }), () => ordne(stand.groups, folge)); });
+  if (stand.groups.length > 1) sortierbar(wahl, folge => { gewaehlt = g.id; tu(() => speichereFolge(folge), () => ordne(stand.groups, folge)); });
   teile.push(wahl);
   if (neuAuf) { teile.push(neueGruppe()); return fertig(); }
   if (z.tab === 'leute') {

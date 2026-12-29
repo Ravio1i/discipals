@@ -62,3 +62,14 @@ test('beim Ziehen tauscht eine Gruppe über der Mitte des Nachbarn den Platz und
   // Ein Neuzeichnen darf die angehobene Gruppe nicht unter dem Finger wegnehmen
   assert.match(app, /function setze\(\.\.\.teile\) \{\n[^\n]*\n  if \(zieht\) return void \(wartet = true\);/);
 });
+
+test('zwei Reihenfolgen kurz nacheinander kommen in dieser Folge an, auch nach einem Fehler', async () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), von = app.indexOf('let sortiert ='), los = [], da = [];
+  const speichere = new Function('ruf', `${app.slice(von, app.indexOf('function sortierbar'))}; return speichereFolge;`)((m, p, b) => { da.push(b.order); return new Promise((ja, nein) => los.push({ ja, nein })); });
+  const dran = () => new Promise(r => setImmediate(r));
+  const eins = speichere(['b', 'a']), zwei = speichere(['a', 'b']);
+  await dran(); assert.deepEqual(da, [['b', 'a']], 'die zweite wartet');
+  los[0].nein(new Error('Kein Netz.')); await assert.rejects(eins);
+  await dran(); assert.deepEqual(da, [['b', 'a'], ['a', 'b']]);
+  los[1].ja({}); await zwei;
+});
