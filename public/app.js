@@ -131,6 +131,7 @@ const hakeAb = async (alt, note) => {
   });
   // Bleibt die Seite stehen, weil der Server den vorab gezeigten Stand bestätigt, fehlt das Angebot noch
   if (!hakt && !meldung && !document.querySelector('.pushfrage') && pushFrage(stand.challenges).length) zeige();
+  if (!hakt && !meldung && !document.querySelector('.pushfrage') && installKarte(stand.challenges).length) zeige();
 };
 // Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
 // Mit quadrat wird die Mitte ausgeschnitten (Gruppenbild).
@@ -422,7 +423,7 @@ function meinTag(cs, hinweise) {
   const reihe = (titel, liste) => { const ul = el('ul', 'liste'); ul.append(...liste.map(zeile)); return [el('h2', 'titel', titel), ul]; };
   // Im Ring hat jede Challenge ihren festen Platz, egal ob schon erledigt
   const fest = [...(zaehlt.length ? zaehlt : cs)].sort((a, b) => (a.group.name + a.title + a.id).localeCompare(b.group.name + b.title + b.id, 'de'));
-  links.append(tagesring(fest), ...pushFrage(cs));
+  links.append(tagesring(fest), ...pushFrage(cs), ...installKarte(cs));
   if (offen.length) rechts.append(...reihe(`Offen · ${offen.length}`, offen));
   if (fertig.length) {
     // Viel Erledigtes klappt ein, solange noch etwas offen ist
@@ -801,7 +802,7 @@ function heute() {
       kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { if (eigen) await merkeName(eigen.value); await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     }
     teile.push(kasten);
-  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), ...pushFrage(cs), merke); }
+  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), ...pushFrage(cs), ...installKarte(cs), merke); }
   else if (cs.length) teile.push(gruss(false), ...meinTag(cs, hinweise));
   else {
     teile.push(gruss());
@@ -1311,6 +1312,39 @@ function pushFrage(cs) {
   }), knopf('link', 'Nicht jetzt', null, () => { merk(); z.remove(); }));
   return [z];
 }
+// Auf den Startbildschirm: nie an der Tür, einmal nach dem ersten eigenen Abhaken, und immer im Profil (#57, #67)
+const INSTALL_ZU = 'install-zu';
+const installZeigen = (installiert, zu, erfolg) => !installiert && !zu && !!erfolg;
+// Wo der Browser selbst fragen kann, fragt er. Am iPhone und iPad geht es nur von Hand über „Teilen“.
+const installWeg = (hatFrage, ua, finger) => hatFrage ? 'frage' : /iPhone|iPad|iPod/.test(ua) || /Macintosh/.test(ua) && finger > 1 ? 'iphone' : 'sonst';
+const INSTALL_TEXT = {
+  iphone: ['Tippe in Safari auf „Teilen“.', 'Wähle „Zum Home-Bildschirm“.', 'Erst von dort gehen am iPhone auch Erinnerungen.'],
+  sonst: ['Öffne das Menü deines Browsers.', 'Wähle „Installieren“ oder „Zum Startbildschirm hinzufügen“.', 'Steht das dort nicht, kann dieser Browser es nicht. Chrome, Edge und Safari können es.'],
+};
+let installFrage = null;
+const installiert = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+if (typeof document !== 'undefined') {
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installFrage = e; });
+  addEventListener('appinstalled', () => { installFrage = null; document.querySelector('.installkarte')?.remove(); });
+}
+async function installieren() {
+  const weg = installWeg(!!installFrage, navigator.userAgent, navigator.maxTouchPoints);
+  if (weg === 'frage') { const f = installFrage; installFrage = null; f.prompt(); await f.userChoice.catch(() => {}); return; }
+  const [eins, zwei, dazu] = INSTALL_TEXT[weg], kasten = el('div'), liste = el('ol', 'schritte');
+  liste.append(el('li', '', eins), el('li', '', zwei));
+  kasten.append(liste, el('p', 'hinweis', dazu));
+  blatt('Als App installieren', kasten);
+}
+function installKarte(cs) {
+  let zu = true;
+  try { zu = !!localStorage.getItem(INSTALL_ZU); } catch (_) {}
+  // Zwei Angebote auf einmal sind eines zu viel: Die Frage nach den Mitteilungen geht vor
+  if (!ich || hakt || !installZeigen(installiert(), zu, cs.some(c => c.done && !c.waiting)) || pushFrage(cs).length) return [];
+  const z = el('div', 'pushfrage installkarte'), wort = el('p', '', 'Leg es auf den Startbildschirm. Dann ist Discipals einen Tipp entfernt.');
+  const schliess = () => { try { localStorage.setItem(INSTALL_ZU, '1'); } catch (_) {} z.remove(); };
+  z.append(wort, knopf('link', 'So geht es', null, () => { schliess(); installieren(); }), knopf('link', 'Nicht jetzt', null, schliess));
+  return [z];
+}
 // Anmeldewege im Profil: verbinden und trennen. Der Server erlaubt beides nur kurz nach einer Anmeldung und sagt das dann.
 async function anmeldewege() {
   const kasten = el('div'), hier = nochHier();
@@ -1447,6 +1481,8 @@ async function profil() {
   if (ich) {
     liste.append(pzeile('Erinnerungen', erinnerungen, el('span', 'wort push-an')), pzeile('Anmeldung', anmeldewege));
   }
+  // Läuft die App schon vom Startbildschirm, fehlt die Zeile
+  if (!installiert()) liste.append(pzeile('Als App installieren', installieren));
   // Hell oder dunkel: der Schalter drückt den Knopf, der für Gäste oben in der Leiste steht
   const [dl, dunkel] = schalter('Dunkles Design', document.documentElement.dataset.thema === 'dunkel'); dl.classList.add('pzeile');
   dunkel.addEventListener('change', () => document.getElementById('thema').click());

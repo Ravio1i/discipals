@@ -338,3 +338,58 @@ test('App-Icon: PNG in 180, 192 und 512, eines maskierbar, und jede genannte Dat
   assert.equal(svg.split('<circle').length - 1, 9);
   assert.equal(svg.split('stroke-dasharray').length - 1, 1);
 });
+
+// Zugesagt in der Prüfung von #78: ausOrt läuft hier wirklich, mit einer gestellten Adresse und zwei Gruppen
+test('die Adresse wählt die Gruppe: bekannte bleibt, unbekannte führt zur ersten, ohne Wechsel der Adresse führt die Seite', () => {
+  const app = lies('app.js'), stueck = app.slice(app.indexOf('const gruppenOrt'), app.indexOf('// Gruppen: oben wechseln'));
+  const lauf = new Function('location', 'stand', 'zustand', `let gewaehlt = 'alt', neuAuf = true; ${stueck}
+    return { geh: hash => { location.hash = hash; liesOrt = true; ausOrt(); return { gewaehlt, neuAuf }; }, nochmal: () => { ausOrt(); return gewaehlt; }, setz: id => { gewaehlt = id; } };`);
+  const ort = { hash: '' }, zustand = {}, { geh, nochmal, setz } = lauf(ort, { groups: [{ id: 'g1' }, { id: 'g2' }] }, zustand);
+  assert.deepEqual(geh('#gruppen/g2'), { gewaehlt: 'g2', neuAuf: false });
+  assert.equal(zustand.g2.tab, 'runde');
+  assert.equal(geh('#gruppen/g2/einstellungen').gewaehlt, 'g2'); assert.equal(zustand.g2.tab, 'leute');
+  assert.equal(geh('#gruppen/g2').gewaehlt, 'g2'); assert.equal(zustand.g2.tab, 'runde', 'Zurück verlässt die Einstellungen');
+  // Unbekannte Gruppe: nichts gewählt, die Seite zeigt dann die erste
+  assert.deepEqual(geh('#gruppen/fremd'), { gewaehlt: null, neuAuf: false });
+  assert.ok(!('fremd' in zustand));
+  // Ohne Gruppe in der Adresse bleibt die Wahl der Seite stehen
+  setz('g1'); assert.equal(geh('#gruppen').gewaehlt, 'g1'); assert.equal(geh('#heute').gewaehlt, 'g1');
+  // Nur ein Wechsel der Adresse liest sie: Danach führt die Seite
+  geh('#gruppen/g2'); setz('g1'); assert.equal(nochmal(), 'g1');
+});
+
+// Kein Hinweis und keine Zeile führten auf den Startbildschirm, obwohl Erinnerungen am iPhone erst von dort gehen (#57, #67)
+test('Startbildschirm: Karte erst nach dem ersten Abhaken, einmal, nie installiert, und eine Zeile im Profil', () => {
+  const js = lies('app.js'), css = lies('app.css');
+  const { installZeigen, installWeg, INSTALL_TEXT } = new Function(js.slice(js.indexOf('const installZeigen'), js.indexOf('let installFrage')) + 'return { installZeigen, installWeg, INSTALL_TEXT };')();
+  assert.equal(installZeigen(false, false, true), true);
+  assert.equal(installZeigen(false, false, false), false, 'nicht vor dem ersten Erfolg');
+  assert.equal(installZeigen(false, true, true), false, 'geschlossen bleibt geschlossen');
+  assert.equal(installZeigen(true, false, true), false, 'nicht in der installierten App');
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', android = 'Mozilla/5.0 (Linux; Android 15)';
+  assert.equal(installWeg(true, android, 5), 'frage');
+  assert.equal(installWeg(false, iphone, 5), 'iphone');
+  assert.equal(installWeg(false, mac, 5), 'iphone', 'das iPad gibt sich als Mac aus');
+  assert.equal(installWeg(false, mac, 0), 'sonst');
+  assert.equal(installWeg(false, android, 5), 'sonst');
+  for (const t of Object.values(INSTALL_TEXT)) { assert.equal(t.length, 3); for (const s of t) assert.doesNotMatch(s, /[–—]/); }
+  assert.match(INSTALL_TEXT.iphone.join(' '), /Teilen.*Home-Bildschirm/);
+  const karte = js.slice(js.indexOf('function installKarte('), js.indexOf('// Anmeldewege im Profil'));
+  // Nur angemeldet, nur bestätigt abgehakt, und nie neben der Frage nach den Mitteilungen
+  assert.match(karte, /if \(!ich \|\| hakt \|\| !installZeigen\(installiert\(\), zu, cs\.some\(c => c\.done && !c\.waiting\)\) \|\| pushFrage\(cs\)\.length\) return \[\];/);
+  assert.match(karte, /let zu = true;\n  try \{ zu = !!localStorage\.getItem\(INSTALL_ZU\); \} catch/, 'ohne Speicher keine Karte');
+  assert.match(karte, /'So geht es', null, \(\) => \{ schliess\(\); installieren\(\); \}\), knopf\('link', 'Nicht jetzt', null, schliess\)/, 'beide Knöpfe schließen für immer');
+  assert.match(karte, /const schliess = \(\) => \{ try \{ localStorage\.setItem\(INSTALL_ZU, '1'\); \} catch \(_\) \{\} z\.remove\(\); \};/);
+  assert.match(karte, /'Leg es auf den Startbildschirm\./);
+  assert.equal(js.match(/\.\.\.pushFrage\(cs\), \.\.\.installKarte\(cs\)/g).length, 2, 'unter dem großen Ring und unter dem Tagesring');
+  assert.match(js, /if \(!hakt && !meldung && !document\.querySelector\('\.pushfrage'\) && installKarte\(stand\.challenges\)\.length\) zeige\(\);/);
+  // An der Tür und auf der Besucherseite steht nichts davon
+  for (const [von, bis] of [['function willkommen()', '// Impressum und Datenschutz sind'], ['async function anmelden()', '// Rechts oben: angemeldet']]) assert.doesNotMatch(js.slice(js.indexOf(von), js.indexOf(bis)), /install/i);
+  // Die Frage des Browsers kommt nur nach einem Tipp
+  assert.match(js, /addEventListener\('beforeinstallprompt', e => \{ e\.preventDefault\(\); installFrage = e; \}\);/);
+  assert.equal(js.match(/\.prompt\(\)/g).length, 1);
+  assert.match(js, /if \(!installiert\(\)\) liste\.append\(pzeile\('Als App installieren', installieren\)\);/);
+  assert.match(js, /const installiert = \(\) => matchMedia\('\(display-mode: standalone\)'\)\.matches \|\| navigator\.standalone === true;/);
+  // Das Zeichen im Kopf hat wie das Icon ein Loch
+  assert.match(css, /\.vier i:last-child\{background:none;border:1\.5px dashed var\(--s3\)\}/);
+});
