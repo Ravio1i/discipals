@@ -11,13 +11,17 @@ function thema(wahl) {
   document.documentElement.dataset.thema = wahl;
   document.querySelector('meta[name=theme-color]').content = wahl === 'dunkel' ? '#14111F' : '#F7F6FB';
 }
+// Ohne eigene Wahl folgt die App dem Gerät, auch wenn es später umschaltet. Wer einmal gewählt hat, behält seine Wahl.
+const themaStart = (gemerkt, geraetDunkel) => gemerkt === 'dunkel' || gemerkt === 'hell' ? gemerkt : geraetDunkel ? 'dunkel' : 'hell';
 {
   let gemerkt = null;
   try { gemerkt = localStorage.getItem('thema'); } catch (_) {}
-  thema(gemerkt === 'dunkel' ? 'dunkel' : 'hell');
+  const geraet = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  thema(themaStart(gemerkt, !!geraet?.matches));
+  geraet?.addEventListener?.('change', e => { if (gemerkt !== 'dunkel' && gemerkt !== 'hell') thema(themaStart(null, e.matches)); });
   document.getElementById('thema').addEventListener('click', () => {
     const wahl = document.documentElement.dataset.thema === 'dunkel' ? 'hell' : 'dunkel';
-    thema(wahl);
+    thema(wahl); gemerkt = wahl;
     try { localStorage.setItem('thema', wahl); } catch (_) {}
   });
 }

@@ -308,3 +308,33 @@ test('Heute zeigt die Serienzahl des Servers und rechnet keine eigene', () => {
   assert.doesNotMatch(app, /Math\.max\(0, \.\.\.cs\.map\(c => c\.streak\)\)/);
   assert.equal(kern.split('gesamtSerie(').length - 1, 2, 'Heute und Kalender rufen dieselbe Rechnung');
 });
+
+test('Hell und Dunkel: ohne eigene Wahl gilt das Gerät, eine Wahl bleibt; das Manifest kennt Kurzwege', () => {
+  const js = lies('app.js'), themaStart = new Function(js.slice(js.indexOf('const themaStart'), js.indexOf('{\n  let gemerkt = null;')) + 'return themaStart;')();
+  assert.equal(themaStart(null, true), 'dunkel');
+  assert.equal(themaStart(null, false), 'hell');
+  assert.equal(themaStart('quatsch', true), 'dunkel');
+  for (const g of [true, false]) { assert.equal(themaStart('hell', g), 'hell'); assert.equal(themaStart('dunkel', g), 'dunkel'); }
+  // Schaltet das Gerät später um, folgt die App nur, solange niemand gewählt hat
+  assert.match(js, /geraet\?\.addEventListener\?\.\('change', e => \{ if \(gemerkt !== 'dunkel' && gemerkt !== 'hell'\) thema\(themaStart\(null, e\.matches\)\); \}\);/);
+  assert.match(js, /thema\(wahl\); gemerkt = wahl;/);
+  const m = JSON.parse(lies('manifest.webmanifest'));
+  assert.deepEqual(m.shortcuts.map(s => s.url), ['/#heute', '/#gruppen']);
+  for (const s of m.shortcuts) assert.ok(s.name);
+});
+
+test('App-Icon: PNG in 180, 192 und 512, eines maskierbar, und jede genannte Datei liegt da (Issue 57)', () => {
+  const m = JSON.parse(lies('manifest.webmanifest')), png = name => readFileSync(new URL(`../public/${name}`, import.meta.url));
+  // Breite und Höhe stehen im Kopf jeder PNG-Datei
+  const mass = name => { const b = png(name); assert.equal(b.subarray(1, 4).toString(), 'PNG', name); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  for (const i of m.icons.filter(i => i.type === 'image/png')) assert.deepEqual(mass(i.src.slice(1)), i.sizes.split('x').map(Number), i.src);
+  assert.deepEqual(m.icons.filter(i => i.purpose === 'maskable').map(i => i.sizes), ['512x512']);
+  assert.ok(m.icons.some(i => i.sizes === '192x192') && m.icons.some(i => i.sizes === '512x512' && i.purpose === 'any'));
+  // iOS nimmt für den Startbildschirm kein SVG
+  assert.match(lies('index.html'), /<link rel="apple-touch-icon" href="\/icon-180\.png">/);
+  assert.deepEqual(mass('icon-180.png'), [180, 180]);
+  // Das Zeichen: neun Punkte, einer davon ein gestricheltes Loch
+  const svg = lies('icon.svg');
+  assert.equal(svg.split('<circle').length - 1, 9);
+  assert.equal(svg.split('stroke-dasharray').length - 1, 1);
+});
