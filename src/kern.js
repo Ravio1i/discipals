@@ -462,16 +462,21 @@ export async function nimmZurueck(db, userId, challengeId, jetzt = Date.now()) {
   return { day: tag, removed: alt.length === 1, photoKey: alt[0]?.photo_key ?? null };
 }
 
+// Die eine Serienzahl der App: Tage in Folge mit mindestens einem Haken, gleich in welcher Challenge. Ausnahmen zählen nicht.
+// „Heute“ und das Profil zeigen beide diese Zahl. Die Serie einer einzelnen Challenge steht nur noch an der Challenge (streak dort)
+const gesamtSerie = (tage, jetzt) => serie(tage, heute('Europe/Berlin', new Date(jetzt)));
+
 // Die Heute-Seite: jede laufende Challenge aus allen Gruppen, offene zuerst
 export async function heuteFuer(db, userId, jetzt = Date.now()) {
   // Alles in einem Gang: meine Gruppen, ihre Leute, ihre Challenges und die Einträge der Challenges, die noch nicht lange vorbei sind.
   const meineGruppen = 'SELECT group_id FROM members WHERE user_id=?1';
-  const [gruppen, alleLeute, alleChallenges, eintraege, ichZeile] = await zusammen(db,
+  const [gruppen, alleLeute, alleChallenges, eintraege, ichZeile, meineTage] = await zusammen(db,
     db.prepare('SELECT g.id, g.name, g.image_key, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?1 ORDER BY m.joined_at').bind(userId),
     db.prepare(`SELECT m.group_id, u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id IN (${meineGruppen}) ORDER BY m.joined_at`).bind(userId),
     db.prepare(`SELECT * FROM challenges WHERE group_id IN (${meineGruppen}) ORDER BY start_day, created_at`).bind(userId),
     db.prepare(`SELECT challenge_id, user_id, day, slip, note, photo_key, created_at FROM checkins WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id IN (${meineGruppen}) AND date(start_day, '+' || days || ' days')>=?2) ORDER BY created_at`).bind(userId, plus(heute('UTC', new Date(jetzt)), -3)),
-    db.prepare('SELECT name FROM users WHERE id=?1').bind(userId));
+    db.prepare('SELECT name FROM users WHERE id=?1').bind(userId),
+    db.prepare('SELECT DISTINCT day FROM checkins WHERE user_id=?1 AND slip=0').bind(userId));
   const challenges = [];
   for (const g of gruppen) {
     const tag = heute(g.timezone, new Date(jetzt));
@@ -500,7 +505,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
     g.plan = derGruppe.map(c => ({ title: c.title, template: c.template, startDay: c.start_day, endDay: plus(c.start_day, c.days - 1) })).filter(c => c.endDay >= tag);
   }
   challenges.sort((a, b) => a.done - b.done);
-  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, image: bildMarke(g.image_key), inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: Array.from({ length: VORAUS + 1 }, (_, n) => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length, me: { id: userId, name: ichZeile[0]?.name ?? '' } };
+  return { groups: gruppen.map(g => ({ id: g.id, name: g.name, image: bildMarke(g.image_key), inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), members: g.leute, today: g.tag, plan: g.plan, period: { kind: g.period, days: g.period_days }, periods: Array.from({ length: VORAUS + 1 }, (_, n) => zeitraum(rhythmus(g), g.tag, n)) })), challenges, open: challenges.filter(c => !c.done).length, streak: gesamtSerie(meineTage.map(e => e.day), jetzt), me: { id: userId, name: ichZeile[0]?.name ?? '' } };
 }
 
 // Streak-Kalender: die letzten Wochen (ab einem Montag) über alle Challenges. Ein Feld wird dunkler, je mehr an dem Tag abgehakt wurde.
@@ -509,7 +514,7 @@ export async function kalender(db, userId, jetzt = Date.now(), wochen = 15) {
   const von = plus(tag, -wochentag(tag) - 7 * (wochen - 1));
   const alle = (await db.prepare('SELECT day FROM checkins WHERE user_id=? AND slip=0').bind(userId).all()).results;
   const tage = alle.map(e => e.day);
-  return { today: tag, from: von, days: stufen(alle.filter(e => e.day >= von), von, tag), streak: serie(tage, tag), record: rekord(tage), total: alle.length };
+  return { today: tag, from: von, days: stufen(alle.filter(e => e.day >= von), von, tag), streak: gesamtSerie(tage, jetzt), record: rekord(tage), total: alle.length };
 }
 
 // Kalender einer Gruppe für einen Monat: pro Tag, wie viel von dem, was anstand, abgehakt ist (ich und alle), dazu wer mit was.

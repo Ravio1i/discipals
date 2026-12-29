@@ -130,6 +130,26 @@ test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challeng
   assert.deepEqual([k.streak, k.record, k.total], [2, 2, 4]);
 });
 
+// „Heute“ zeigte die längste Serie einer einzelnen Challenge, das Profil die Tage mit mindestens einem Haken: zwei Zahlen für dasselbe Wort.
+test('eine Serienzahl: Heute und Profil zählen Tage mit mindestens einem Haken, gleich in welcher Challenge', async () => {
+  const { db, g } = await gruppe();
+  const a = await starteChallenge(db, 'lio', g.id, dez);
+  const b = await starteChallenge(db, 'lio', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  // Abwechselnd: Keine Challenge hat mehr als einen Tag in Folge, zusammen sind es drei
+  await hakeAb(db, 'lio', a.id, {}, am('2026-12-21'));
+  await hakeAb(db, 'lio', b.id, {}, am('2026-12-22'));
+  await hakeAb(db, 'lio', a.id, {}, am('2026-12-23'));
+  const h = await heuteFuer(db, 'lio', am('2026-12-23')), k = await kalender(db, 'lio', am('2026-12-23'), 2);
+  assert.deepEqual(h.challenges.map(c => c.streak).sort(), [1, 1]);
+  assert.equal(h.streak, 3);
+  assert.equal(k.streak, h.streak);
+  // Am nächsten Morgen ist heute noch offen, die Serie steht weiter. Einen Tag später ist sie gerissen
+  assert.equal((await heuteFuer(db, 'lio', am('2026-12-24'))).streak, 3);
+  assert.equal((await heuteFuer(db, 'lio', am('2026-12-25'))).streak, 0);
+  // Wer nichts abgehakt hat, hat keine Serie, auch wenn andere in der Gruppe eine haben
+  assert.equal((await heuteFuer(db, 'mira', am('2026-12-23'))).streak, 0);
+});
+
 test('der Gruppenkalender zeigt pro Tag, wie viel ich und wie viel alle geschafft haben', async () => {
   const { gruppenKalender } = await import('../src/kern.js');
   const { db, g } = await gruppe(am('2026-12-01'));

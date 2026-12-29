@@ -263,3 +263,48 @@ test('Die erste Challenge einer neuen Gruppe zeigt höchstens acht Ideen, der Kn
   assert.match(app, /male\(\); reihe\.classList\.add\('klebt'\);/);
   assert.match(css, /\.tun\.klebt\{position:sticky;bottom:calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
 });
+
+// Die gewählte Gruppe stand nur im Speicher der Seite: Neuladen sprang zur ersten Gruppe, und die Einstellungen
+// lagen am Handy hinter einem Tipp auf die schon gewählte Gruppe.
+test('die gewählte Gruppe und ihre Einstellungen stehen in der Adresse', () => {
+  const app = lies('app.js');
+  const { gruppenOrt, gruppenHash } = new Function(`${app.slice(app.indexOf('const gruppenOrt'), app.indexOf('const aufGruppen'))}; return { gruppenOrt, gruppenHash };`)();
+  assert.deepEqual(gruppenOrt('#gruppen'), { id: null, einst: false });
+  assert.deepEqual(gruppenOrt('#gruppen/g_1-Ab'), { id: 'g_1-Ab', einst: false });
+  assert.deepEqual(gruppenOrt('#gruppen/g1/einstellungen'), { id: 'g1', einst: true });
+  for (const h of ['', '#heute', '#gruppen/', '#gruppen/einstellungen/x/y', '#gruppen/a b', '#gruppen/g1/anderes', '#gruppenx', '#gruppen/<img>']) assert.equal(gruppenOrt(h), null, h);
+  assert.equal(gruppenHash('g1', false), '#gruppen/g1');
+  assert.equal(gruppenHash('g1', true), '#gruppen/g1/einstellungen');
+  assert.equal(gruppenHash(null, true), '#gruppen');
+  for (const id of ['g1', 'a-b_C9']) for (const einst of [false, true]) assert.deepEqual(gruppenOrt(gruppenHash(id, einst)), { id, einst });
+  // Nur eine Gruppe, in der man ist, wird gewählt, und nur nach einem Wechsel der Adresse
+  assert.match(app, /if \(!liesOrt\) return; liesOrt = false;\n  const o = gruppenOrt\(location\.hash\), g = o\?\.id && stand\.groups\.find\(x => x\.id === o\.id\);/);
+  // Unbekannte Gruppe in der Adresse: die erste zeigen, nicht die zuletzt gewählte
+  assert.match(app, /if \(!g\) \{ if \(o\?\.id\) \{ gewaehlt = null; neuAuf = false; \} return; \}/);
+  // Stift und Zurück lesen die neue Adresse auch dann, wenn die Seite vor dem hashchange neu zeichnet
+  assert.match(app, /liesOrt = true; location\.hash = gruppenHash\(g\.id, true\)/);
+  assert.match(app, /liesOrt = true; location\.hash = gruppenHash\(g\.id, false\)/);
+  // Nur eigene Seitennamen, nie geerbte wie "constructor"
+  assert.match(app, /Object\.keys\(SEITEN\)\.find\(k => '#' \+ k === location\.hash\) \|\| 'heute'/);
+  assert.doesNotMatch(app, /SEITEN\[location\.hash/);
+  assert.match(app, /addEventListener\('hashchange', \(\) => \{[^\n]*liesOrt = true; bewege\(\); zeige\(\);/);
+  assert.match(app, /const name = aufGruppen\(\) \? 'gruppen' :/);
+  // Die Adresse folgt der Seite ohne Schritt im Verlauf, in die Einstellungen führt ein echter Schritt
+  assert.match(app, /history\.replaceState\(null, '', gruppenHash\(g\.id, z\.tab === 'leute'\)\)/);
+  assert.match(app, /location\.hash = gruppenHash\(g\.id, true\)/);
+  assert.match(app, /'‹ Zurück zur Gruppe', null, \(\) => \{ liesOrt = true; location\.hash = gruppenHash\(g\.id, false\); \}/);
+});
+
+test('der Stift zu den Einstellungen sitzt immer an der gewählten Gruppe', () => {
+  const app = lies('app.js'), bau = app.slice(app.indexOf('for (const x of stand.groups) {'), app.indexOf("const plus = knopf('klein rand mitbild', 'Neue Gruppe'"));
+  assert.doesNotMatch(app, /z\.stift/);
+  assert.doesNotMatch(bau, /matchMedia/);
+  assert.match(bau, /if \(hier\) \{[\s\S]*knopf\('rund flach stift', '', 'stift', optionen\)[\s\S]*bearbeiten: Leute und Einstellungen/);
+});
+
+test('Heute zeigt die Serienzahl des Servers und rechnet keine eigene', () => {
+  const app = lies('app.js'), kern = readFileSync(new URL('../src/kern.js', import.meta.url), 'utf8');
+  assert.match(app, /const streak = stand\.streak \|\| 0;/);
+  assert.doesNotMatch(app, /Math\.max\(0, \.\.\.cs\.map\(c => c\.streak\)\)/);
+  assert.equal(kern.split('gesamtSerie(').length - 1, 2, 'Heute und Kalender rufen dieselbe Rechnung');
+});
