@@ -123,8 +123,9 @@ let hakt = 0;
 // Die Serie über alles wächst vorab nur im klaren Fall: der erste Haken für heute. Alles andere zeigt der Server gleich danach
 const erstesHeute = c => { const t = stand.groups.find(g => g.id === c.group.id)?.today; return !!t && c.reportDay === t && !stand.challenges.some(x => x.id !== c.id && x.reportDay === t && x.members.some(p => p.me && p.done && !p.slip)); };
 const hakeAb = async (alt, note) => {
+  const k = textZu(alt);
   if (echt) hakt++;
-  await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).then(() => texte.delete(textZu(alt))).finally(() => { hakt--; }), () => {
+  await tu(() => ruf('PUT', `/api/challenges/${alt.id}/checkin`, note == null ? {} : { note }).then(() => textDa(k, note)).finally(() => { hakt--; }), () => {
     const c = aktuell(alt), ich = c.members.find(p => p.me);
     if (!ich.done) { frisch = { id: c.id, um: Date.now() }; c.streak++; if (erstesHeute(c)) stand.streak = (stand.streak || 0) + 1; stand.open--; ich.at = Date.now(); }
     ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
@@ -152,17 +153,19 @@ async function verkleinere(datei, max = 1280, quadrat = false) {
   throw new Error('Das Foto ist zu groß.');
 }
 // Texte, die beim Abhaken geschrieben, aber noch nicht angekommen sind: Bricht das Foto oder das Netz ab, ist nichts verloren
-const texte = new Map(), textZu = c => `${c.id} ${c.reportDay}`;
+// Der Entwurf gehört zum Konto. Weg darf er erst, wenn genau dieser Text angekommen ist, nicht ein neuerer
+const texte = new Map(), textZu = c => `${ich?.id} ${c.id} ${c.reportDay}`;
+const textDa = (k, note) => { if (texte.get(k) === note) texte.delete(k); };
 // Öffnet Kamera oder Galerie und hakt mit dem Foto ab
 function fotoWahl(c) {
   const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.capture = 'environment'; wahl.hidden = true;
   wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
-    const bild = await verkleinere(wahl.files[0]), note = c.needsText && !c.done ? texte.get(textZu(c)) : null;
+    const k = textZu(c), note = c.needsText && !c.done ? texte.get(k) : null, bild = await verkleinere(wahl.files[0]);
     let r;
     try { r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg', ...(note ? { 'x-note': encodeURIComponent(note) } : {}) }, body: bild }); }
     catch (_) { throw new Error('Kein Netz. Das Foto wurde nicht gesendet.'); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Foto kam nicht an.');
-    texte.delete(textZu(c));
+    textDa(k, note);
   }, () => { if (!echt) meldung = 'Fotos gehen erst mit Anmeldung.'; }));
   return wahl;
 }

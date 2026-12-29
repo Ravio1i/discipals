@@ -434,6 +434,7 @@ async function meine(db, userId, challengeId) {
 
 // Abhaken gilt für heute (Kalendertag der Gruppe), bei einer Anti-Challenge für gestern. Nochmal abhaken ändert nur Kommentar und Foto.
 // Anti-Challenge: slip heißt, es hat gestern nicht geklappt. Das ist eine Ausnahme mit Grund, die die Gruppe sieht.
+const textFehlt = () => new Fehler(422, 'text_required', 'Diese Challenge braucht einen Text.');
 export async function hakeAb(db, userId, challengeId, eingabe, jetzt = Date.now()) {
   const c = await meine(db, userId, challengeId), anti = c.kind === 'anti';
   const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
@@ -447,12 +448,14 @@ export async function hakeAb(db, userId, challengeId, eingabe, jetzt = Date.now(
   const bisher = db.prepare('SELECT note, photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag);
   const da = c.needs_photo || c.needs_text ? await bisher.first() : null;
   // Einträge von vor der Text-Pflicht bleiben gültig, auch wenn nur ein Foto dazukommt. Einen vorhandenen Text leeren geht nicht.
-  if (c.needs_text && !note && (note === '' || !da)) throw new Fehler(422, 'text_required', 'Diese Challenge braucht einen Text.');
+  if (c.needs_text && !note && (note === '' || !da)) throw textFehlt();
   if (c.needs_photo && !photoKey && !da?.photo_key) throw new Fehler(422, 'photo_required', 'Diese Challenge braucht ein Foto.');
   // Der alte Eintrag wird im selben Schritt gelesen, in dem der neue ihn ersetzt. Sonst bliebe bei zwei gleichzeitigen Fotos eines für immer im Speicher.
   // Ist die Challenge inzwischen weg oder die Person nicht mehr dabei, entsteht kein Eintrag.
-  const [vorher, neu] = await db.batch([bisher, db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip) SELECT c.group_id,c.id,m.user_id,?,COALESCE(?,''),?,?,? FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE c.id=? AND m.user_id=? ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip")
-    .bind(tag, note, photoKey, jetzt, +slip, challengeId, userId, note)]);
+  const [vorher, neu] = await db.batch([bisher, db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip) SELECT c.group_id,c.id,m.user_id,?,COALESCE(?,''),?,?,? FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE c.id=? AND m.user_id=? AND (c.needs_text=0 OR ?<>'' OR EXISTS(SELECT 1 FROM checkins k WHERE k.challenge_id=c.id AND k.user_id=m.user_id AND k.day=?)) ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip")
+    .bind(tag, note, photoKey, jetzt, +slip, challengeId, userId, note ?? '', tag, note)]);
+  // Nichts eingetragen, obwohl Challenge und Mitgliedschaft noch da sind: Der Eintrag, der den Text schon hatte, wurde gerade zurückgenommen
+  if (!neu.meta.changes && c.needs_text && await meine(db, userId, challengeId)) throw textFehlt();
   if (!neu.meta.changes) throw new Fehler(404, 'challenge_not_found', 'Diese Challenge gibt es nicht.');
   const alt = vorher.results[0];
   return { day: tag, note: note ?? alt?.note ?? '', ...(slip ? { slip } : {}), first: !alt, replaced: photoKey && alt?.photo_key ? alt.photo_key : null };
