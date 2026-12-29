@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { neueDb, person } from './d1.mjs';
-import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender } from '../src/kern.js';
+import { neueGruppe, beitreten, starteChallenge, hakeAb, nimmZurueck, heuteFuer, kalender, zeitraumDer, schlageVor, nimmAn } from '../src/kern.js';
 
 const am = (tag, uhr = '10:00') => Date.parse(`${tag}T${uhr}:00+01:00`);
 const code = c => ({ status: c.status, code: c.code });
@@ -37,17 +37,17 @@ test('Namen werden geprüft', async () => {
 
 test('eine Challenge aus dem Pool übernimmt die Vorgaben, eigene Angaben gehen vor', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, { ...dez, needsPhoto: true });
+  const c = await starteChallenge(db, 'lio', g.id, { ...dez, needsPhoto: true }, am('2026-12-24'));
   assert.deepEqual([c.unit, c.days, c.startAmount, c.step, c.needsPhoto], ['Liegestütze', 31, 1, 1, true]);
   await assert.rejects(starteChallenge(db, 'lio', g.id, { template: 'unsinn' }), e => e.code === 'template_unknown');
-  await assert.rejects(starteChallenge(db, 'lio', g.id, { ...dez, days: 0 }), e => e.code === 'field_invalid');
-  await assert.rejects(starteChallenge(db, 'lio', g.id, { ...dez, startDay: '24.12.2026' }), e => e.code === 'field_invalid');
+  await assert.rejects(starteChallenge(db, 'lio', g.id, { ...dez, days: 0 }, am('2026-12-24')), e => e.code === 'field_invalid');
+  await assert.rejects(starteChallenge(db, 'lio', g.id, { ...dez, startDay: '24.12.2026' }, am('2026-12-24')), e => e.code === 'field_invalid');
 });
 
 test('wer nicht in der Gruppe ist, sieht und ändert nichts', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, dez);
-  await assert.rejects(starteChallenge(db, 'fremd', g.id, dez), e => code(e).status === 404 && e.code === 'group_not_found');
+  const c = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
+  await assert.rejects(starteChallenge(db, 'fremd', g.id, dez, am('2026-12-24')), e => code(e).status === 404 && e.code === 'group_not_found');
   await assert.rejects(hakeAb(db, 'fremd', c.id, {}, am('2026-12-24')), e => e.code === 'challenge_not_found');
   await assert.rejects(nimmZurueck(db, 'fremd', c.id, am('2026-12-24')), e => e.code === 'challenge_not_found');
   assert.deepEqual((await heuteFuer(db, 'fremd', am('2026-12-24'))).challenges, []);
@@ -55,7 +55,7 @@ test('wer nicht in der Gruppe ist, sieht und ändert nichts', async () => {
 
 test('abhaken zählt für heute, zeigt das Ziel des Tages und wer fehlt', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, dez);
+  const c = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
   for (const tag of ['2026-12-21', '2026-12-22', '2026-12-23']) await hakeAb(db, 'lio', c.id, {}, am(tag));
   let h = (await heuteFuer(db, 'lio', am('2026-12-24'))).challenges[0];
   assert.deepEqual([h.day, h.days, h.target, h.done, h.streak], [24, 31, 24, false, 3]);
@@ -70,7 +70,7 @@ test('abhaken zählt für heute, zeigt das Ziel des Tages und wer fehlt', async 
 
 test('nochmal abhaken ändert nur den Kommentar, zurücknehmen löscht den Tag', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, dez);
+  const c = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
   await hakeAb(db, 'lio', c.id, { note: 'eins' }, am('2026-12-24'));
   assert.equal((await hakeAb(db, 'lio', c.id, { note: 'zwei' }, am('2026-12-24', '11:00'))).first, false);
   assert.equal(db.roh.prepare('SELECT note FROM checkins').get().note, 'zwei');
@@ -81,14 +81,14 @@ test('nochmal abhaken ändert nur den Kommentar, zurücknehmen löscht den Tag',
 
 test('der Tag wechselt um Mitternacht in der Zeitzone der Gruppe', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, dez);
+  const c = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
   // 23:30 UTC am 24. ist in Berlin schon der 25.
   assert.equal((await hakeAb(db, 'lio', c.id, {}, Date.parse('2026-12-24T23:30:00Z'))).day, '2026-12-25');
 });
 
 test('vor dem Start und nach dem Ende lässt sich nichts abhaken', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, { ...dez, startDay: '2027-01-01' });
+  const c = await starteChallenge(db, 'lio', g.id, { ...dez, startDay: '2027-01-01' }, am('2026-12-24'));
   await assert.rejects(hakeAb(db, 'lio', c.id, {}, am('2026-12-24')), e => e.status === 409 && e.code === 'challenge_not_running');
   await assert.rejects(hakeAb(db, 'lio', c.id, {}, am('2027-02-01')), e => e.code === 'challenge_not_running');
   assert.deepEqual((await heuteFuer(db, 'lio', am('2026-12-24'))).challenges, []);
@@ -96,7 +96,7 @@ test('vor dem Start und nach dem Ende lässt sich nichts abhaken', async () => {
 
 test('eine Challenge mit Foto-Pflicht lässt sich nur mit Foto abhaken', async () => {
   const { db, g } = await gruppe();
-  const c = await starteChallenge(db, 'lio', g.id, { template: 'lesen', startDay: '2026-12-01' });
+  const c = await starteChallenge(db, 'lio', g.id, { template: 'lesen', startDay: '2026-12-01' }, am('2026-12-24'));
   await assert.rejects(hakeAb(db, 'lio', c.id, { note: 'ohne' }, am('2026-12-24')), e => e.status === 422 && e.code === 'photo_required');
   await hakeAb(db, 'lio', c.id, { photoKey: 'g/abc/1' }, am('2026-12-24'));
   // Der Kommentar lässt sich danach ändern, das Foto bleibt
@@ -107,9 +107,9 @@ test('eine Challenge mit Foto-Pflicht lässt sich nur mit Foto abhaken', async (
 
 test('mehrere Gruppen: offene Challenges stehen vor erledigten', async () => {
   const { db, g } = await gruppe();
-  const a = await starteChallenge(db, 'lio', g.id, dez);
+  const a = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
   const g2 = await neueGruppe(db, 'lio', { name: 'Familie' });
-  await starteChallenge(db, 'lio', g2.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  await starteChallenge(db, 'lio', g2.id, { template: 'kalt-duschen', startDay: '2026-12-01' }, am('2026-12-24'));
   await hakeAb(db, 'lio', a.id, {}, am('2026-12-24'));
   const h = await heuteFuer(db, 'lio', am('2026-12-24'));
   assert.deepEqual(h.challenges.map(c => [c.group.name, c.done, c.target]), [['Familie', false, 0], ['Die Jungs', true, 24]]);
@@ -118,8 +118,8 @@ test('mehrere Gruppen: offene Challenges stehen vor erledigten', async () => {
 
 test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challenges', async () => {
   const { db, g } = await gruppe();
-  const a = await starteChallenge(db, 'lio', g.id, dez);
-  const b = await starteChallenge(db, 'lio', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  const a = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
+  const b = await starteChallenge(db, 'lio', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' }, am('2026-12-24'));
   for (const tag of ['2026-12-10', '2026-12-22', '2026-12-23']) await hakeAb(db, 'lio', a.id, {}, am(tag));
   await hakeAb(db, 'lio', b.id, {}, am('2026-12-23'));
   await hakeAb(db, 'mira', a.id, {}, am('2026-12-24'));
@@ -133,8 +133,8 @@ test('der Streak-Kalender beginnt an einem Montag und zählt über alle Challeng
 // „Heute“ zeigte die längste Serie einer einzelnen Challenge, das Profil die Tage mit mindestens einem Haken: zwei Zahlen für dasselbe Wort.
 test('eine Serienzahl: Heute und Profil zählen Tage mit mindestens einem Haken, gleich in welcher Challenge', async () => {
   const { db, g } = await gruppe();
-  const a = await starteChallenge(db, 'lio', g.id, dez);
-  const b = await starteChallenge(db, 'lio', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' });
+  const a = await starteChallenge(db, 'lio', g.id, dez, am('2026-12-24'));
+  const b = await starteChallenge(db, 'lio', g.id, { template: 'kalt-duschen', startDay: '2026-12-01' }, am('2026-12-24'));
   // Abwechselnd: Keine Challenge hat mehr als einen Tag in Folge, zusammen sind es drei
   await hakeAb(db, 'lio', a.id, {}, am('2026-12-21'));
   await hakeAb(db, 'lio', b.id, {}, am('2026-12-22'));
@@ -198,6 +198,55 @@ test('wer später dazukommt, zählt erst ab dann, und wer geht, bleibt im Kalend
   assert.deepEqual(k.days[4].entries.map(e => [e.name, e.note]), [['Lio', ''], ['Mira', 'noch da']]);
   const leute = (await lies(db, 'lio', g.id, am('2026-12-24'))).members;
   assert.deepEqual(leute.map(p => [p.name, p.since]), [['Lio', null], ['Ben', { day: 12, title: 'Liegestütz-Dezember' }]]);
+});
+
+test('eine Challenge mit Text-Pflicht lässt sich nur mit Text abhaken', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24');
+  const c = await starteChallenge(db, 'lio', g.id, { title: 'Etwas lernen', startDay: '2026-12-01', needsText: true }, am('2026-12-24'));
+  const ohneText = e => e.status === 422 && e.code === 'text_required';
+  for (const e of [{}, { note: '' }, { note: '  ' }]) await assert.rejects(hakeAb(db, 'lio', c.id, e, tag), ohneText);
+  assert.equal(db.roh.prepare('SELECT COUNT(*) AS n FROM checkins').get().n, 0);
+  await hakeAb(db, 'lio', c.id, { note: ' Knoten ' }, tag);
+  // Ändern geht, leeren nicht, und ein Foto dazu lässt den Text stehen
+  await hakeAb(db, 'lio', c.id, { note: 'Palstek' }, tag);
+  await assert.rejects(hakeAb(db, 'lio', c.id, { note: '' }, tag), ohneText);
+  await hakeAb(db, 'lio', c.id, { photoKey: 'g/abc/1' }, tag);
+  const h = (await heuteFuer(db, 'lio', tag)).challenges[0];
+  assert.deepEqual([h.needsText, h.members[0].note, h.members[0].photo], [true, 'Palstek', 'g/abc/1']);
+  assert.equal((await zeitraumDer(db, 'lio', g.id, 0, tag)).challenges[0].needsText, true);
+});
+
+test('Text-Pflicht: gilt auch aus einem Vorschlag, nicht beim Lassen, und ohne Angabe ist sie aus', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24');
+  const v = await schlageVor(db, 'mira', g.id, { title: 'Komplimente', period: 0, needsText: true }, tag);
+  assert.equal((await nimmAn(db, 'lio', v.id, tag)).needsText, true);
+  assert.equal((await starteChallenge(db, 'lio', g.id, { title: 'Kein Fleisch', kind: 'anti', needsText: true }, tag)).needsText, false);
+  assert.equal((await starteChallenge(db, 'lio', g.id, { title: 'Plank' }, tag)).needsText, false);
+});
+
+test('wird der Eintrag mit Text gleichzeitig zurückgenommen, entsteht keiner ohne Text', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24');
+  const c = await starteChallenge(db, 'lio', g.id, { title: 'Etwas lernen', needsText: true }, tag);
+  await hakeAb(db, 'lio', c.id, { note: 'Knoten' }, tag);
+  // Zwischen Prüfen und Schreiben nimmt ein anderer Tab den Eintrag zurück
+  const dazwischen = { ...db, batch: async l => { db.roh.exec('DELETE FROM checkins'); return db.batch(l); } };
+  await assert.rejects(hakeAb(dazwischen, 'lio', c.id, { photoKey: 'g/abc/1' }, tag), e => e.code === 'text_required');
+  assert.equal(db.roh.prepare('SELECT COUNT(*) AS n FROM checkins').get().n, 0);
+});
+
+test('ändert sich die Pflicht oder der Eintrag, während das Abhaken läuft, zählt der Stand beim Eintragen', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24'), eintrag = () => db.roh.prepare('SELECT note, photo_key FROM checkins').all().map(z => ({ ...z }));
+  const c = await starteChallenge(db, 'lio', g.id, { title: 'Lesen' }, tag);
+  const mit = sql => ({ ...db, batch: async l => { db.roh.exec(sql); return db.batch(l); } }), an = "UPDATE challenges SET needs_text=1";
+  await assert.rejects(hakeAb(mit(an), 'lio', c.id, {}, tag), e => e.code === 'text_required');
+  db.roh.exec('UPDATE challenges SET needs_text=0'); await hakeAb(db, 'lio', c.id, { note: 'Kapitel 1' }, tag);
+  await assert.rejects(hakeAb(mit(an), 'lio', c.id, { note: '' }, tag), e => e.code === 'text_required');
+  assert.deepEqual(eintrag(), [{ note: 'Kapitel 1', photo_key: null }]);
+  // Dasselbe beim Foto: Der Eintrag mit Foto verschwindet, übrig bleibt keiner ohne
+  db.roh.exec("UPDATE challenges SET needs_photo=1; UPDATE checkins SET photo_key='g/abc/1'");
+  await assert.rejects(hakeAb(mit('DELETE FROM checkins'), 'lio', c.id, { note: 'neu' }, tag), e => e.code === 'photo_required');
+  assert.deepEqual(eintrag(), []);
+  await assert.rejects(hakeAb(mit('DELETE FROM challenges'), 'lio', c.id, { photoKey: 'x', note: 'neu' }, tag), e => e.code === 'challenge_not_found');
 });
 
 test('eine eigene Challenge nimmt Titel, Dauer, Zahl, Foto und Necken an und prüft die Angaben', async () => {

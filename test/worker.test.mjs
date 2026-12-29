@@ -10,9 +10,9 @@ async function app() {
   await person(db, 'lio', 'Lio');
   await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('geheim'), 'lio', Date.now() + 6e4).run();
   await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('alt'), 'lio', Date.now() - 1).run();
-  const ruf = (methode, pfad, { body, keks = 'geheim', origin = URSPRUNG, typ = 'application/json', env = {} } = {}) => worker.fetch(new Request(URSPRUNG + pfad, {
+  const ruf = (methode, pfad, { body, keks = 'geheim', origin = URSPRUNG, typ = 'application/json', kopf = {}, env = {} } = {}) => worker.fetch(new Request(URSPRUNG + pfad, {
     method: methode, body: body === undefined ? undefined : typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body),
-    headers: { ...(keks ? { cookie: `a=1; __Host-s=${keks}` } : {}), ...(origin ? { origin } : {}), ...(body === undefined ? {} : { 'content-type': typ }) },
+    headers: { ...(keks ? { cookie: `a=1; __Host-s=${keks}` } : {}), ...(origin ? { origin } : {}), ...(body === undefined ? {} : { 'content-type': typ }), ...kopf },
   }), { DB: db, FOTOS: fotos, ...env });
   const lager = new Map(), fotos = {
     async put(k, v) { lager.set(k, v); }, async delete(k) { lager.delete(k); },
@@ -116,6 +116,19 @@ test('ein Foto hakt die Challenge ab und nur die Gruppe sieht es', async () => {
   assert.deepEqual(await code(await ruf('GET', `/api/groups/${g.id}/photos`, { keks: 'f' })), [404, 'group_not_found']);
   const liste = await (await ruf('GET', `/api/groups/${g.id}/photos`, { keks: 'm' })).json();
   assert.deepEqual(liste.photos.map(f => [f.name, f.me, f.photo]), [['Lio', false, r.photo]]);
+});
+
+test('Foto und Text zugleich Pflicht: der Text kommt mit dem Foto, ohne ihn bleibt kein Bild im Speicher', async () => {
+  const { ruf, db, lager, c } = await mitFoto();
+  await ruf('PUT', `/api/challenges/${c.id}`, { body: { needsText: true } });
+  const foto = kopf => ruf('PUT', `/api/challenges/${c.id}/photo`, { body: JPEG, typ: 'image/jpeg', kopf });
+  assert.deepEqual(await code(await foto()), [422, 'text_required']);
+  assert.deepEqual(await code(await foto({ 'x-note': '%' })), [422, 'field_invalid']);
+  assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'nur Text' } })), [422, 'photo_required']);
+  assert.deepEqual(await code(await foto({ 'x-note': 'Text', 'x-account': 'mira' })), [409, 'account_changed']);
+  assert.equal(lager.size, 0);
+  assert.equal((await foto({ 'x-account': 'lio', 'x-note': encodeURIComponent('Schöne Bäume 🌳') })).status, 200);
+  assert.equal(db.roh.prepare('SELECT note FROM checkins').get().note, 'Schöne Bäume 🌳');
 });
 
 test('ein Schlüssel vom Gerät wird nie als Foto angenommen', async () => {

@@ -24,7 +24,7 @@ function zahl(wert, min, max, feld) {
 }
 // So viele Farben kennt die Oberfläche (Klassen f0 bis f5)
 const FARBEN = 6;
-const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, teasing: !!c.teasing, kind: c.kind, color: c.color ?? null });
+const lies = c => ({ id: c.id, groupId: c.group_id, title: c.title, unit: c.unit, startDay: c.start_day, days: c.days, startAmount: c.start_amount, step: c.step, needsPhoto: !!c.needs_photo, needsText: !!c.needs_text, teasing: !!c.teasing, kind: c.kind, color: c.color ?? null });
 
 // Mehrere Abfragen in einem Gang zur Datenbank: Jeder Gang kostet Zeit, egal wie klein die Abfrage ist.
 const zusammen = async (db, ...abfragen) => (await db.batch(abfragen)).map(r => r.results);
@@ -112,7 +112,7 @@ export async function gruppe(db, userId, groupId, jetzt = Date.now()) {
     id: g.id, name: g.name, image: bildMarke(g.image_key), inviteCode: rechte(g).invite ? g.invite_code : null, can: rechte(g), inviteBy: g.invite_by, editBy: g.edit_by,
     members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, admin: p.role === 'admin', joinedAt: p.joined_at, checkins: p.n, since: seit(p) })),
     period: { kind: g.period, days: g.period_days },
-    challenges: cs.map(c => ({ id: c.id, title: c.title, kind: c.kind, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, teasing: c.teasing }))
+    challenges: cs.map(c => ({ id: c.id, title: c.title, kind: c.kind, state: zustand(c), day: tagNr(c, tag), days: c.days, startDay: c.startDay, needsPhoto: c.needsPhoto, needsText: c.needsText, teasing: c.teasing }))
       .sort((a, b) => ['running', 'upcoming', 'done'].indexOf(a.state) - ['running', 'upcoming', 'done'].indexOf(b.state)),
   };
 }
@@ -134,7 +134,7 @@ export async function zeitraumDer(db, userId, groupId, versatz = 0, jetzt = Date
   for (const c of cs) {
     const ende = plus(c.startDay, c.days - 1), bis = tag < ende ? tag : ende, meine = new Map(eigene.filter(e => e.challenge_id === c.id).map(e => [e.day, e.slip]));
     const mine = c.startDay > tag ? '' : Array.from({ length: abstand(c.startDay, bis) + 1 }, (_, i) => { const t = plus(c.startDay, i); return meine.has(t) ? (meine.get(t) ? 'x' : '1') : t < dabei ? '-' : '0'; }).join('');
-    challenges.push({ id: c.id, title: c.title, unit: c.unit, startAmount: c.startAmount, step: c.step, kind: c.kind, color: c.color, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, teasing: c.teasing, mine });
+    challenges.push({ id: c.id, title: c.title, unit: c.unit, startAmount: c.startAmount, step: c.step, kind: c.kind, color: c.color, entries: menge.get(c.id) ?? 0, state: c.startDay > tag ? 'upcoming' : ende < tag ? 'done' : 'running', startDay: c.startDay, endDay: ende, days: c.days, day: tagNr(c, tag), needsPhoto: c.needsPhoto, needsText: c.needsText, teasing: c.teasing, mine });
   }
   // Vorschläge stehen in jedem Zeitraum, den sie berühren, solange ihre Zeit nicht vorbei ist
   const suggestions = ideen.filter(v => { const e = plus(v.start_day, v.days - 1); return e >= z.start && e >= tag; }).map(v => vorschlagZeile(v, stimmen, userId, g));
@@ -265,7 +265,7 @@ export async function loescheKonto(db, userId) {
     db.prepare('DELETE FROM users WHERE id=?').bind(userId));
   return { deleted: true, photoKeys: [...photoKeys, ...fotos.map(z => z.photo_key)] };
 }
-// Challenge umbenennen und verändern: Name, Zahl, Zuwachs, Einheit, Foto, Necken. Zeit und Farbe bleiben.
+// Challenge umbenennen und verändern: Name, Zahl, Zuwachs, Einheit, Foto, Text, Necken. Zeit und Farbe bleiben.
 // Die neue Zahl gilt für die ganze Challenge, auch wenn sie schon läuft: Abgehakte Tage bleiben abgehakt, Serien ändern sich nicht,
 // nur die Zahl von heute und der kommenden Tage rechnet sich neu. Die Art (tun oder lassen) lässt sich nur ändern, solange sie nicht begonnen hat.
 export async function aendere(db, userId, challengeId, eingabe, jetzt = Date.now()) {
@@ -282,10 +282,11 @@ export async function aendere(db, userId, challengeId, eingabe, jetzt = Date.now
     startAmount: zahl(eingabe?.startAmount ?? alt.startAmount, 0, 1e6, 'Das Ziel'),
     step: zahl(eingabe?.step ?? alt.step, 0, 1e5, 'Der Zuwachs'),
     needsPhoto: !!(eingabe?.needsPhoto ?? alt.needsPhoto),
+    needsText: !!(eingabe?.needsText ?? alt.needsText),
     teasing: !!(eingabe?.teasing ?? alt.teasing),
     kind,
   };
-  if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false });
+  if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false, needsText: false });
   // Derselbe Name darf in der Zeit nicht schon an einer anderen Challenge der Gruppe hängen
   const ende = plus(alt.startDay, alt.days - 1), neuerName = c.title.toLowerCase() !== alt.title.toLowerCase();
   if (neuerName) {
@@ -294,8 +295,8 @@ export async function aendere(db, userId, challengeId, eingabe, jetzt = Date.now
     if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
   }
   // Mit neuem Namen ist es nicht mehr die Challenge aus dem Pool
-  await db.prepare('UPDATE challenges SET title=?, unit=?, start_amount=?, step=?, needs_photo=?, teasing=?, kind=?, template=CASE WHEN ? THEN NULL ELSE template END WHERE id=?')
-    .bind(c.title, c.unit, c.startAmount, c.step, +c.needsPhoto, +c.teasing, c.kind, +neuerName, challengeId).run();
+  await db.prepare('UPDATE challenges SET title=?, unit=?, start_amount=?, step=?, needs_photo=?, needs_text=?, teasing=?, kind=?, template=CASE WHEN ? THEN NULL ELSE template END WHERE id=?')
+    .bind(c.title, c.unit, c.startAmount, c.step, +c.needsPhoto, +c.needsText, +c.teasing, c.kind, +neuerName, challengeId).run();
   return { id: challengeId, groupId: alt.groupId, startDay: alt.startDay, days: alt.days, ...c };
 }
 // Challenge vorzeitig beenden: gestern war der letzte Tag, was bis dahin abgehakt wurde, bleibt. Hat sie noch nicht richtig angefangen, ist sie ganz weg.
@@ -342,10 +343,10 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
   const oft = Array.from({ length: FARBEN }, (_, f) => 100 * nebenan.filter(a => a.color === f).length + sonst.filter(a => a.color === f).length);
   c.color = oft.indexOf(Math.min(...oft));
   // Beim Eintragen zählt noch einmal, was dann da ist: Von zwei gleichzeitigen Anfragen kommt nur eine durch
-  const r = await db.prepare(`INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14
+  const r = await db.prepare(`INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color, needs_text)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?16
     WHERE NOT EXISTS(SELECT 1 FROM challenges WHERE group_id=?2 AND start_day<=?15 AND date(start_day, '+' || (days-1) || ' days')>=?6 AND (template=?3 OR title=?4))`)
-    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color, ende).run();
+    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color, ende, +c.needsText).run();
   if (!r.meta.changes) throw doppelt();
   return c;
 }
@@ -369,12 +370,13 @@ function entwurf(g, eingabe, jetzt) {
     startAmount: zahl(eingabe.startAmount ?? vorlage?.startAmount ?? 0, 0, 1e6, 'Das Ziel'),
     step: zahl(eingabe.step ?? vorlage?.step ?? 0, 0, 1e5, 'Der Zuwachs'),
     needsPhoto: !!(eingabe.needsPhoto ?? vorlage?.needsPhoto ?? false),
+    needsText: !!eingabe.needsText,
     teasing: eingabe.teasing !== false,
     kind: eingabe.kind ?? vorlage?.kind ?? 'streak',
   };
   if (c.kind !== 'streak' && c.kind !== 'anti') throw new Fehler(422, 'field_invalid', 'Die Art passt nicht.');
-  // Etwas lassen hat keine Zahl und kein Foto
-  if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false });
+  // Etwas lassen hat keine Zahl, kein Foto und keine Text-Pflicht
+  if (c.kind === 'anti') Object.assign(c, { unit: '', startAmount: 0, step: 0, needsPhoto: false, needsText: false });
   if (typeof c.startDay !== 'string' || !TAG.test(c.startDay) || Number.isNaN(Date.parse(c.startDay)) || c.startDay < plus(jetztTag, -31) || c.startDay > plus(jetztTag, 366)) throw new Fehler(422, 'field_invalid', 'Der Starttag passt nicht.');
   return { c, vorlage };
 }
@@ -399,7 +401,7 @@ export async function schlageVor(db, userId, groupId, eingabe, jetzt = Date.now(
   const offen = (await db.prepare('SELECT title, start_day, days FROM suggestions WHERE group_id=?').bind(groupId).all()).results.filter(a => plus(a.start_day, a.days - 1) >= tag);
   if (offen.some(a => a.start_day <= ende && plus(a.start_day, a.days - 1) >= c.startDay && a.title.toLowerCase() === c.title.toLowerCase())) throw new Fehler(409, 'suggestion_duplicate', `${c.title} ist für die Zeit schon vorgeschlagen.`);
   if (offen.length >= VORSCHLAEGE) throw new Fehler(409, 'suggestions_full', 'Es gibt schon sehr viele Vorschläge. Erst abstimmen, dann weiter.');
-  const spec = { ...(vorlage ? { template: vorlage.id } : {}), title: c.title, unit: c.unit, startAmount: c.startAmount, step: c.step, needsPhoto: c.needsPhoto, teasing: c.teasing, kind: c.kind };
+  const spec = { ...(vorlage ? { template: vorlage.id } : {}), title: c.title, unit: c.unit, startAmount: c.startAmount, step: c.step, needsPhoto: c.needsPhoto, needsText: c.needsText, teasing: c.teasing, kind: c.kind };
   await db.batch([
     db.prepare('INSERT INTO suggestions(id, group_id, created_by, created_at, title, kind, start_day, days, spec) VALUES(?,?,?,?,?,?,?,?,?)').bind(c.id, groupId, userId, jetzt, c.title, c.kind, c.startDay, c.days, JSON.stringify(spec)),
     db.prepare('INSERT INTO suggestion_votes(suggestion_id, user_id, created_at) VALUES(?,?,?)').bind(c.id, userId, jetzt),
@@ -440,6 +442,8 @@ async function meine(db, userId, challengeId) {
 
 // Abhaken gilt für heute (Kalendertag der Gruppe), bei einer Anti-Challenge für gestern. Nochmal abhaken ändert nur Kommentar und Foto.
 // Anti-Challenge: slip heißt, es hat gestern nicht geklappt. Das ist eine Ausnahme mit Grund, die die Gruppe sieht.
+const fotoFehlt = () => new Fehler(422, 'photo_required', 'Diese Challenge braucht ein Foto.');
+const textFehlt = () => new Fehler(422, 'text_required', 'Diese Challenge braucht einen Text.');
 export async function hakeAb(db, userId, challengeId, eingabe, jetzt = Date.now()) {
   const c = await meine(db, userId, challengeId), anti = c.kind === 'anti';
   const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
@@ -451,12 +455,24 @@ export async function hakeAb(db, userId, challengeId, eingabe, jetzt = Date.now(
   if (slip && note == null) throw new Fehler(422, 'field_required', 'Der Grund fehlt.');
   const photoKey = eingabe?.photoKey ?? null;
   const bisher = db.prepare('SELECT note, photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag);
-  if (c.needs_photo && !photoKey && !(await bisher.first())?.photo_key) throw new Fehler(422, 'photo_required', 'Diese Challenge braucht ein Foto.');
+  const da = c.needs_photo || c.needs_text ? await bisher.first() : null;
+  // Einträge von vor der Text-Pflicht bleiben gültig, auch wenn nur ein Foto dazukommt. Einen vorhandenen Text leeren geht nicht.
+  if (c.needs_text && !note && (note === '' || !da)) throw textFehlt();
+  if (c.needs_photo && !photoKey && !da?.photo_key) throw fotoFehlt();
   // Der alte Eintrag wird im selben Schritt gelesen, in dem der neue ihn ersetzt. Sonst bliebe bei zwei gleichzeitigen Fotos eines für immer im Speicher.
   // Ist die Challenge inzwischen weg oder die Person nicht mehr dabei, entsteht kein Eintrag.
-  const [vorher, neu] = await db.batch([bisher, db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip) SELECT c.group_id,c.id,m.user_id,?,COALESCE(?,''),?,?,? FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE c.id=? AND m.user_id=? ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip")
-    .bind(tag, note, photoKey, jetzt, +slip, challengeId, userId, note)]);
-  if (!neu.meta.changes) throw new Fehler(404, 'challenge_not_found', 'Diese Challenge gibt es nicht.');
+  // Was Pflicht ist, prüft auch das Eintragen selbst: Nimmt ein anderer Tab den Eintrag dazwischen zurück oder ändert sich die Pflicht, entsteht keiner ohne.
+  const [vorher, neu] = await db.batch([bisher, db.prepare(`INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip)
+    SELECT c.group_id,c.id,m.user_id,?1,COALESCE(?2,''),?3,?4,?5 FROM challenges c JOIN members m ON m.group_id=c.group_id LEFT JOIN checkins k ON k.challenge_id=c.id AND k.user_id=m.user_id AND k.day=?1
+    WHERE c.id=?6 AND m.user_id=?7 AND (c.needs_text=0 OR ?2<>'' OR (?2 IS NULL AND k.day IS NOT NULL)) AND (c.needs_photo=0 OR ?3 IS NOT NULL OR k.photo_key IS NOT NULL)
+    ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?2, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip`)
+    .bind(tag, note, photoKey, jetzt, +slip, challengeId, userId)]);
+  if (!neu.meta.changes) {
+    const nun = await meine(db, userId, challengeId);
+    if (nun.needs_text && !note) throw textFehlt();
+    if (nun.needs_photo && !photoKey) throw fotoFehlt();
+    throw new Fehler(404, 'challenge_not_found', 'Diese Challenge gibt es nicht.');
+  }
   const alt = vorher.results[0];
   return { day: tag, note: note ?? alt?.note ?? '', ...(slip ? { slip } : {}), first: !alt, replaced: photoKey && alt?.photo_key ? alt.photo_key : null };
 }
@@ -505,7 +521,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
       const verlauf = p => Array.from({ length: nr ?? 0 }, (_, i) => { const t = plus(c.startDay, i), k = p.id + ' ' + t; return bisher.has(k) ? (bisher.get(k) ? 'x' : '1') : t < p.ab ? '-' : '0'; }).join('');
       challenges.push({
         id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, color: c.color, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, label: nenne(c, ziel(c, tag) ?? 0), reportDay: mTag, waiting: wartet,
-        needsPhoto: c.needsPhoto, teasing: c.teasing, done: wartet || wer.has(userId), streak: serie(meineTage, mTag),
+        needsPhoto: c.needsPhoto, needsText: c.needsText, teasing: c.teasing, done: wartet || wer.has(userId), streak: serie(meineTage, mTag),
         members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), slip: !!wer.get(p.id)?.slip, at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
       });
     }
