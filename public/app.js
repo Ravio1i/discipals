@@ -499,7 +499,7 @@ function neueGruppe() {
       const g = await ruf('POST', '/api/groups', { name: e.name, period: e.monatlich ? 'month' : 'days', periodDays: e.monatlich ? undefined : e.tage, inviteBy: e.alle ? 'all' : 'admins', challenge: e.vorlage ? { template: e.vorlage } : undefined });
       // Danach direkt in die neue Gruppe, mit offenem Einladungslink
       entwurf = null; neuAuf = false; gewaehlt = g.id; zustand[g.id] = { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: true, auf: null };
-      await lade(); location.hash === '#gruppen' ? zeige() : (location.hash = '#gruppen');
+      await lade(); aufGruppen() ? zeige() : (location.hash = '#gruppen');
     } catch (f) { fehler.textContent = f.message; fehler.hidden = false; weiter.disabled = false; }
   });
   return form;
@@ -1044,35 +1044,49 @@ function vorschlaege(r) {
   }
   return kasten;
 }
+// Die gewählte Gruppe steht in der Adresse, damit Neuladen und ein Lesezeichen sie wiederfinden:
+// #gruppen, #gruppen/<id> und #gruppen/<id>/einstellungen. Alles andere ist keine Gruppen-Adresse
+const gruppenOrt = hash => { const m = /^#gruppen(?:\/([A-Za-z0-9_-]{1,64})(\/einstellungen)?)?$/.exec(hash); return m ? { id: m[1] || null, einst: !!m[2] } : null; };
+const gruppenHash = (id, einst) => id ? `#gruppen/${id}${einst ? '/einstellungen' : ''}` : '#gruppen';
+const aufGruppen = () => !!gruppenOrt(location.hash);
+// Nur nach einem Wechsel der Adresse (und beim Start) bestimmt sie die Gruppe. Danach führt die Seite, und die Adresse folgt ihr
+let liesOrt = true;
+function ausOrt() {
+  if (!liesOrt) return; liesOrt = false;
+  const o = gruppenOrt(location.hash), g = o?.id && stand.groups.find(x => x.id === o.id); if (!g) return;
+  gewaehlt = g.id; neuAuf = false;
+  const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null };
+  if (o.einst) z.tab = 'leute'; else if (z.tab === 'leute') z.tab = 'runde';
+}
 // Gruppen: oben wechseln und neu anlegen, darunter eine Gruppe mit Einladen, Kalender, Fotos und Leuten, dazu neue Challenges
 let neuAuf = false;
 async function gruppen() {
   if (!stand.groups.length) return setze(el('h1', 'gross', 'Gruppen'), hinweisKarte('Noch keine Gruppe', 'Leg eine an, allein oder mit deinen Leuten. Oder lass dir einen Einladungslink schicken.'), neueGruppe());
   const g = stand.groups.find(x => x.id === gewaehlt) || stand.groups[0], teile = [];
   if (meldung) { const m = el('p', 'meldung', meldung); m.setAttribute('role', 'alert'); teile.push(m); meldung = ''; }
-  // Wechseln und anlegen stehen immer ganz oben. Ein Tipp auf die gewählte Gruppe zeigt den Stift zu Leuten und Einstellungen,
-  // lange drücken führt direkt hin. Am großen Bildschirm ist der Stift immer da.
+  // Wechseln und anlegen stehen immer ganz oben. An der gewählten Gruppe sitzt immer der Stift zu Leuten und Einstellungen,
+  // lange drücken führt auch hin.
   const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null }, meins = zeigNr;
-  const fertig = () => { if (location.hash === '#gruppen' && meins === zeigNr) { setze(...teile); if (z.fokus) { z.fokus = false; seite.querySelector('[data-gewaehlt]')?.focus(); } } };
-  const optionen = () => { z.tab = 'leute'; z.stift = false; neuAuf = false; zeige(); };
+  const fertig = () => { if (aufGruppen() && meins === zeigNr) { setze(...teile); if (z.fokus) { z.fokus = false; seite.querySelector('[data-gewaehlt]')?.focus(); } } };
+  // Die Adresse folgt der Seite, ohne einen Schritt im Verlauf. Nur in die Einstellungen führt ein echter Schritt: Zurück verlässt sie wieder
+  if (!neuAuf && aufGruppen() && location.hash !== gruppenHash(g.id, z.tab === 'leute')) history.replaceState(null, '', gruppenHash(g.id, z.tab === 'leute'));
+  const optionen = () => { neuAuf = false; if (z.tab === 'leute') return zeige(); location.hash = gruppenHash(g.id, true); };
   const wahl = el('div', 'wahl breit rollt');
   wahl.setAttribute('role', 'group'); wahl.setAttribute('aria-label', 'Gruppe wechseln');
   for (const x of stand.groups) {
     const hier = x.id === g.id && !neuAuf;
     let lang = false, uhrwerk;
-    const b = knopf('klein hell', x.name, null, () => { if (lang) return void (lang = false); if (hier) z.stift = !z.stift; else { gewaehlt = x.id; neuAuf = false; bewege(); } zeige(); });
+    const b = knopf('klein hell', x.name, null, () => { if (lang) return void (lang = false); if (!hier) { gewaehlt = x.id; neuAuf = false; bewege(); zeige(); } });
     b.setAttribute('aria-pressed', String(hier)); wahl.append(b);
     if (x.image) { b.prepend(gruppenBild(x)); b.classList.add('mitgb'); }
     if (hier) {
       b.addEventListener('pointerdown', () => { uhrwerk = setTimeout(() => { lang = true; optionen(); }, 550); });
       for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, () => clearTimeout(uhrwerk));
       b.addEventListener('contextmenu', e => e.preventDefault());
-      if (z.stift || z.tab === 'leute' || matchMedia('(min-width:860px)').matches) {
-        // Der Stift gehört zur gewählten Gruppe: Name und Stift stecken zusammen in einer Pille
-        const stift = knopf('rund flach stift', '', 'stift', optionen), pille = el('span', 'gpille');
-        stift.setAttribute('aria-label', `${x.name} bearbeiten: Leute und Einstellungen`); stift.setAttribute('aria-pressed', String(z.tab === 'leute'));
-        b.replaceWith(pille); pille.append(b, stift);
-      }
+      // Der Stift gehört zur gewählten Gruppe und ist immer da: Name und Stift stecken zusammen in einer Pille
+      const stift = knopf('rund flach stift', '', 'stift', optionen), pille = el('span', 'gpille');
+      stift.setAttribute('aria-label', `${x.name} bearbeiten: Leute und Einstellungen`); stift.setAttribute('aria-pressed', String(z.tab === 'leute'));
+      b.replaceWith(pille); pille.append(b, stift);
     }
   }
   const plus = knopf('klein rand mitbild', 'Neue Gruppe', 'plus', () => { neuAuf = !neuAuf; entwurf = null; zeige(); });
@@ -1080,7 +1094,7 @@ async function gruppen() {
   teile.push(wahl);
   if (neuAuf) { teile.push(neueGruppe()); return fertig(); }
   if (z.tab === 'leute') {
-    const b = knopf('link', '‹ Zurück zur Gruppe', null, () => { z.tab = 'runde'; zeige(); });
+    const b = knopf('link', '‹ Zurück zur Gruppe', null, () => { location.hash = gruppenHash(g.id, false); });
     teile.push(b, el('h1', 'gross', g.name), el('p', 'lage', 'Einstellungen'), ...await verwaltung(g, z));
     return fertig();
   }
@@ -1626,14 +1640,15 @@ function zeige() {
   if (!echt) { const an = /^#(anmelden|profil)$/.test(location.hash), ein = /^#join=/i.test(location.hash); document.title = seitenTitel(ein ? 'Einladung' : an ? 'Anmelden' : ''); return ein ? heute() : an ? anmelden() : willkommen(); }
   const gemerkt = sessionStorage.getItem(MERK);
   if (gemerkt) { sessionStorage.removeItem(MERK); if (/^[a-z0-9]{4,20}$/i.test(gemerkt)) return void (location.hash = '#join=' + gemerkt); }
-  const name = SEITEN[location.hash.slice(1)] ? location.hash.slice(1) : 'heute';
+  const name = aufGruppen() ? 'gruppen' : SEITEN[location.hash.slice(1)] ? location.hash.slice(1) : 'heute';
+  ausOrt();
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.title = seitenTitel(/^#join=/i.test(location.hash) ? 'Einladung' : TITEL[name]);
   SEITEN[name]();
 }
 // Jedes Öffnen der Einladung fragt neu, auch kurz nach dem letzten Mal: Ein ersetzter Link gilt sofort nicht mehr
 // Nach einem Seitenwechsel liegt der Fokus auf der Seite, nicht mehr auf dem Knopf von eben. Ein offener Dialog behält ihn
-addEventListener('hashchange', () => { zurueckText = ''; for (const e of schau.values()) e.um = 0; bewege(); zeige(); if (!document.querySelector('dialog[open]')) seite.focus({ preventScroll: true }); });
+addEventListener('hashchange', () => { zurueckText = ''; for (const e of schau.values()) e.um = 0; liesOrt = true; bewege(); zeige(); if (!document.querySelector('dialog[open]')) seite.focus({ preventScroll: true }); });
 lade().then(zeige);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
