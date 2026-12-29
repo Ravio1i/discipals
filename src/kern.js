@@ -155,6 +155,7 @@ export async function stelleRhythmus(db, userId, groupId, eingabe, jetzt = Date.
   return { id: groupId, period: neu.kind, periodDays: neu.days };
 }
 const admins = (db, groupId) => db.prepare("SELECT COUNT(*) AS n FROM members WHERE group_id=? AND role='admin'").bind(groupId).first('n');
+const letzterAdmin = () => new Fehler(409, 'last_admin', 'Eine Gruppe braucht mindestens einen Admin.');
 async function anderes(db, groupId, zielId) {
   const z = await db.prepare('SELECT role FROM members WHERE group_id=? AND user_id=?').bind(groupId, String(zielId ?? '')).first();
   if (!z) throw new Fehler(404, 'member_not_found', 'Diese Person ist nicht in der Gruppe.');
@@ -164,8 +165,10 @@ async function anderes(db, groupId, zielId) {
 export async function setzeAdmin(db, userId, groupId, zielId, eingabe) {
   await mitRecht(db, userId, groupId, 'admin');
   const z = await anderes(db, groupId, zielId), soll = eingabe?.admin === true;
-  if (!soll && z.role === 'admin' && await admins(db, groupId) === 1) throw new Fehler(409, 'last_admin', 'Eine Gruppe braucht mindestens einen Admin.');
-  await db.prepare('UPDATE members SET role=? WHERE group_id=? AND user_id=?').bind(soll ? 'admin' : 'member', groupId, zielId).run();
+  if (!soll && z.role === 'admin' && await admins(db, groupId) === 1) throw letzterAdmin();
+  // Die Bedingung steht noch einmal in der Anweisung: Nehmen sich zwei Admins gleichzeitig das Recht, bleibt einer
+  const r = await db.prepare("UPDATE members SET role=?1 WHERE group_id=?2 AND user_id=?3 AND (?1='admin' OR role<>'admin' OR (SELECT COUNT(*) FROM members WHERE group_id=?2 AND role='admin')>1)").bind(soll ? 'admin' : 'member', groupId, zielId).run();
+  if (!r.meta.changes) throw letzterAdmin();
   return { id: zielId, admin: soll };
 }
 // Jemanden aus der Gruppe nehmen. Die Einträge der Person bleiben stehen.
@@ -189,10 +192,13 @@ export async function bildPlatz(db, userId, groupId) {
 }
 // Bild setzen (key) oder entfernen (null). replaced ist das alte Bild, das aus dem Speicher muss.
 export async function setzeBild(db, userId, groupId, key) {
-  const g = await mitRecht(db, userId, groupId, 'edit'), vorn = `g/${groupId}/bild/`;
+  await mitRecht(db, userId, groupId, 'edit');
+  const vorn = `g/${groupId}/bild/`;
   if (key != null && !(typeof key === 'string' && key.startsWith(vorn) && /^[\w-]{1,40}$/.test(key.slice(vorn.length)))) throw new Fehler(422, 'field_invalid', 'Das Bild passt nicht.');
-  await db.prepare('UPDATE groups SET image_key=? WHERE id=?').bind(key ?? null, groupId).run();
-  return { id: groupId, image: bildMarke(key), replaced: g.image_key && g.image_key !== key ? g.image_key : null };
+  // Das alte Bild wird im selben Schritt gelesen: Kommen zwei Bilder gleichzeitig, bliebe sonst eines für immer im Speicher
+  const [alt] = await zusammen(db, db.prepare('SELECT image_key FROM groups WHERE id=?').bind(groupId), db.prepare('UPDATE groups SET image_key=? WHERE id=?').bind(key ?? null, groupId));
+  if (!alt[0]) throw new Fehler(404, 'group_not_found', 'Diese Gruppe gibt es nicht.');
+  return { id: groupId, image: bildMarke(key), replaced: alt[0].image_key && alt[0].image_key !== key ? alt[0].image_key : null };
 }
 // Das Bild sehen nur Mitglieder. Für alle anderen gibt es die Gruppe nicht.
 export async function bildVon(db, userId, groupId) {
@@ -209,33 +215,27 @@ export async function neuerLink(db, userId, groupId) {
 }
 // Gruppe verlassen: die Einträge und Fotos bleiben in der Gruppe stehen. Geht der letzte Admin, rückt nach, wer am längsten dabei ist.
 // Geht die letzte Person, verschwindet die Gruppe ganz; photoKeys sind dann die Fotos, die aus dem Speicher müssen.
+// Alles läuft in einem Schritt und prüft dabei selbst, wer noch da ist: Gehen mehrere gleichzeitig, bliebe sonst eine Gruppe ohne Admin oder ohne Leute zurück.
 export async function verlasse(db, userId, groupId) {
-  const g = await mitglied(db, userId, groupId);
-  const letzte = await db.prepare('SELECT COUNT(*) AS n FROM members WHERE group_id=?').bind(groupId).first('n') === 1;
-  if (!letzte) {
-    const erbe = g.role === 'admin' && await admins(db, groupId) === 1;
-    await db.batch([
-      db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
-      db.prepare('DELETE FROM held_notifications WHERE group_id=? AND user_id=?').bind(groupId, userId),
-      db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, userId),
-      ...(erbe ? [db.prepare("UPDATE members SET role='admin' WHERE group_id=?1 AND user_id=(SELECT user_id FROM members WHERE group_id=?1 ORDER BY joined_at, rowid LIMIT 1)").bind(groupId)] : []),
-    ]);
-    return { left: true, deleted: false, photoKeys: [] };
-  }
-  const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE group_id=? AND photo_key IS NOT NULL').bind(groupId).all()).results.map(z => z.photo_key);
-  if (g.image_key) photoKeys.push(g.image_key);
-  await db.batch([
-    db.prepare('DELETE FROM checkins WHERE group_id=?').bind(groupId),
-    db.prepare('DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?)').bind(groupId),
-    db.prepare('DELETE FROM notifications WHERE group_id=?').bind(groupId),
-    db.prepare('DELETE FROM held_notifications WHERE group_id=?').bind(groupId),
-    db.prepare('DELETE FROM suggestion_votes WHERE suggestion_id IN (SELECT id FROM suggestions WHERE group_id=?)').bind(groupId),
-    db.prepare('DELETE FROM suggestions WHERE group_id=?').bind(groupId),
-    db.prepare('DELETE FROM challenges WHERE group_id=?').bind(groupId),
-    db.prepare('DELETE FROM members WHERE group_id=?').bind(groupId),
-    db.prepare('DELETE FROM groups WHERE id=?').bind(groupId),
+  await mitglied(db, userId, groupId);
+  const leer = 'NOT EXISTS(SELECT 1 FROM members WHERE group_id=?1)', nun = (sql, ...werte) => db.prepare(sql).bind(groupId, ...werte);
+  const r = await db.batch([
+    nun('DELETE FROM notifications WHERE group_id=?1 AND user_id=?2', userId),
+    nun('DELETE FROM held_notifications WHERE group_id=?1 AND user_id=?2', userId),
+    nun('DELETE FROM members WHERE group_id=?1 AND user_id=?2', userId),
+    nun("UPDATE members SET role='admin' WHERE group_id=?1 AND user_id=(SELECT user_id FROM members WHERE group_id=?1 ORDER BY joined_at, rowid LIMIT 1) AND NOT EXISTS(SELECT 1 FROM members WHERE group_id=?1 AND role='admin')"),
+    // Ab hier nur, wenn niemand mehr da ist
+    nun(`SELECT photo_key AS k FROM checkins WHERE group_id=?1 AND photo_key IS NOT NULL AND ${leer} UNION ALL SELECT image_key FROM groups WHERE id=?1 AND image_key IS NOT NULL AND ${leer}`),
+    nun(`DELETE FROM checkins WHERE group_id=?1 AND ${leer}`),
+    nun(`DELETE FROM teases WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id=?1) AND ${leer}`),
+    nun(`DELETE FROM notifications WHERE group_id=?1 AND ${leer}`),
+    nun(`DELETE FROM held_notifications WHERE group_id=?1 AND ${leer}`),
+    nun(`DELETE FROM suggestion_votes WHERE suggestion_id IN (SELECT id FROM suggestions WHERE group_id=?1) AND ${leer}`),
+    nun(`DELETE FROM suggestions WHERE group_id=?1 AND ${leer}`),
+    nun(`DELETE FROM challenges WHERE group_id=?1 AND ${leer}`),
+    nun(`DELETE FROM groups WHERE id=?1 AND ${leer}`),
   ]);
-  return { left: true, deleted: true, photoKeys };
+  return { left: true, deleted: r.at(-1).meta.changes > 0, photoKeys: r[4].results.map(z => z.k) };
 }
 // Konto löschen (ADR-0015): Die Person verlässt jede Gruppe wie von Hand (Admin rückt nach, die letzte Person nimmt die Gruppe mit),
 // dann verschwindet alles, was an ihr hängt, auch ihre Einträge und Fotos in Gruppen, die bleiben. photoKeys müssen aus dem Speicher.
@@ -243,8 +243,8 @@ export async function loescheKonto(db, userId) {
   const photoKeys = [];
   const { results } = await db.prepare('SELECT group_id FROM members WHERE user_id=? ORDER BY joined_at').bind(userId).all();
   for (const { group_id } of results) photoKeys.push(...(await verlasse(db, userId, group_id)).photoKeys);
-  photoKeys.push(...(await db.prepare('SELECT photo_key FROM checkins WHERE user_id=? AND photo_key IS NOT NULL').bind(userId).all()).results.map(z => z.photo_key));
-  await db.batch([
+  const [fotos] = await zusammen(db,
+    db.prepare('SELECT photo_key FROM checkins WHERE user_id=? AND photo_key IS NOT NULL').bind(userId),
     // Wer eine Gruppe angelegt hat, steht dort als Gründer: Das geht auf die Person über, die am längsten dabei ist
     db.prepare('UPDATE groups SET created_by=(SELECT user_id FROM members WHERE group_id=groups.id ORDER BY joined_at, rowid LIMIT 1) WHERE created_by=?').bind(userId),
     db.prepare('DELETE FROM teases WHERE from_user=?1 OR to_user=?1').bind(userId),
@@ -254,9 +254,8 @@ export async function loescheKonto(db, userId) {
     db.prepare("DELETE FROM login_codes WHERE email IN (SELECT subject FROM identities WHERE user_id=? AND provider='email')").bind(userId),
     db.prepare("DELETE FROM login_sends WHERE what IN (SELECT 'e|' || subject FROM identities WHERE user_id=? AND provider='email')").bind(userId),
     // Der Rest hängt am Konto und geht mit ihm: Einträge, Anmeldewege, Passkeys, Sitzungen, Geräte, Meldungen
-    db.prepare('DELETE FROM users WHERE id=?').bind(userId),
-  ]);
-  return { deleted: true, photoKeys };
+    db.prepare('DELETE FROM users WHERE id=?').bind(userId));
+  return { deleted: true, photoKeys: [...photoKeys, ...fotos.map(z => z.photo_key)] };
 }
 // Challenge umbenennen und verändern: Name, Zahl, Zuwachs, Einheit, Foto, Necken. Zeit und Farbe bleiben.
 // Die neue Zahl gilt für die ganze Challenge, auch wenn sie schon läuft: Abgehakte Tage bleiben abgehakt, Serien ändern sich nicht,
@@ -296,26 +295,24 @@ export async function beende(db, userId, challengeId, jetzt = Date.now()) {
   const c = await meine(db, userId, challengeId), tag = heute(c.timezone, new Date(jetzt)), weg = c.start_day >= tag;
   await mitRecht(db, userId, c.group_id, 'edit');
   if (!weg && tagNr(lies(c), tag) === null) throw new Fehler(409, 'challenge_not_running', 'Diese Challenge ist schon vorbei.');
-  const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND day>=? AND photo_key IS NOT NULL').bind(challengeId, tag).all()).results.map(z => z.photo_key);
-  await db.batch([
+  const [fotos] = await zusammen(db,
+    db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND day>=? AND photo_key IS NOT NULL').bind(challengeId, tag),
     db.prepare('DELETE FROM checkins WHERE challenge_id=? AND day>=?').bind(challengeId, tag),
     db.prepare('DELETE FROM teases WHERE challenge_id=? AND day>=?').bind(challengeId, tag),
-    weg ? db.prepare('DELETE FROM challenges WHERE id=?').bind(challengeId) : db.prepare('UPDATE challenges SET days=? WHERE id=?').bind(abstand(c.start_day, tag), challengeId),
-  ]);
-  return { ended: true, removed: weg, photoKeys };
+    weg ? db.prepare('DELETE FROM challenges WHERE id=?').bind(challengeId) : db.prepare('UPDATE challenges SET days=? WHERE id=?').bind(abstand(c.start_day, tag), challengeId));
+  return { ended: true, removed: weg, photoKeys: fotos.map(z => z.photo_key) };
 }
 
 // Challenge ganz löschen, mit allen Einträgen, Fotos und Stupsern dazu. Das lässt sich nicht zurückholen.
 export async function loesche(db, userId, challengeId) {
   const c = await meine(db, userId, challengeId);
   await mitRecht(db, userId, c.group_id, 'edit');
-  const photoKeys = (await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND photo_key IS NOT NULL').bind(challengeId).all()).results.map(z => z.photo_key);
-  await db.batch([
+  const [fotos] = await zusammen(db,
+    db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND photo_key IS NOT NULL').bind(challengeId),
     db.prepare('DELETE FROM checkins WHERE challenge_id=?').bind(challengeId),
     db.prepare('DELETE FROM teases WHERE challenge_id=?').bind(challengeId),
-    db.prepare('DELETE FROM challenges WHERE id=?').bind(challengeId),
-  ]);
-  return { deleted: true, photoKeys };
+    db.prepare('DELETE FROM challenges WHERE id=?').bind(challengeId));
+  return { deleted: true, photoKeys: fotos.map(z => z.photo_key) };
 }
 
 // So viele kommende Zeiträume bietet die Oberfläche für eine neue Challenge an
@@ -328,15 +325,20 @@ export async function starteChallenge(db, userId, groupId, eingabe, jetzt = Date
   const nebenan = (await db.prepare('SELECT template, title, start_day, days, color FROM challenges WHERE group_id=? AND start_day<=?').bind(groupId, ende).all()).results
     .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
   const gleiche = nebenan.find(a => plus(a.start_day, a.days - 1) >= c.startDay && ((vorlage && a.template === vorlage.id) || a.title.toLowerCase() === c.title.toLowerCase()));
-  if (gleiche) throw new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
+  const doppelt = () => new Fehler(409, 'challenge_duplicate', `${c.title} läuft in dem Zeitraum schon in dieser Gruppe.`);
+  if (gleiche) throw doppelt();
   // Die Farbe bleibt für immer bei der Challenge. Genommen wird die, die im selben Zeitraum der Gruppe am seltensten vorkommt.
   // Bei Gleichstand zählt, was in den anderen Gruppen der Person gerade läuft, damit sich auf ihrer Heute-Seite möglichst nichts gleicht.
   const sonst = (await db.prepare('SELECT c.start_day, c.days, c.color FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE m.user_id=? AND c.group_id<>? AND c.start_day<=?').bind(userId, groupId, ende).all()).results
     .filter(a => plus(a.start_day, a.days - 1) >= c.startDay);
   const oft = Array.from({ length: FARBEN }, (_, f) => 100 * nebenan.filter(a => a.color === f).length + sonst.filter(a => a.color === f).length);
   c.color = oft.indexOf(Math.min(...oft));
-  await db.prepare('INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color).run();
+  // Beim Eintragen zählt noch einmal, was dann da ist: Von zwei gleichzeitigen Anfragen kommt nur eine durch
+  const r = await db.prepare(`INSERT INTO challenges(id, group_id, template, title, unit, start_day, days, start_amount, step, needs_photo, teasing, created_at, kind, color)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14
+    WHERE NOT EXISTS(SELECT 1 FROM challenges WHERE group_id=?2 AND start_day<=?15 AND date(start_day, '+' || (days-1) || ' days')>=?6 AND (template=?3 OR title=?4))`)
+    .bind(c.id, groupId, vorlage?.id ?? null, c.title, c.unit, c.startDay, c.days, c.startAmount, c.step, +c.needsPhoto, +c.teasing, jetzt, c.kind, c.color, ende).run();
+  if (!r.meta.changes) throw doppelt();
   return c;
 }
 // Prüft die Eingabe für eine Challenge und rechnet Starttag und Dauer aus. Gilt für das Starten und für Vorschläge.
@@ -440,19 +442,24 @@ export async function hakeAb(db, userId, challengeId, eingabe, jetzt = Date.now(
   const note = eingabe?.note == null ? null : text(eingabe.note, 200, slip ? 'Der Grund' : 'Der Kommentar', slip);
   if (slip && note == null) throw new Fehler(422, 'field_required', 'Der Grund fehlt.');
   const photoKey = eingabe?.photoKey ?? null;
-  const alt = await db.prepare('SELECT note, photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag).first();
-  if (c.needs_photo && !photoKey && !alt?.photo_key) throw new Fehler(422, 'photo_required', 'Diese Challenge braucht ein Foto.');
-  await db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip) VALUES(?,?,?,?,COALESCE(?,''),?,?,?) ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip")
-    .bind(c.group_id, challengeId, userId, tag, note, photoKey, jetzt, +slip, note).run();
+  const bisher = db.prepare('SELECT note, photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag);
+  if (c.needs_photo && !photoKey && !(await bisher.first())?.photo_key) throw new Fehler(422, 'photo_required', 'Diese Challenge braucht ein Foto.');
+  // Der alte Eintrag wird im selben Schritt gelesen, in dem der neue ihn ersetzt. Sonst bliebe bei zwei gleichzeitigen Fotos eines für immer im Speicher.
+  // Ist die Challenge inzwischen weg oder die Person nicht mehr dabei, entsteht kein Eintrag.
+  const [vorher, neu] = await db.batch([bisher, db.prepare("INSERT INTO checkins(group_id, challenge_id, user_id, day, note, photo_key, created_at, slip) SELECT c.group_id,c.id,m.user_id,?,COALESCE(?,''),?,?,? FROM challenges c JOIN members m ON m.group_id=c.group_id WHERE c.id=? AND m.user_id=? ON CONFLICT(challenge_id, user_id, day) DO UPDATE SET note=COALESCE(?, note), photo_key=COALESCE(excluded.photo_key, photo_key), slip=excluded.slip")
+    .bind(tag, note, photoKey, jetzt, +slip, challengeId, userId, note)]);
+  if (!neu.meta.changes) throw new Fehler(404, 'challenge_not_found', 'Diese Challenge gibt es nicht.');
+  const alt = vorher.results[0];
   return { day: tag, note: note ?? alt?.note ?? '', ...(slip ? { slip } : {}), first: !alt, replaced: photoKey && alt?.photo_key ? alt.photo_key : null };
 }
 
 export async function nimmZurueck(db, userId, challengeId, jetzt = Date.now()) {
   const c = await meine(db, userId, challengeId);
   const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
-  const alt = await db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag).first();
-  const r = await db.prepare('DELETE FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag).run();
-  return { day: tag, removed: r.meta.changes === 1, photoKey: alt?.photo_key ?? null };
+  const [alt] = await zusammen(db,
+    db.prepare('SELECT photo_key FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag),
+    db.prepare('DELETE FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, userId, tag));
+  return { day: tag, removed: alt.length === 1, photoKey: alt[0]?.photo_key ?? null };
 }
 
 // Die Heute-Seite: jede laufende Challenge aus allen Gruppen, offene zuerst
