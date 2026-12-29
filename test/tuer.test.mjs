@@ -42,6 +42,14 @@ test('Die Tür: erst Knöpfe, dann das Feld mit Fokus, der Code geht mit der sec
   assert.match(tuer, /if \(x\.name !== 'NotAllowedError'\) sag\(x\.message\)/, 'Abbruch ohne Meldung');
 });
 
+test('Apple, Google und E-Mail tragen ihr Zeichen, für Vorlesehilfen unsichtbar', () => {
+  const zeichen = new Function(`${stueck('const ZEICHEN =', 'let mailAuf')}; return ZEICHEN;`)();
+  assert.deepEqual(Object.keys(zeichen), ['apple', 'google', 'email']);
+  for (const svg of Object.values(zeichen)) assert.match(svg, /^<svg [^>]*aria-hidden="true">.*<\/svg>$/);
+  for (const farbe of ['#EA4335', '#4285F4', '#FBBC05', '#34A853']) assert.ok(zeichen.google.includes(farbe), farbe);
+  assert.match(tuer, /k\.innerHTML = ZEICHEN\[name\]; k\.append\(/);
+});
+
 test('Ohne Apple und Google steht das Feld gleich da, ein bekannter Passkey groß darüber', () => {
   assert.match(tuer, /nurMail = !gross\.some\(n => n === 'apple' \|\| n === 'google'\)/);
   assert.match(tuer, /if \(nurMail && !vorgang && gross\.includes\('passkey'\)\) form\.append\(knopf\('haken breit weg1', 'Mit Passkey anmelden'/);
