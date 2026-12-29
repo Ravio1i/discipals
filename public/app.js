@@ -35,6 +35,15 @@ function knopf(klasse, text, bild, tun) {
   b.append(text); b.type = 'button'; b.addEventListener('click', tun);
   return b;
 }
+// Jeder Dialog trägt den Namen seiner ersten Überschrift (Issue 56), sonst liest ein Screenreader nur „Dialog“ vor.
+// Zeichnet ein Dialog sich neu, ruft er das wieder auf
+let dialogNr = 0;
+function benenne(d) {
+  const h = d.querySelector('h2, .satz');
+  if (!h) return d.removeAttribute('aria-labelledby');
+  h.id = h.id || 'dialog-titel-' + ++dialogNr;
+  d.setAttribute('aria-labelledby', h.id);
+}
 // Ein Blatt schließt auch mit einem Tipp neben das Blatt, wie mit „Abbrechen“. Der Tipp zählt nur außerhalb seiner Fläche
 const nebenBlatt = (r, x, y) => x < r.left || x > r.right || y < r.top || y > r.bottom;
 if (typeof document !== 'undefined') document.addEventListener('click', e => {
@@ -156,7 +165,7 @@ function fotoAuf(c, wahl) {
   const d = el('dialog', 'frage'), reihe = el('div', 'tun');
   d.append(el('h2', '', 'Dein Foto sieht die Gruppe'), el('p', 'wort hell', `Alle in ${c.group.name} sehen das Foto. Mit „Rückgängig“ nimmst du es wieder weg.`));
   reihe.append(knopf('haken', 'Foto aufnehmen', 'foto', () => { try { localStorage.setItem(FOTO_GESAGT, JSON.stringify([...fotoGesagt(), id].slice(-50))); } catch (_) {} d.close(); wahl.click(); }), knopf('link', 'Abbrechen', null, () => d.close()));
-  d.append(reihe); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+  d.append(reihe); d.addEventListener('close', () => d.remove()); document.body.append(d); benenne(d); d.showModal();
 }
 function fotoKnopf(c, klasse, text) {
   const wahl = fotoWahl(c);
@@ -273,7 +282,7 @@ function frageAusnahme(c) {
     try { if (echt) await ruf('PUT', `/api/challenges/${c.id}/checkin`, { slip: true, note: grund.value }); veraltet(); d.close(); await lade(); zeige(); }
     catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; }
   });
-  d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+  d.addEventListener('close', () => d.remove()); document.body.append(d); benenne(d); d.showModal();
 }
 // Die Leute der Challenge, jede Person einmal: Kreis (voll heißt hat schon), ihre Tage als Punkte, dazu Uhrzeit und was sie schrieb.
 // Höchstens 31 Tage passen nebeneinander, bei längeren Challenges wandert der Ausschnitt mit.
@@ -439,6 +448,8 @@ async function merkeName(wert) {
   const name = String(wert || '').trim().replace(/\s+/g, ' ');
   if (echt && name && name !== ich?.name) ich = await ruf('PUT', '/api/me', { name });
 }
+const IDEEN_ZUERST = 8;
+const ideenSicht = (pool, gewaehlt, alle) => alle ? pool : pool.filter((p, i) => i < IDEEN_ZUERST || p.id === gewaehlt);
 function neueGruppe() {
   const e = entwurf ||= { schritt: 1, name: '', ich: ich?.name || '', monatlich: true, tage: 14, alle: true, vorlage: null };
   const form = el('form', 'leer fuehrung'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), weiter = el('button', 'haken', e.schritt < 3 ? 'Weiter' : 'Gruppe anlegen');
@@ -464,8 +475,13 @@ function neueGruppe() {
   } else {
     const heute = new Date().toLocaleDateString('en-CA'), ende = e.monatlich ? tagPlus(heute.slice(0, 8) + '01', monatLang(heute) - 1) : tagPlus(heute, e.tage - 1), liste = el('div', 'chips');
     form.append(el('h2', '', 'Was ist eure Challenge für den ersten Zeitraum?'), el('p', 'wort hell', `Der erste Zeitraum geht von heute bis ${kurz(ende)}.`));
-    const male = () => liste.replaceChildren(...pool.map(p => { const b = knopf('chip', p.title, null, () => { e.vorlage = e.vorlage === p.id ? null : p.id; male(); }); b.setAttribute('aria-pressed', String(e.vorlage === p.id)); return b; }));
-    male();
+    // Höchstens acht Ideen auf einmal, der Rest hinter „Mehr Ideen“ (Issue 56). Die gewählte bleibt immer sichtbar
+    const male = () => {
+      const chips = ideenSicht(pool, e.vorlage, e.mehrIdeen).map(p => { const b = knopf('chip', p.title, null, () => { e.vorlage = e.vorlage === p.id ? null : p.id; male(); }); b.setAttribute('aria-pressed', String(e.vorlage === p.id)); return b; });
+      if (pool.length > IDEEN_ZUERST) { const m = knopf('link', e.mehrIdeen ? 'Weniger Ideen' : 'Mehr Ideen', null, () => { e.mehrIdeen = !e.mehrIdeen; male(); }); m.setAttribute('aria-expanded', String(!!e.mehrIdeen)); chips.push(m); }
+      liste.replaceChildren(...chips);
+    };
+    male(); reihe.classList.add('klebt');
     form.append(liste, el('p', 'wort hell', 'Nichts dabei? Leg die Gruppe ohne Challenge an und starte danach eine eigene.'));
     lies = () => { weiter.textContent = e.vorlage ? 'Gruppe anlegen' : 'Gruppe ohne Challenge anlegen'; };
     liste.addEventListener('click', () => lies()); lies();
@@ -567,8 +583,15 @@ const ausPool = p => ({ ziel: null, title: p.title, kind: p.kind || 'streak', st
 // Neue Challenge in Schritten: die eigene Challenge mit Art und Einzelheiten (auf Wunsch aus der Liste „Inspiration“ vorgefüllt), dann der Zeitraum.
 // Am Ende steht die Rückfrage mit Gruppe und Zeitraum. Erst „Ja, hinzufügen“ legt die Challenge an.
 // Mit bearb (einer Challenge aus dem Zeitraum) wird dieselbe Maske zum Bearbeiten: Speichern statt Weiter, daneben Löschen.
+const entwuerfe = new Map();
+// Ein Entwurf lohnt das Merken, sobald etwas eingetragen ist
+const entwurfVoll = e => !!(e.eigen.title.trim() || e.eigen.startAmount || e.eigen.unit || e.eigen.kind !== 'streak' || e.eigen.needsPhoto || e.schritt === 'wann');
 function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = null) {
-  const d = el('dialog', 'frage'), e = { schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } };
+  // Nur die leere „Neue Challenge“ merkt sich einen Entwurf, nicht das Bearbeiten und nicht eine Idee aus der Inspiration
+  const merk = !bearb && !vorab, alt = merk ? entwuerfe.get(g.id) : null;
+  const leer = () => ({ schritt: 'eigen', p: null, eigen: { title: '', kind: 'streak', startAmount: '', step: '', unit: '', needsPhoto: false, teasing: true }, z: null, frei: { an: false, von: null, bis: null, monat: g.today.slice(0, 7) } });
+  const d = el('dialog', 'frage'), e = alt || leer();
+  const fertig = () => { e.fertig = true; entwuerfe.delete(g.id); };
   const wahlKnopf = (name, text, an, tun) => { const b = knopf('option', '', null, tun); b.append(el('span', 'name', name), el('span', 'wort', text)); b.setAttribute('aria-pressed', String(an)); return b; };
   if (vorab) Object.assign(e.eigen, ausPool(vorab));
   if (bearb) Object.assign(e.eigen, { title: bearb.title, kind: bearb.kind, startAmount: bearb.startAmount || '', step: bearb.step || '', unit: bearb.unit || '', needsPhoto: bearb.needsPhoto, teasing: bearb.teasing });
@@ -586,6 +609,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
     } else if (e.schritt === 'eigen') {
       const form = el('form'), x = e.eigen, arten = el('div', 'optionen'), mehr = el('div');
       form.append(el('p', 'satz', bearb ? 'Challenge bearbeiten' : 'Neue Challenge'));
+      if (entwuerfe.get(g.id) === e) { const z = el('p', 'wort hell entwurf', 'Dein Entwurf von vorhin. '); z.append(knopf('link', 'Verwerfen', null, () => { entwuerfe.delete(g.id); Object.assign(e, leer()); male(); })); form.append(z); }
       const titel = feld(form, 'Name', 'text', x.title, { maxLength: 60, required: true, placeholder: 'z. B. Treppen steigen' });
       // Das Ziel als Wahl und als Satz zum Ausfüllen: nur abhaken, jeden Tag dieselbe Zahl oder jeden Tag mehr
       x.ziel = x.ziel || (x.startAmount ? (+x.step ? 'mehr' : 'fest') : 'ohne');
@@ -614,7 +638,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       zeigZiel();
       const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [nl, necken] = schalter('Anstupsen erlaubt', x.teasing);
       mehr.append(fl);
-      const lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
+      const lies = e.lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, teasing: necken.checked });
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
       const weiter = el('button', 'haken', bearb ? 'Speichern' : 'Weiter'), reihe = el('div', 'tun'), fehler = el('p', 'meldung'); weiter.type = 'submit';
@@ -647,14 +671,14 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       const wannGenau = () => f.an ? { startDay: z.startDay, days: tageBis(z.startDay, z.endDay) + 1 } : { period: z.period };
       const ja = knopf('haken', 'Hinzufügen', 'haken', async () => {
         ja.disabled = true;
-        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); danach ? danach() : zeige(); }
+        try { await ruf('POST', `/api/groups/${g.id}/challenges`, { ...wasGenau(), ...wannGenau() }); fertig(); merke.clear(); d.close(); await lade(); danach ? danach() : zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; ja.disabled = false; }
       });
       ja.disabled = !z || z.doppelt;
       // Vorschlagen statt gleich anlegen: Das geht für alle, auch für die, die keine Challenge starten dürfen
       const vor = knopf(g.can.edit ? 'leicht' : 'haken', 'Vorschlagen', 'daumen', async () => {
         vor.disabled = true;
-        try { await ruf('POST', `/api/groups/${g.id}/suggestions`, { ...wasGenau(), ...wannGenau() }); merke.clear(); d.close(); await lade(); danach ? danach() : zeige(); }
+        try { await ruf('POST', `/api/groups/${g.id}/suggestions`, { ...wasGenau(), ...wannGenau() }); fertig(); merke.clear(); d.close(); await lade(); danach ? danach() : zeige(); }
         catch (fe) { fehler.textContent = fe.message; fehler.hidden = false; vor.disabled = false; }
       });
       vor.disabled = !z || z.doppelt || z.startDay < g.today;
@@ -664,10 +688,15 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
     }
     const links = d.querySelector('.zeiten')?.scrollLeft;
     d.replaceChildren(...teile);
+    benenne(d);
     if (links) d.querySelector('.zeiten')?.scrollTo(links, 0);
   };
-  d.addEventListener('close', () => d.remove());
-  male(); document.body.append(d); d.showModal();
+  // Schließen (Abbrechen, Esc, Zurück, Tipp daneben) wirft nichts weg: Der Entwurf wartet je Gruppe, bis er angelegt oder verworfen ist
+  d.addEventListener('close', () => {
+    if (merk && !e.fertig) { if (e.schritt === 'eigen') e.lies?.(); e.lies = null; entwurfVoll(e) ? entwuerfe.set(g.id, e) : entwuerfe.delete(g.id); }
+    d.remove();
+  });
+  male(); document.body.append(d); benenne(d); d.showModal();
 }
 // Knopf „Neue Challenge“ mit einer Zeile dazu, warum er da steht
 function planen(g, titel, text, lieber = null) {
@@ -716,7 +745,7 @@ function frageLoeschen(c) {
   reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close()));
   d.append(el('h2', '', c.title), el('p', 'satz', vorbei ? 'Diese Challenge löschen?' : 'Was soll mit der Challenge passieren?'), wahl, warn, fehler, reihe);
   d.addEventListener('close', () => d.remove());
-  male(); document.body.append(d); d.showModal();
+  male(); document.body.append(d); benenne(d); d.showModal();
 }
 
 // Vorschau der Einladung: Wer den Link hat, sieht vor dem Anmelden, welche Gruppe es ist und was dort läuft.
@@ -1518,7 +1547,7 @@ function nimm(p) {
   reihe.append(knopf('link', 'Abbrechen', null, () => d.close()));
   d.append(el('p', 'satz', `„${p.title}“ in welcher Gruppe?`), wahl, reihe);
   d.addEventListener('close', () => d.remove());
-  document.body.append(d); d.showModal();
+  document.body.append(d); benenne(d); d.showModal();
 }
 function inspiration() {
   // Die Reihenfolge zum Wischen wird einmal gemischt, damit nicht immer dieselbe Karte oben liegt
@@ -1586,7 +1615,9 @@ function netzZeile() {
   netz.replaceChildren(el('span', null, `Kein Netz. Stand von ${wann(ohneNetz)}.`), knopf('link', 'Nochmal versuchen', null, () => lade().then(zeige)));
 }
 addEventListener('online', () => { if (ohneNetz) lade().then(zeige); });
-const SEITEN = { heute, gruppen, inspiration, profil };
+const SEITEN = { heute, gruppen, inspiration, profil }, TITEL = { heute: 'Heute', gruppen: 'Gruppen', inspiration: 'Inspiration', profil: 'Profil' };
+// Der Fenstertitel nennt die Seite (Issue 56)
+const seitenTitel = name => name ? name + ' · Discipals' : 'Discipals';
 let zeigNr = 0;
 function zeige() {
   zeigNr++;
@@ -1594,15 +1625,17 @@ function zeige() {
   document.body.classList.toggle('gast', !echt);
   netzZeile();
   kontoKnopf();
-  if (!echt) return /^#join=/i.test(location.hash) ? heute() : /^#(anmelden|profil)$/.test(location.hash) ? anmelden() : willkommen();
+  if (!echt) { const an = /^#(anmelden|profil)$/.test(location.hash), ein = /^#join=/i.test(location.hash); document.title = seitenTitel(ein ? 'Einladung' : an ? 'Anmelden' : ''); return ein ? heute() : an ? anmelden() : willkommen(); }
   const gemerkt = sessionStorage.getItem(MERK);
   if (gemerkt) { sessionStorage.removeItem(MERK); if (/^[a-z0-9]{4,20}$/i.test(gemerkt)) return void (location.hash = '#join=' + gemerkt); }
   const name = SEITEN[location.hash.slice(1)] ? location.hash.slice(1) : 'heute';
   for (const a of document.querySelectorAll('.nav a')) a.dataset.seite === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  document.title = seitenTitel(/^#join=/i.test(location.hash) ? 'Einladung' : TITEL[name]);
   SEITEN[name]();
 }
 // Jedes Öffnen der Einladung fragt neu, auch kurz nach dem letzten Mal: Ein ersetzter Link gilt sofort nicht mehr
-addEventListener('hashchange', () => { zurueckText = ''; for (const e of schau.values()) e.um = 0; bewege(); zeige(); });
+// Nach einem Seitenwechsel liegt der Fokus auf der Seite, nicht mehr auf dem Knopf von eben. Ein offener Dialog behält ihn
+addEventListener('hashchange', () => { zurueckText = ''; for (const e of schau.values()) e.um = 0; bewege(); zeige(); if (!document.querySelector('dialog[open]')) seite.focus({ preventScroll: true }); });
 lade().then(zeige);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
