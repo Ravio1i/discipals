@@ -68,6 +68,14 @@ export async function neueGruppe(db, userId, eingabe, jetzt = Date.now()) {
   return g;
 }
 
+// Die eigene Reihenfolge der Gruppen. Gruppen, die in der Liste fehlen, rücken ans Ende. Fremde Kennungen bewirken nichts und werden nicht verraten.
+export async function sortiere(db, userId, eingabe) {
+  const order = eingabe?.order;
+  if (!Array.isArray(order) || order.length > 500 || !order.every(id => typeof id === 'string' && id.length <= 40) || new Set(order).size !== order.length) throw new Fehler(422, 'field_invalid', 'Die Reihenfolge passt nicht.');
+  await db.prepare('UPDATE members SET position=(SELECT j.key FROM json_each(?2) j WHERE j.value=members.group_id) WHERE user_id=?1').bind(userId, JSON.stringify(order)).run();
+  return { sorted: true };
+}
+
 export async function beitreten(db, userId, eingabe, jetzt = Date.now()) {
   const c = text(eingabe?.code, 20, 'Der Code').toLowerCase();
   const g = await db.prepare('SELECT id, name FROM groups WHERE invite_code=?').bind(c).first();
@@ -471,7 +479,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
   // Alles in einem Gang: meine Gruppen, ihre Leute, ihre Challenges und die Einträge der Challenges, die noch nicht lange vorbei sind.
   const meineGruppen = 'SELECT group_id FROM members WHERE user_id=?1';
   const [gruppen, alleLeute, alleChallenges, eintraege, ichZeile, meineTage] = await zusammen(db,
-    db.prepare('SELECT g.id, g.name, g.image_key, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?1 ORDER BY m.joined_at').bind(userId),
+    db.prepare('SELECT g.id, g.name, g.image_key, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?1 ORDER BY m.position IS NULL, m.position, m.joined_at').bind(userId),
     db.prepare(`SELECT m.group_id, u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id IN (${meineGruppen}) ORDER BY m.joined_at`).bind(userId),
     db.prepare(`SELECT * FROM challenges WHERE group_id IN (${meineGruppen}) ORDER BY start_day, created_at`).bind(userId),
     db.prepare(`SELECT challenge_id, user_id, day, slip, note, photo_key, created_at FROM checkins WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id IN (${meineGruppen}) AND date(start_day, '+' || days || ' days')>=?2) ORDER BY created_at`).bind(userId, plus(heute('UTC', new Date(jetzt)), -3)),
