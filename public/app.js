@@ -160,9 +160,9 @@ const textDa = (k, note) => { if (texte.get(k) === note) texte.delete(k); };
 function fotoWahl(c) {
   const wahl = el('input'); wahl.type = 'file'; wahl.accept = 'image/*'; wahl.capture = 'environment'; wahl.hidden = true;
   wahl.addEventListener('change', () => wahl.files[0] && tu(async () => {
-    const k = textZu(c), note = c.needsText && !c.done ? texte.get(k) : null, bild = await verkleinere(wahl.files[0]);
+    const k = textZu(c), konto = ich?.id, note = c.needsText && !c.done ? texte.get(k) : null, bild = await verkleinere(wahl.files[0]);
     let r;
-    try { r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg', ...(note ? { 'x-note': encodeURIComponent(note) } : {}) }, body: bild }); }
+    try { r = await fetch(`/api/challenges/${c.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg', ...(konto ? { 'x-account': konto } : {}), ...(note ? { 'x-note': encodeURIComponent(note) } : {}) }, body: bild }); }
     catch (_) { throw new Error('Kein Netz. Das Foto wurde nicht gesendet.'); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Das Foto kam nicht an.');
     textDa(k, note);

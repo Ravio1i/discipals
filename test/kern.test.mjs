@@ -234,6 +234,21 @@ test('wird der Eintrag mit Text gleichzeitig zurückgenommen, entsteht keiner oh
   assert.equal(db.roh.prepare('SELECT COUNT(*) AS n FROM checkins').get().n, 0);
 });
 
+test('ändert sich die Pflicht oder der Eintrag, während das Abhaken läuft, zählt der Stand beim Eintragen', async () => {
+  const { db, g } = await gruppe(), tag = am('2026-12-24'), eintrag = () => db.roh.prepare('SELECT note, photo_key FROM checkins').all().map(z => ({ ...z }));
+  const c = await starteChallenge(db, 'lio', g.id, { title: 'Lesen' }, tag);
+  const mit = sql => ({ ...db, batch: async l => { db.roh.exec(sql); return db.batch(l); } }), an = "UPDATE challenges SET needs_text=1";
+  await assert.rejects(hakeAb(mit(an), 'lio', c.id, {}, tag), e => e.code === 'text_required');
+  db.roh.exec('UPDATE challenges SET needs_text=0'); await hakeAb(db, 'lio', c.id, { note: 'Kapitel 1' }, tag);
+  await assert.rejects(hakeAb(mit(an), 'lio', c.id, { note: '' }, tag), e => e.code === 'text_required');
+  assert.deepEqual(eintrag(), [{ note: 'Kapitel 1', photo_key: null }]);
+  // Dasselbe beim Foto: Der Eintrag mit Foto verschwindet, übrig bleibt keiner ohne
+  db.roh.exec("UPDATE challenges SET needs_photo=1; UPDATE checkins SET photo_key='g/abc/1'");
+  await assert.rejects(hakeAb(mit('DELETE FROM checkins'), 'lio', c.id, { note: 'neu' }, tag), e => e.code === 'photo_required');
+  assert.deepEqual(eintrag(), []);
+  await assert.rejects(hakeAb(mit('DELETE FROM challenges'), 'lio', c.id, { photoKey: 'x', note: 'neu' }, tag), e => e.code === 'challenge_not_found');
+});
+
 test('eine eigene Challenge nimmt Titel, Dauer, Zahl, Foto und Necken an und prüft die Angaben', async () => {
   const { db, g } = await gruppe();
   const c = await starteChallenge(db, 'mira', g.id, { title: ' Treppen  steigen ', unit: 'Stockwerke', days: 14, startAmount: 5, step: 2, needsPhoto: true, teasing: false, startDay: '2026-12-25' }, am('2026-12-24'));

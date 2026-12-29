@@ -125,8 +125,9 @@ test('Foto und Text zugleich Pflicht: der Text kommt mit dem Foto, ohne ihn blei
   assert.deepEqual(await code(await foto()), [422, 'text_required']);
   assert.deepEqual(await code(await foto({ 'x-note': '%' })), [422, 'field_invalid']);
   assert.deepEqual(await code(await ruf('PUT', `/api/challenges/${c.id}/checkin`, { body: { note: 'nur Text' } })), [422, 'photo_required']);
+  assert.deepEqual(await code(await foto({ 'x-note': 'Text', 'x-account': 'mira' })), [409, 'account_changed']);
   assert.equal(lager.size, 0);
-  assert.equal((await foto({ 'x-note': encodeURIComponent('Schöne Bäume 🌳') })).status, 200);
+  assert.equal((await foto({ 'x-account': 'lio', 'x-note': encodeURIComponent('Schöne Bäume 🌳') })).status, 200);
   assert.equal(db.roh.prepare('SELECT note FROM checkins').get().note, 'Schöne Bäume 🌳');
 });
 
