@@ -122,8 +122,8 @@ test('ohne Erinnerungen kommt der Hinweis auf Heute jeden Tag wieder, bis eine a
   // Weggetippt ist er nur für den Tag
   const tage = {}, bau = (heute, wer = 'a') => {
     const knoepfe = {}, k = () => ({ append() {}, setAttribute() {}, remove() {}, querySelectorAll: () => [] });
-    const z = new Function('localStorage', 'ich', 'stand', 'kannPush', 'Notification', 'installWeg', 'navigator', 'el', 'knopf', 'spaeterMarke', 'PUSH_TEXT', js.slice(js.indexOf("const PUSH_SPAETER"), js.indexOf('const PUSH_TEXT')) + js.slice(js.indexOf('function pushFrage('), js.indexOf('// Auf den Startbildschirm')) + 'return pushFrage;')(
-      { getItem: x => tage[x] ?? null, setItem: (x, w) => { tage[x] = w; } }, { id: wer }, { reminders: nie }, () => true, { permission: 'default' }, () => 'sonst', {}, k, (_, t, __, tun) => { knoepfe[t] = tun; }, () => `${wer} ${heute}`, {})([{}]);
+    const z = new Function('localStorage', 'ich', 'stand', 'kannPush', 'Notification', 'installWeg', 'navigator', 'el', 'knopf', 'Date', 'PUSH_TEXT', js.slice(js.indexOf("const PUSH_SPAETER"), js.indexOf('const PUSH_TEXT')) + js.slice(js.indexOf('const tagHier ='), js.indexOf('// Auf den Startbildschirm')) + 'return pushFrage;')(
+      { getItem: x => tage[x] ?? null, setItem: (x, w) => { tage[x] = w; } }, { id: wer }, { reminders: nie }, () => true, { permission: 'default' }, () => 'sonst', {}, k, (_, t, __, tun) => { knoepfe[t] = tun; }, class { toLocaleDateString() { return heute; } }, {})([{}]);
     return { da: z.length, knoepfe };
   };
   const heute = bau('2026-12-31'); assert.equal(heute.da, 1);
