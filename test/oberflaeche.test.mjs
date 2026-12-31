@@ -492,3 +492,14 @@ test('Gruppe: Alle Challenges eines Zeitraums stehen untereinander, ohne Umschal
   assert.doesNotMatch(alle({}, r(c('l1', 'running')))[0].klasse, /dicht/, 'eine allein bekommt die große Bühne');
   assert.doesNotMatch(app, /role', 'tab/);
 });
+
+test('Kommentar: Das Feld jeder Challenge ist unverwechselbar, Getipptes wandert nicht in eine andere', () => {
+  const app = lies('app.js'), el = tag => ({ tagName: tag.toUpperCase(), attr: {}, setAttribute(n, w) { this.attr[n] = w; }, getAttribute(n) { return this.attr[n] ?? null; }, kinder: [], append(...k) { this.kinder.push(...k); }, addEventListener(_, f) { this.senden = f; }, reportValidity: () => true });
+  const gesendet = [], { kommentar, merkmal } = new Function('el', 'hakeAb', `let schreibt; ${app.slice(app.indexOf('function kommentar(c)'), app.indexOf('// Jede Challenge hat ihre Farbe (Klassen'))} ${app.match(/^const merkmal = .*$/m)[0]} return { kommentar, merkmal };`)(el, (c, text) => gesendet.push([c.id, text]));
+  const c = (id, note) => ({ id, members: [{ me: true, note }] }), a = kommentar(c('a', 'von A')), b = kommentar(c('b', 'von B'));
+  // setze() findet Felder über merkmal() wieder: gleich für dieselbe Challenge, verschieden für jede andere
+  assert.notEqual(merkmal(a.kinder[0]), merkmal(b.kinder[0]));
+  assert.equal(merkmal(a.kinder[0]), merkmal(kommentar(c('a', 'neu')).kinder[0]));
+  b.senden({ preventDefault() {} });
+  assert.deepEqual(gesendet, [['b', 'von B']]);
+});

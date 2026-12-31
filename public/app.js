@@ -198,7 +198,7 @@ function abhaken(c, wahl = null) {
 function fotoKnopf(c, klasse, text) {
   const wahl = fotoWahl(c);
   const b = knopf(klasse, text, 'foto', () => abhaken(c, wahl));
-  if (!text) b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
+  if (text) mitName(b, c); else b.setAttribute('aria-label', c.done ? 'Foto ergänzen' : 'Mit Foto abhaken');
   const huelle = el('span', 'huelle'); huelle.append(b, wahl);
   return huelle;
 }
@@ -259,7 +259,9 @@ async function stupse(c, p, sag, b) {
 // Das Kommentarfeld klappt nur auf, wenn man es will
 function kommentar(c) {
   const form = el('form', 'zeile'), feld = el('input'), ich = c.members.find(p => p.me);
-  feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu'; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || ''; feld.required = !!c.needsText;
+  feld.type = 'text'; feld.maxLength = 200; feld.placeholder = 'Kommentar dazu';
+  // Der Name gehört zur Challenge: Sonst trägt setze() beim Wechsel den Text der einen ins Feld der anderen
+  feld.name = 'kommentar-' + c.id; feld.setAttribute('aria-label', 'Kommentar'); feld.value = ich?.note || ''; feld.required = !!c.needsText;
   const senden = el('button', 'rund voll'); senden.type = 'submit'; senden.setAttribute('aria-label', 'Kommentar speichern');
   senden.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg>';
   form.append(feld, senden);
