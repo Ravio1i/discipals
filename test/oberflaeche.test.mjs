@@ -562,6 +562,21 @@ test('Heute sagt in einer Zeile, was offen ist, und stellt Offenes nach vorn', (
   const anti = { ...offen, kind: 'anti' };
   assert.deepEqual([wartet, fertig, offen, anti].sort((a, b) => rang(a) - rang(b)), [anti, offen, fertig, wartet]);
 });
+test('Bretter lassen sich einklappen: gemerkt je Challenge, auch ohne Speicher, und der Stand bleibt sichtbar', () => {
+  const app = lies('app.js'), code = app.slice(app.indexOf("const BRETT_ZU = "), app.indexOf('// Eine Challenge als Karte'));
+  const lauf = localStorage => new Function('localStorage', 'knopf', 'zeige', 'brett', `${code}; return brettTeil;`)(localStorage,
+    (klasse, text, bild, tun) => ({ textContent: text, tun, attr: {}, setAttribute(n, w) { this.attr[n] = w; } }), () => {}, () => 'BRETT');
+  const c = id => ({ id, title: 'Lesen', members: leute(['Test', '1', 1], ['Bo', '0', 0]) }), wert = {}, speicher = { getItem: k => wert[k] ?? null, setItem: (k, w) => { wert[k] = w; } };
+  const teil = lauf(speicher), [b, brett] = teil(c('a'));
+  assert.equal(brett, 'BRETT', 'von Anfang an offen'); assert.equal(b.textContent, '1 von 2 fertig'); assert.equal(b.attr['aria-expanded'], 'true');
+  b.tun();
+  assert.equal(teil(c('a')).length, 1); assert.equal(teil(c('a'))[0].textContent, '1 von 2 fertig'); assert.equal(teil(c('a'))[0].attr['aria-expanded'], 'false');
+  assert.equal(teil(c('b')).length, 2, 'die anderen bleiben offen');
+  assert.equal(lauf(speicher)(c('a')).length, 1, 'gilt auch nach dem Neuladen');
+  teil(c('a'))[0].tun(); assert.equal(teil(c('a')).length, 2); assert.equal(lauf(speicher)(c('a')).length, 2);
+  assert.equal(lauf({ getItem: () => '{kaputt' })(c('a')).length, 2);
+  const gesperrt = lauf({ getItem() { throw new Error(); }, setItem() { throw new Error(); } }); gesperrt(c('a'))[0].tun(); assert.equal(gesperrt(c('a')).length, 1);
+});
 test('Karte auf Heute: haben alle gemeldet, bekommt sie ihre Farbe, auch mit eigener Ausnahme', () => {
   const app = lies('app.js'), ausdruck = app.match(/li = el\('li', (`czeile .*)\);$/m)[1], alleFertig = app.match(/^const alleFertig = .*$/m)[0];
   const klasse = c => new Function('c', 'ich', 'farbe', `${alleFertig}; return ${ausdruck};`)(c, c.members.find(p => p.me), () => 'f0');

@@ -473,6 +473,20 @@ function brett(c) {
   if (leute.length > BRETT_LEUTE) kasten.append(el('div', 'wort bmehr', `und ${leute.length - BRETT_LEUTE} weitere`));
   return kasten;
 }
+// Eingeklappte Bretter merkt sich nur dieses Gerät, je Challenge. Ohne Speicher gilt es bis zum Neuladen
+const BRETT_ZU = 'bretter-zu';
+let bretterZu = null;
+const zuListe = () => { if (!bretterZu) { try { bretterZu = JSON.parse(localStorage.getItem(BRETT_ZU)); } catch (_) {} if (!Array.isArray(bretterZu)) bretterZu = []; } return bretterZu; };
+function klappe(id) {
+  bretterZu = zuListe().includes(id) ? zuListe().filter(x => x !== id) : [...zuListe(), id].slice(-50);
+  try { localStorage.setItem(BRETT_ZU, JSON.stringify(bretterZu)); } catch (_) {}
+}
+// Die Zeile über dem Brett klappt es ein und aus und sagt auch eingeklappt, wie es steht
+function brettTeil(c) {
+  const offen = !zuListe().includes(c.id), text = `${c.members.filter(p => p.done).length} von ${c.members.length} fertig`, b = knopf('bklapp', text, null, () => { klappe(c.id); zeige(); });
+  b.setAttribute('aria-expanded', String(offen)); b.setAttribute('aria-label', `${text}, letzte sieben Tage: ${c.title}`);
+  return offen ? [b, brett(c)] : [b];
+}
 // Eine Challenge als Karte: der Kopf führt in die Gruppe, rechts wird abgehakt, darunter das Brett
 function karteHeute(c) {
   const ich = c.members.find(p => p.me), anti = c.kind === 'anti', li = el('li', `czeile ${farbe(c)}` + (c.waiting ? ' wartet' : (ich?.slip ? ' riss' : '') + (alleFertig(c) ? ' alle' : '')));
@@ -493,7 +507,7 @@ function karteHeute(c) {
     ja.setAttribute('aria-label', `${c.title}: gestern geschafft, bestätigen`); li.append(nein, ja);
   } else if (c.needsPhoto) li.append(fotoKnopf(c, 'ckreis', ''));
   else { const b = knopf('ckreis', '', 'haken', () => abhaken(c)); b.setAttribute('aria-label', `${c.title} abhaken`); li.append(b); }
-  li.append(brett(c));
+  li.append(...brettTeil(c));
   return li;
 }
 // Mehrere Challenges: erst das Offene, dann das Erledigte, zuletzt was erst morgen dran ist. Die Fragen zu gestern stehen ganz oben.
