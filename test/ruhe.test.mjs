@@ -118,7 +118,7 @@ test('wer die Gruppe verlässt oder rausgenommen wird, bekommt um 7 Uhr nichts m
   await k.entferne(db, 'lio', g.id, 'ben');
   assert.deepEqual(wartet(), ['lio']);
   // Auch eine Zeile, die das Aufräumen verpasst hat, geht nicht mehr raus
-  db.roh.prepare("INSERT INTO held_notifications SELECT 'rest', 'ben', group_id, challenge_id, art, title, body, created_at FROM held_notifications").run();
+  db.roh.prepare("INSERT INTO held_notifications(id, user_id, group_id, challenge_id, art, title, body, created_at) SELECT 'rest', 'ben', group_id, challenge_id, art, title, body, created_at FROM held_notifications").run();
   assert.deepEqual(await morgens(db, { ...opt, jetzt: am('2026-12-03', '07:00') }), { sent: 1, devices: 1 });
   assert.deepEqual(gesendet, [GERAET('lio')]);
   assert.deepEqual(liegt().map(z => z.user_id), ['lio']);
@@ -202,4 +202,27 @@ test('die App erfährt, ob überhaupt eine Erinnerung ankommt', async () => {
   await db.prepare("DELETE FROM push_subscriptions WHERE user_id='lio'").run();
   await stelle(db, 'lio', { evening: false });
   assert.deepEqual(await lage(db, 'lio'), { devices: 0, evening: false, hours: [20] });
+});
+
+test('eigene Texte aus der Nacht kommen um 7 Uhr einzeln an, der Rest bleibt eine Meldung', async () => {
+  const { db, opt, c, hake, gesendet, liegt } = await aufbau();
+  const nachts = am('2026-12-03', '01:00');
+  await hake('ben', nachts);
+  await stupse(db, 'ben', c.id, { userId: 'mira', text: 'Wo bleibst du? 👀' }, { ...opt, jetzt: nachts });
+  await stupse(db, 'lio', c.id, { userId: 'mira', text: 'Du schaffst das! 💪' }, { ...opt, jetzt: nachts });
+  await morgens(db, { ...opt, jetzt: am('2026-12-03', '07:00') });
+  const mira = liegt().filter(z => z.user_id === 'mira').map(z => z.body);
+  assert.equal(mira.length, 3, mira.join('\n'));
+  assert.ok(mira.some(t => t.includes('Wo bleibst du? 👀'))); assert.ok(mira.some(t => t.includes('Du schaffst das! 💪')));
+  assert.equal(mira.some(t => /aus der Nacht/.test(t)), false);
+  // Geweckt wird das Gerät trotzdem nur einmal
+  assert.equal(gesendet.filter(a => a === GERAET('mira')).length, 1);
+});
+
+test('wer nachts etwas schreibt und dann aus der Gruppe genommen wird, dessen Text geht nicht mehr raus', async () => {
+  const { db, opt, g, c, wartet } = await aufbau();
+  await stupse(db, 'ben', c.id, { userId: 'mira', text: 'Wo bleibst du?' }, { ...opt, jetzt: am('2026-12-03', '01:00') });
+  assert.deepEqual(wartet(), ['mira']);
+  await k.entferne(db, 'lio', g.id, 'ben');
+  assert.deepEqual(wartet(), []);
 });

@@ -1,6 +1,6 @@
 // Web Push und Anstupsen. Hakt jemand ab, erfährt es die ganze Gruppe: Wer heute noch fehlt, bekommt einen frechen Spruch, wer schon fertig ist, einen netten.
 // Der Push hat keinen Inhalt: Namen und Texte laufen nie über den Push-Dienst, das Gerät holt sie sich selbst ab.
-import { Fehler, zufall } from './kern.js';
+import { Fehler, text, zufall } from './kern.js';
 import { heute, plus, tagNr, ziel, meldeTag, nenne } from './tage.js';
 
 const te = new TextEncoder();
@@ -33,6 +33,7 @@ export const STUPSER = [
   '{wer} hat nachgezählt: bei {was} fehlst nur noch du. Fast.',
   '{wer} sagt: Ausreden zählen nicht. {was}!',
 ];
+export const MAX_STUPS = 120;
 // Die eigene Erinnerung vor dem Abend. {was} ist das, was heute noch offen ist.
 export const TAGSUEBER = [
   'Heute noch offen: {was}.',
@@ -132,14 +133,14 @@ async function wecke(endpoint, keys, absender, hole, jetzt) {
 // dazu sind Anweisungen, die im selben Schritt wie das Ablegen gelten müssen (ganz oder gar nicht).
 async function melde(db, alle, { hole = fetch, absender, jetzt = Date.now(), zone = null, dazu = [] }) {
   if (zone && ruht(zone, jetzt)) {
-    if (alle.length) await db.batch(alle.map(m => db.prepare('INSERT INTO held_notifications(id, user_id, group_id, challenge_id, art, title, body, created_at) VALUES(?,?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.challengeId, m.art, m.title, m.body, jetzt)));
+    if (alle.length) await db.batch(alle.map(m => db.prepare('INSERT INTO held_notifications(id, user_id, group_id, challenge_id, art, title, body, created_at, author) VALUES(?,?,?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.challengeId, m.art, m.title, m.body, jetzt, m.author ?? null)));
     return 0;
   }
   const meldungen = alle;
   if (!meldungen.length) { if (dazu.length) await db.batch(dazu); return 0; }
   await db.batch([
     db.prepare('DELETE FROM notifications WHERE created_at<?').bind(jetzt - 864e5),
-    ...meldungen.map(m => db.prepare('INSERT INTO notifications(id, user_id, group_id, title, body, created_at) VALUES(?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.title, m.body, jetzt)),
+    ...meldungen.map(m => db.prepare('INSERT INTO notifications(id, user_id, group_id, title, body, created_at, author) VALUES(?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.title, m.body, jetzt, m.author ?? null)),
     ...dazu,
   ]);
   const keys = await schluessel(db);
@@ -168,8 +169,9 @@ export async function nachAbhaken(db, userId, challengeId, opt = {}) {
 }
 
 // Jemanden anstupsen, der heute noch fehlt. Einmal pro Person, Challenge und Tag.
+// Mit eigenem Text (freiwillig) steht der in der Meldung, sonst kommt ein Spruch.
 export async function stupse(db, userId, challengeId, eingabe, opt = {}) {
-  const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random, ziel_ = String(eingabe?.userId ?? '');
+  const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random, ziel_ = String(eingabe?.userId ?? ''), eigen = text(eingabe?.text, MAX_STUPS, 'Dein Text', false);
   const c = await db.prepare('SELECT c.*, g.timezone, g.name AS gruppe FROM challenges c JOIN groups g ON g.id=c.group_id JOIN members m ON m.group_id=c.group_id AND m.user_id=? WHERE c.id=?').bind(userId, challengeId).first();
   if (!c) throw new Fehler(404, 'challenge_not_found', 'Diese Challenge gibt es nicht.');
   const tag = meldeTag(c, heute(c.timezone, new Date(jetzt)));
@@ -179,10 +181,10 @@ export async function stupse(db, userId, challengeId, eingabe, opt = {}) {
   if (await db.prepare('SELECT 1 AS da FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(challengeId, ziel_, tag).first('da')) throw new Fehler(409, 'already_done', 'Die Person hat heute schon abgehakt.');
   if ((await db.prepare('INSERT OR IGNORE INTO teases VALUES(?,?,?,?)').bind(challengeId, userId, ziel_, tag).run()).meta.changes !== 1) throw new Fehler(429, 'already_teased', 'Einmal am Tag reicht.');
   const wer = await db.prepare('SELECT name FROM users WHERE id=?').bind(userId).first('name');
-  const body = fuelle(STUPSER, wer, wasText(lies(c), tag), wuerfel);
+  const was = wasText(lies(c), tag), body = eigen ? `${wer}: ${eigen} (${was})` : fuelle(STUPSER, wer, was, wuerfel);
   // Wer Anstupsen im Profil ausgeschaltet hat, bekommt nichts. Der Stups zählt trotzdem, sonst verrät die Antwort den Schalter.
   const will = (await schalter(db, ziel_)).tease;
-  return { teased: true, text: body, devices: will ? await melde(db, [{ userId: ziel_, groupId: c.group_id, challengeId, art: 'tease', title: c.gruppe, body }], { ...opt, jetzt, zone: c.timezone }) : 0 };
+  return { teased: true, text: body, devices: will ? await melde(db, [{ userId: ziel_, groupId: c.group_id, challengeId, art: 'tease', title: c.gruppe, body, author: eigen ? userId : null }], { ...opt, jetzt, zone: c.timezone }) : 0 };
 }
 
 // Läuft stündlich. Wer sich für diese Stunde (Zeit der Gruppe) eine Erinnerung gestellt hat und wem heute noch etwas fehlt,
@@ -216,6 +218,7 @@ export async function erinnere(db, opt = {}) {
 }
 
 // Läuft stündlich. Ist die Nachtruhe einer Gruppe vorbei, geht alles, was gewartet hat, als eine Meldung je Person raus.
+// Nur was jemand beim Anstupsen selbst geschrieben hat, kommt als eigene Meldung: Zusammengefasst ginge es verloren.
 // Was den Tag davor betraf oder sich erledigt hat (ein „Wo bist du?“ an jemanden, der inzwischen abgehakt hat), fällt weg. Ebenso, was jemand inzwischen
 // im Profil ausgeschaltet hat, und alles für Leute, die nicht mehr in der Gruppe sind.
 export async function morgens(db, opt = {}) {
@@ -225,7 +228,7 @@ export async function morgens(db, opt = {}) {
   for (const g of gruppen) {
     if (ruht(g.timezone, jetzt)) continue;
     const tag = heute(g.timezone, new Date(jetzt)), meldungen = [];
-    const { results } = await db.prepare(`SELECT h.id, h.user_id, h.body, h.created_at, c.id AS cid, c.kind, c.teasing, h.art, m.user_id AS dabei,
+    const { results } = await db.prepare(`SELECT h.id, h.user_id, h.body, h.created_at, h.author, c.id AS cid, c.kind, c.teasing, h.art, m.user_id AS dabei,
       CASE h.art WHEN 'tease' THEN u.push_tease ELSE u.push_checkin END AS will
       FROM held_notifications h LEFT JOIN challenges c ON c.id=h.challenge_id
       LEFT JOIN members m ON m.group_id=h.group_id AND m.user_id=h.user_id LEFT JOIN users u ON u.id=h.user_id
@@ -234,6 +237,7 @@ export async function morgens(db, opt = {}) {
     for (const h of results) {
       if (!h.cid || !h.teasing || !h.dabei || !h.will || heute(g.timezone, new Date(h.created_at)) !== tag) continue;
       if (h.art !== 'fertig' && await db.prepare('SELECT 1 AS da FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(h.cid, h.user_id, meldeTag(h, tag)).first('da')) continue;
+      if (h.author) { meldungen.push({ userId: h.user_id, groupId: g.id, title: g.name, body: h.body, author: h.author }); continue; }
       je.set(h.user_id, [...(je.get(h.user_id) || []), h.body]);
     }
     for (const [userId, texte] of je) {

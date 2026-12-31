@@ -157,3 +157,31 @@ test('Anti-Challenge: die Erinnerung am Abend fragt nach gestern und lässt in R
   assert.deepEqual(z.map(x => x.user_id), ['ben']);
   assert.ok(z[0].body.includes('„Kein Fleisch“ für gestern'), z[0].body);
 });
+
+test('anstupsen mit eigenem Text: er steht in der Meldung, nie im Push, und nur bei der angestupsten Person', async () => {
+  const { db, ruf, c, gesendet } = await aufbau();
+  await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  gesendet.length = 0; db.roh.prepare('DELETE FROM notifications').run();
+  const stups = (wer, text) => ruf('mira', 'POST', `/api/challenges/${c.id}/tease`, { userId: wer, text });
+  // Zu lang: nichts geht raus, und der eine Stups des Tages ist noch da
+  assert.deepEqual(await code(await stups('ben', 'x'.repeat(121))), [422, 'field_too_long']);
+  assert.equal(gesendet.length, 0);
+  const r = await (await stups('ben', '  Wo bleibst\n du? 💪👀 ')).json();
+  assert.equal(r.text, 'Mira: Wo bleibst du? 💪👀 (24 Liegestütze)');
+  assert.deepEqual(await texte(ruf, 'ben'), [['Die Jungs', r.text]]);
+  assert.deepEqual(await texte(ruf, 'lio'), []);
+  assert.equal(gesendet.length, 1); assert.equal(gesendet[0].opt.body, undefined);
+  assert.equal(JSON.stringify(gesendet).includes('bleibst'), false);
+  assert.deepEqual(await code(await stups('ben', 'Nochmal')), [429, 'already_teased']);
+  // Nur Leerzeichen zählt wie leer: Es kommt ein Spruch
+  assert.ok(passt(STUPSER, (await (await stups('lio', '   ')).json()).text, 'Mira'));
+});
+
+test('wen ich heute angestupst habe, sagt Heute nur mir', async () => {
+  const { ruf, c } = await aufbau();
+  await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {});
+  await ruf('mira', 'POST', `/api/challenges/${c.id}/tease`, { userId: 'ben' });
+  const gestupst = async wer => (await (await ruf(wer, 'GET', '/api/today')).json()).challenges[0].members.filter(p => p.teased).map(p => p.id);
+  assert.deepEqual(await gestupst('mira'), ['ben']);
+  assert.deepEqual(await gestupst('ben'), []); assert.deepEqual(await gestupst('lio'), []);
+});
