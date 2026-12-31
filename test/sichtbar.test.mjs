@@ -50,5 +50,5 @@ test('Gesperrte Knöpfe werden nicht blasser, ihr Text hält 4,5 zu 1', () => {
 });
 
 test('Zähler stehen in festen Ziffernbreiten', () => {
-  assert.match(css, /\n\.zahl,\.tzahl,\.zeit\{font-variant-numeric:tabular-nums\}/);
+  assert.match(css, /\n\.zahl,\.zeit\{font-variant-numeric:tabular-nums\}/);
 });

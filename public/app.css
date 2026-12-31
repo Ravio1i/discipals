@@ -98,7 +98,7 @@ button:disabled{opacity:1;cursor:default}
 .seg.heute{background:transparent;box-shadow:inset 0 0 0 2px var(--akzt)}
 .seg.heute.an{background:var(--akz)}
 .mitte{position:absolute;inset:44px;display:grid;grid-template-rows:1fr 72px 1fr;justify-items:center;text-align:center}
-.zahl,.tzahl,.zeit{font-variant-numeric:tabular-nums}
+.zahl,.zeit{font-variant-numeric:tabular-nums}
 .mitte .zahl{align-self:end;margin-bottom:6px;font-size:44px;line-height:1;font-weight:700;letter-spacing:-.04em;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mitte .worum{align-self:start;margin-top:8px;font-size:12px;line-height:1.35;font-weight:500;color:var(--leise);max-width:168px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .abhak{width:76px;height:76px;border-radius:50%;border:2.5px solid var(--akz);background:var(--fl);color:var(--leise);display:flex;align-items:center;justify-content:center;padding:0}
@@ -322,42 +322,46 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 /* Jede Challenge trägt einen Hauch ihrer Farbe */
 .wechsel.ton{position:relative;background:color-mix(in srgb,var(--akz) 14%,var(--bg));border-radius:28px;margin:10px -8px 0;padding:6px 8px 12px;overflow:hidden}
 .wechsel.ton .vor.mittig{font-size:19px;font-weight:700;letter-spacing:-.02em;color:var(--ink);margin-top:10px}
-/* Heute mit mehreren Challenges: der Tagesring und darunter Zeilen */
-.tagesring{position:relative;width:172px;height:172px;margin:6px auto 0;flex:none}
-.tagesring svg{width:100%;height:100%;stroke-width:16}
-.tseg{stroke:var(--akz);stroke-width:5}
-.tseg.an{stroke-width:16}
-.tseg.riss{stroke:var(--ink);stroke-opacity:.5;stroke-width:16}
-.tmitte{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
-.tzahl{font-size:48px;line-height:1;font-weight:700;letter-spacing:-.05em}
-.tzahl i{font-style:normal;font-size:24px;letter-spacing:-.02em;color:var(--leise);margin-left:2px}
-.twort{font-size:13px;font-weight:500;color:var(--leise)}
-.tfertig{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--bg);display:flex;align-items:center;justify-content:center;margin-bottom:4px}
-.tfertig svg{width:32px;height:32px;stroke-width:2.4}
-.czeile{background:var(--fl);border-radius:20px;display:flex;flex-wrap:wrap;align-items:center;min-height:64px;padding:8px 10px 8px 0}
-.czeile .zu{flex:1;min-width:0;min-height:48px;display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:2px 8px 2px 16px;border-radius:16px}
-.tupfer{width:12px;height:12px;border-radius:50%;background:var(--akz);flex:none}
+/* Heute mit mehreren Challenges: oben der Stand mit dem kleinen Tagesring, darunter ein Brett pro Challenge */
+.hkopf{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 14px}
+.hkopf .gruss{flex:1;min-width:0;margin:0}
+.hkopf .gross{font-size:28px;margin-top:0;text-wrap:balance}
+.hallo{width:100%;margin:0;font-size:13px;font-weight:500;color:var(--leise)}
+.tagesring{width:64px;height:64px;flex:none}
+.tagesring svg{display:block;width:100%;height:100%}
+.tseg{stroke:var(--akz);stroke-width:9}
+.tseg.an{stroke-width:24}
+.tseg.riss{stroke:var(--ink);stroke-opacity:.5;stroke-width:24}
+.liste.bretter{gap:10px}
+.czeile{background:var(--fl);border-radius:22px;display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;padding:12px 14px}
+.czeile.alle{background:color-mix(in srgb,var(--akz) 26%,var(--fl))}
+.czeile.wartet{background:transparent;box-shadow:inset 0 0 0 1.5px var(--linie)}
+.czeile .zu{flex:1;min-width:0;min-height:48px;display:flex;align-items:center;border:0;background:none;text-align:left;padding:0;border-radius:12px}
 .czeile .text{display:flex;flex-direction:column;min-width:0}
 .czeile .was{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.czeile .wort{font-size:12.5px;font-weight:500;color:var(--leise);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gestern{display:inline-block;vertical-align:2px;margin-left:8px;letter-spacing:0;background:color-mix(in srgb,var(--akz) 24%,var(--fl));color:var(--akzt);border-radius:8px;padding:1px 7px;font-size:11.500px;font-weight:600}
+.czeile .wort{font-size:12.5px;font-weight:500;color:var(--leise);overflow-wrap:anywhere}
+.czeile .link{flex:none;height:44px;font-size:13px}
+.brett{position:relative;flex:1 0 100%;min-width:0;margin-top:8px;--heute:40px}
+/* Der Streifen hinter der letzten Spalte: der Tag, um den es geht */
+.brett::before{content:"";position:absolute;inset:0 0 0 auto;width:var(--heute);border-radius:14px;background:color-mix(in srgb,var(--akz) 20%,var(--fl))}
+.czeile.alle .brett::before{background:color-mix(in srgb,var(--akz) 12%,var(--fl))}
+.bzeile{position:relative;display:grid;grid-template-columns:52px repeat(6,minmax(0,1fr)) var(--heute);align-items:center;justify-items:center;height:31px}
+.bkopf{height:24px;font-size:11px;font-weight:500;color:var(--leise)}
+.bkopf span:last-child{font-weight:700;color:var(--ink)}
+.bname{justify-self:stretch;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bzeile.ich .bname{font-weight:700}
+.bzeile .p{width:16px;margin:0}
+.bzeile .p.heute{width:22px}
+.bzeile .p.heute.an{box-shadow:none}
+.bmehr{height:26px;padding-top:6px}
+.brett:has(.bmehr)::before{bottom:26px}
 .ckreis{width:48px;height:48px;flex:none;border-radius:50%;border:2.5px solid var(--akz);background:transparent;color:var(--akzt);display:flex;align-items:center;justify-content:center;padding:0}
 .ckreis svg{width:22px;height:22px;stroke-width:2.4;color:var(--leise)}
 .huelle .ckreis svg{stroke-width:2}
-.ckreis.voll{width:48px;height:48px;border:0;background:radial-gradient(circle,color-mix(in srgb,var(--akz) 26%,var(--bg)) 0 17px,transparent 17.5px)}
-.ckreis.voll svg{color:var(--akzt);width:18px;height:18px}
-.czeile.riss .ckreis.voll svg{color:var(--ink)}
-.czeile .link{flex:none;height:44px}
-.czeile.erledigt{background:transparent;min-height:56px;padding-top:2px;padding-bottom:2px}
-.czeile.erledigt .was{font-weight:600;color:var(--leise)}
-.czeile.wartet{background:transparent}
-.antwort{display:flex;gap:8px;width:100%;padding:4px 6px 4px 40px}
-.antwort .klein{display:inline-flex;align-items:center;gap:6px;height:42px;padding:0 16px}
-.antwort .klein svg{width:16px;height:16px;stroke-width:2.4}
-.titel.ohne{margin:18px 0 8px}
-.titel.klappt{margin:0;padding:0;border:0;background:none;min-height:32px;display:inline-flex;align-items:center}
-.titel.klappt::after{content:"";width:6px;height:6px;margin:0 0 3px 9px;border-right:2px solid;border-bottom:2px solid;rotate:45deg}
-.titel.klappt[aria-expanded=true]::after{rotate:-135deg;margin-bottom:-3px}
+.ckreis.voll{border:0;background:var(--akz)}
+.ckreis.voll svg{color:var(--auf)}
+.czeile.riss .ckreis.voll{background:var(--ink)}
+.czeile.riss .ckreis.voll svg{color:var(--bg)}
 .merkliste:empty{display:none}
 .merk{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--leise);margin-top:12px;padding:0 4px}
 .merk .link{flex:none;color:var(--akzt)}
@@ -450,14 +454,10 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .zwei .ring.pring:not(.mini){width:280px;height:280px;margin-top:10px;--b:11px;--h:28px;--r:-126px}
   .zwei .einst{margin-top:10px}
   .zwei .titel:first-child{margin-top:0}
-  .zwei.mein{grid-template-columns:300px minmax(0,560px);gap:64px;justify-content:center}
-  .zwei.mein>.spalte:first-child{position:sticky;top:24px}
-  .tagesring{width:260px;height:260px}
-  .tzahl{font-size:72px}
-  .tzahl i{font-size:32px}
-  .zwei.mein{position:relative}
-  .zwei.mein .merkliste{position:absolute;left:0;top:296px;width:300px}
-  .zwei.mein .merk{align-items:flex-start}
+  main:has(>.bretter){max-width:920px}
+  .hkopf .gross{font-size:36px}
+  .liste.bretter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
+  .bzeile{grid-template-columns:76px repeat(6,minmax(0,1fr)) var(--heute)}
   .wechsel.ton{margin:14px 0 0;padding:22px 32px 24px}
   .wechsel.ton:not(.dicht):has(.zwei){width:min(1016px,100vw - 64px);align-self:center}
   .wechsel .zwei{margin-top:0}
@@ -487,6 +487,8 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .fuss .lang{margin-left:auto;margin-right:auto}
 }
 
+@media (max-width:359px){.brett{--heute:36px}.bzeile{height:27px}.bzeile .p{width:12px}.bzeile .p.heute{width:18px}}
+
 /* Am Handy sind die Ringe kleiner (Luka: „alle zu groß“). Der Haken bleibt mit 56 px gut zu treffen, die Startseite behält ihren großen Ring. */
 @media (max-width:859px){
   .ring:not(.mini):not(.schau){width:216px;height:216px;--b:8px;--h:20px;--r:-97px}
@@ -502,12 +504,6 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .pmitte{inset:28px}
   .pzahl{font-size:44px}
   .ptext{font-size:12px;margin-top:4px}
-  .tagesring{width:148px;height:148px}
-  .tzahl{font-size:40px}
-  .tzahl i{font-size:19px}
-  .twort{font-size:12px}
-  .tfertig{width:44px;height:44px;margin-bottom:2px}
-  .tfertig svg{width:25px;height:25px}
 }
 
 /* Bewegung nur, wenn sie erwünscht ist. Ohne sie steht alles an seinem Platz. */
@@ -542,7 +538,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .tseg{animation:rein .5s ease-out backwards;animation-delay:calc(var(--i,0)*70ms)}
   .tseg.neu{animation:puls .7s cubic-bezier(.2,1.6,.4,1) calc(var(--seit,0)*-1ms)}
   .ruhig .tseg:not(.neu){animation:none}
-  @keyframes puls{from{stroke-width:30}}
+  @keyframes puls{from{stroke-width:44}}
   @keyframes rein{from{opacity:0}}
   @keyframes blink{to{opacity:.3}}
   @keyframes halo{from{box-shadow:0 0 0 0 rgba(var(--halo),.5)}to{box-shadow:0 0 0 14px rgba(var(--halo),0)}}
