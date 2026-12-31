@@ -247,9 +247,9 @@ function karte(p, nr) {
   return li;
 }
 // Textbausteine zum Anstupsen. Bei „Etwas lassen“ geht es um gestern, deshalb eigene. Frech, aber nie über Körper, Krankheit, Herkunft oder Geld
-const BAUSTEINE = ['Wo bleibst du?', 'Heute noch, oder?', 'Ich bin schon fertig. Nur so.', 'Das Sofa verrät nichts. Ich schon.', 'Ausreden bitte schriftlich.', 'Ohne dich fehlt was.', 'Du schaffst das!'];
-const BAUSTEINE_ANTI = ['Und, wie war gestern?', 'Gestern geschafft? Sag schon.', 'Ich hab schon geantwortet. Nur so.', 'Ausreden bitte schriftlich.', 'Ohne dich fehlt was.', 'Wir sind gespannt.'];
-const SMILEYS = ['💪', '🔥', '👀', '⏰', '🐌', '😴', '😏', '😂', '🙈', '😇', '🥳', '👏', '🏆', '🚀'];
+const BAUSTEINE = ['Bestie, wo bleibst du?', 'Lock in jetzt.', 'Minus 1000 Aura.', 'Main Quest wartet.', 'Bin schon durch, no cap.', 'Die Ausrede ist cringe.', 'Du cookst das safe.'];
+const BAUSTEINE_ANTI = ['Spill the tea: gestern geschafft?', 'Gestern slay oder nay?', 'Ghostest du uns?', 'Minus 1000 Aura.', 'Bin schon durch, no cap.', 'Wir sind so ready.'];
+const SMILEYS = ['💀', '😭', '🫠', '👀', '🔥', '✨', '🫶', '💪', '🗿', '👑', '🐌', '😴', '🙈', '🚀'];
 const STUPS_MAX = 120;
 // Setzt ein Stück an die Schreibstelle. Zwischen Wörtern und Smileys bleibt ein Leerzeichen, zwischen zwei Smileys nicht. Passt es nicht mehr, bleibt alles, wie es war
 function setzeEin(text, von, bis, stueck) {
