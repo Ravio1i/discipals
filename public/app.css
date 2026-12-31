@@ -264,7 +264,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .rmitte h2{font-size:17px;font-weight:700;letter-spacing:-.02em}
 .rmitte .wort{color:var(--leise)}
 .link.jetzt{align-self:center}
-.rkarte{display:flex;align-items:center;gap:14px;background:var(--fl);border-radius:22px;padding:12px 14px;margin-top:10px}
+.rkarte{display:flex;align-items:center;gap:14px;background:color-mix(in srgb,var(--akz) 14%,var(--bg));border-radius:22px;padding:12px 14px;margin-top:10px}
 .rkarte.matt .ring{opacity:.75}
 .rkarte .text{flex:1;min-width:0}
 .rkarte .name{font-size:17px;font-weight:700;letter-spacing:-.02em}
@@ -294,7 +294,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .abhak.riss{border:0;background:var(--ink);color:var(--bg);opacity:1}
 .karte.riss{box-shadow:inset 0 0 0 1.5px var(--ink)}
 
-/* Gruppe: Stift an der gewählten Gruppe, Kalender und Fotos zum Ausklappen, eine Challenge zur Zeit */
+/* Gruppe: Stift an der gewählten Gruppe, Kalender und Fotos zum Ausklappen, alle Challenges untereinander */
 .rund.flach.stift{width:38px;height:38px;flex:none;color:var(--akzt)}
 .rund.flach.stift svg{width:17px;height:17px}
 .rund.flach.stift[aria-pressed=true]{background:var(--akz);color:var(--auf)}
@@ -303,8 +303,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .wahl.klapp .klein[aria-pressed=true]{background:transparent;color:var(--akzt);font-weight:600}
 .wahl.klapp .klein::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 3px 8px;border-right:2px solid;border-bottom:2px solid;rotate:45deg}
 .wahl.klapp .klein[aria-expanded=true]::after{rotate:-135deg;margin-bottom:-2px}
-.wahl.reiter{margin-top:14px}
-.wechsel{display:flex;flex-direction:column;touch-action:pan-y}
+.wechsel{display:flex;flex-direction:column}
 
 /* Jede Challenge hat eine Farbe. f0 ist die Grundfarbe, die anderen setzen nur Akzent und Schrift dazu neu.
    Auf den kräftigen Flächen steht immer die dunkle Tinte, nie der Schriftton der Farbe. */
@@ -320,16 +319,9 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 [data-thema=dunkel] .f3{--akz:#8CC6FF;--akzt:#8CC6FF;--halo:140,198,255}
 [data-thema=dunkel] .f4{--akz:#FFD46B;--akzt:#FFD46B;--halo:255,212,107}
 [data-thema=dunkel] .f5{--akz:#FF9CCB;--akzt:#FF9CCB;--halo:255,156,203}
-/* Die Bühne der gewählten Challenge trägt einen Hauch ihrer Farbe, am Rand schauen die Nachbarn hervor */
+/* Jede Challenge trägt einen Hauch ihrer Farbe */
 .wechsel.ton{position:relative;background:color-mix(in srgb,var(--akz) 14%,var(--bg));border-radius:28px;margin:10px -8px 0;padding:6px 8px 12px;overflow:hidden}
-.schleier{position:absolute;inset:0;background:color-mix(in srgb,var(--akz) 14%,var(--bg));pointer-events:none;opacity:0;z-index:1}
-.nachbar{position:absolute;top:130px;width:12px;height:88px;opacity:.7;border-radius:6px;background:var(--akz)}
-.nachbar.l{left:-6px}.nachbar.r{right:-6px}
 .wechsel.ton .vor.mittig{font-size:19px;font-weight:700;letter-spacing:-.02em;color:var(--ink);margin-top:10px}
-.reiter .klein::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--akz);margin-right:7px}
-.reiter .klein.durch::before{background:var(--akz)}
-.reiter .klein[aria-pressed=true]::before{box-shadow:inset 0 0 0 2px var(--auf)}
-.reiter .klein.durch[aria-pressed=true]::before{background:var(--auf)}
 /* Heute mit mehreren Challenges: der Tagesring und darunter Zeilen */
 .tagesring{position:relative;width:172px;height:172px;margin:6px auto 0;flex:none}
 .tagesring svg{width:100%;height:100%;stroke-width:16}
@@ -466,10 +458,21 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .zwei.mein{position:relative}
   .zwei.mein .merkliste{position:absolute;left:0;top:296px;width:300px}
   .zwei.mein .merk{align-items:flex-start}
-  .nachbar{display:none}
   .wechsel.ton{margin:14px 0 0;padding:22px 32px 24px}
-  .wechsel.ton:has(.zwei){width:min(1016px,100vw - 64px);align-self:center}
+  .wechsel.ton:not(.dicht):has(.zwei){width:min(1016px,100vw - 64px);align-self:center}
   .wechsel .zwei{margin-top:0}
+  .dicht.wechsel{padding:16px 20px 20px}
+  .dicht .zwei{grid-template-columns:232px minmax(0,1fr);gap:24px}
+  .dicht .zwei .ring:not(.mini){width:216px;height:216px;--b:8px;--h:20px;--r:-97px}
+  .dicht .zwei .ring.viele:not(.mini){--b:5px;--h:17px}
+  .dicht .zwei .ring.kurz:not(.mini){--b:12px;--h:22px;--r:-96px}
+  .dicht .zwei .mitte{inset:28px;grid-template-rows:1fr 56px 1fr}
+  .dicht .mitte .zahl{font-size:32px;margin-bottom:5px;max-width:120px}
+  .dicht .mitte .worum{font-size:11px;line-height:1.25;margin-top:4px;max-width:116px}
+  .dicht .abhak{width:56px;height:56px}
+  .dicht .abhak svg{width:27px;height:27px}
+  .dicht .jubel::after{inset:46px}
+  .dicht.wechsel .vor.mittig{margin-top:0}
   main:has(>.zwei)>.kalender,main:has(>.zwei)>.leer,main:has(>.zwei)>.liste,main:has(>.zwei)>.raster{max-width:640px}
   .lp{gap:96px;padding-top:28px}
   .lp section:not(.fuss){display:grid;grid-template-columns:1fr 1fr;gap:72px;align-items:center}
@@ -539,17 +542,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
   .tseg{animation:rein .5s ease-out backwards;animation-delay:calc(var(--i,0)*70ms)}
   .tseg.neu{animation:puls .7s cubic-bezier(.2,1.6,.4,1) calc(var(--seit,0)*-1ms)}
   .ruhig .tseg:not(.neu){animation:none}
-  /* Wechsel der Challenge: Die neue kommt von der Seite, die alte Farbe blendet aus */
-  .wechsel.ton{transition:translate .2s ease-out,opacity .2s}
-  .wechsel.zieht{transition:none}
-  .wechsel.von-r>*:not(.schleier):not(.nachbar){animation:vonr .34s cubic-bezier(.2,.8,.2,1)}
-  .wechsel.von-l>*:not(.schleier):not(.nachbar){animation:vonl .34s cubic-bezier(.2,.8,.2,1)}
-  .wechsel>.schleier{animation:weg .5s ease-out}
-  .wechsel>.nachbar{animation:none}
   @keyframes puls{from{stroke-width:30}}
-  @keyframes vonr{from{translate:64px 0;opacity:0}}
-  @keyframes vonl{from{translate:-64px 0;opacity:0}}
-  @keyframes weg{from{opacity:1}}
   @keyframes rein{from{opacity:0}}
   @keyframes blink{to{opacity:.3}}
   @keyframes halo{from{box-shadow:0 0 0 0 rgba(var(--halo),.5)}to{box-shadow:0 0 0 14px rgba(var(--halo),0)}}
@@ -683,6 +676,7 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 
 /* Stift am Namen der Challenge: hängt rechts am Namen, der Name bleibt mittig */
 .wechsel{position:relative}
+[data-challenge]{scroll-margin-top:12px}
 .cname{position:relative;display:inline-block}
 .rund.flach.cstift{width:32px;height:32px;background:transparent;color:var(--leise);flex:none}
 .rund.flach.cstift svg{width:16px;height:16px}
