@@ -234,7 +234,6 @@ const nimmZurueck = alt => tu(() => ruf('DELETE', `/api/challenges/${alt.id}/che
   ich.done = false; ich.slip = false; ich.note = ''; c.done = false; stand.open++; letzter(ich, '0');
 });
 
-const gestupst = new Set();
 let schreibt = null;
 function karte(p, nr) {
   const li = el('li', 'karte' + (p.me ? ' ich' : ''));
@@ -247,14 +246,49 @@ function karte(p, nr) {
   if (p.photo) li.append(foto(p.photo, p.me ? 'dir' : p.name));
   return li;
 }
-// Anstupsen: Wer selbst durch ist, darf jede fehlende Person einmal am Tag anstupsen
-async function stupse(c, p, sag, b) {
+// Textbausteine zum Anstupsen. Bei „Etwas lassen“ geht es um gestern, deshalb eigene. Frech, aber nie über Körper, Krankheit, Herkunft oder Geld
+const BAUSTEINE = ['Bestie, wo bleibst du?', 'Lock in jetzt.', 'Minus 1000 Aura.', 'Main Quest wartet.', 'Bin schon durch, no cap.', 'Die Ausrede ist cringe.', 'Du cookst das safe.'];
+const BAUSTEINE_ANTI = ['Spill the tea: gestern geschafft?', 'Gestern slay oder nay?', 'Ghostest du uns?', 'Minus 1000 Aura.', 'Bin schon durch, no cap.', 'Wir sind so ready.'];
+const SMILEYS = ['💀', '😭', '🫠', '👀', '🔥', '✨', '🫶', '💪', '🗿', '👑', '🐌', '😴', '🙈', '🚀'];
+const STUPS_MAX = 120;
+// Setzt ein Stück an die Schreibstelle. Zwischen Wörtern und Smileys bleibt ein Leerzeichen, zwischen zwei Smileys nicht. Passt es nicht mehr, bleibt alles, wie es war
+function setzeEin(text, von, bis, stueck) {
+  // Nicht als eine Klasse in eckigen Klammern: Damit erkennt V8 14.6 (Node 26) am Ende des Textes keine Smileys
+  const bild = /(?:\p{Extended_Pictographic}|\u{FE0F})$/u, vor = text.slice(0, von), nach = text.slice(bis);
+  const mitte = (vor && !/\s$/.test(vor) && !(bild.test(vor) && bild.test(stueck)) ? ' ' : '') + stueck + (nach && !/^\s/.test(nach) ? ' ' : '');
+  const neu = vor + mitte + nach;
+  return neu.length > STUPS_MAX ? { text, stelle: bis } : { text: neu, stelle: vor.length + mitte.length };
+}
+// Ein Baustein, der schon dasteht, geht mit dem nächsten Tipp wieder weg
+const nimmRaus = (text, stueck) => text.replace(stueck, '').replace(/\s+/g, ' ').trim();
+// Anstupsen: Wer selbst durch ist, darf jede fehlende Person einmal am Tag anstupsen, mit eigenem Text oder ohne (dann kommt ein Spruch)
+function stupse(c, p, sag, b) {
   if (!c.teasing) return sag('In dieser Challenge wird nicht angestupst.');
   if (!c.done) return sag('Erst selbst abhaken, dann darfst du anstupsen.');
-  if (gestupst.has(c.id + p.id)) return sag(`${p.name} ist heute schon angestupst.`);
-  try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id }); }
-  catch (x) { if (x.status !== 429) return sag(x.message); }
-  gestupst.add(c.id + p.id); b.classList.add('stupst'); sag(`${p.name} ist angestupst.`);
+  if (p.teased) return sag(`${p.name} ist heute schon angestupst.`);
+  const d = el('dialog', 'frage'), form = el('form'), bausteine = el('div', 'chips'), smileys = el('div', 'smileys'), fehler = el('p', 'meldung'), reihe = el('div', 'tun'), ja = el('button', 'haken', 'Anstupsen');
+  ja.type = 'submit'; fehler.setAttribute('role', 'alert'); fehler.hidden = true;
+  form.append(el('p', 'satz', `${p.name} anstupsen`), bausteine);
+  const wort = feld(form, 'Dein Text', 'text', '', { maxLength: STUPS_MAX, placeholder: 'Leer kommt ein Spruch', enterKeyHint: 'send', autocomplete: 'off' });
+  const zeig = () => { for (const k of bausteine.children) k.setAttribute('aria-pressed', String(wort.value.includes(k.textContent))); };
+  // Der Fokus bleibt, wo er ist: Sonst ginge am Handy bei jedem Tipp die Tastatur auf
+  const rein = stueck => { const n = setzeEin(wort.value, wort.selectionStart, wort.selectionEnd, stueck); wort.value = n.text; wort.setSelectionRange(n.stelle, n.stelle); zeig(); };
+  for (const t of c.kind === 'anti' ? BAUSTEINE_ANTI : BAUSTEINE) bausteine.append(knopf('chip', t, null, () => { if (wort.value.includes(t)) { wort.value = nimmRaus(wort.value, t); zeig(); } else rein(t); }));
+  for (const s of SMILEYS) smileys.append(knopf('smiley', s, null, () => rein(s)));
+  smileys.setAttribute('role', 'group'); smileys.setAttribute('aria-label', 'Smileys'); bausteine.setAttribute('role', 'group'); bausteine.setAttribute('aria-label', 'Textbausteine');
+  wort.addEventListener('input', zeig); zeig();
+  reihe.append(ja, knopf('link', 'Abbrechen', null, () => d.close())); form.append(smileys, reihe, fehler); d.append(form);
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); if (ja.disabled) return;
+    ja.disabled = true; fehler.hidden = true;
+    const text = wort.value.trim();
+    try { if (echt) await ruf('POST', `/api/challenges/${c.id}/tease`, { userId: p.id, ...(text ? { text } : {}) }); }
+    catch (x) { fehler.textContent = x.message; fehler.hidden = false; ja.disabled = false; return; }
+    // Auch der neueste Stand soll es wissen, falls er inzwischen nachgeladen wurde
+    p.teased = true; const q = aktuell(c).members.find(m => m.id === p.id); if (q) q.teased = true;
+    d.close(); b.classList.add('stupst'); sag(`${p.name} ist angestupst.`);
+  });
+  d.addEventListener('close', () => d.remove()); document.body.append(d); benenne(d); d.showModal();
 }
 // Das Kommentarfeld klappt nur auf, wenn man es will
 function kommentar(c) {

@@ -12,7 +12,7 @@ const ZEICHEN = 'abcdefghjkmnpqrstuvwxyz23456789';
 const code = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => ZEICHEN[b % ZEICHEN.length]).join('');
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 
-function text(wert, max, feld, pflicht = true) {
+export function text(wert, max, feld, pflicht = true) {
   const t = typeof wert === 'string' ? wert.trim().replace(/\s+/g, ' ') : '';
   if (pflicht && !t) throw new Fehler(422, 'field_required', `${feld} fehlt.`);
   if (t.length > max) throw new Fehler(422, 'field_too_long', `${feld} darf höchstens ${max} Zeichen haben.`);
@@ -188,6 +188,8 @@ export async function entferne(db, userId, groupId, zielId) {
     db.prepare('DELETE FROM members WHERE group_id=? AND user_id=?').bind(groupId, zielId),
     db.prepare('DELETE FROM notifications WHERE group_id=? AND user_id=?').bind(groupId, zielId),
     db.prepare('DELETE FROM held_notifications WHERE group_id=? AND user_id=?').bind(groupId, zielId),
+    // Was die Person nachts beim Anstupsen geschrieben hat, geht nicht mehr raus
+    db.prepare('DELETE FROM held_notifications WHERE group_id=? AND author=?').bind(groupId, zielId),
   ]);
   return { removed: true };
 }
@@ -256,6 +258,9 @@ export async function loescheKonto(db, userId) {
     // Wer eine Gruppe angelegt hat, steht dort als Gründer: Das geht auf die Person über, die am längsten dabei ist
     db.prepare('UPDATE groups SET created_by=(SELECT user_id FROM members WHERE group_id=groups.id ORDER BY joined_at, rowid LIMIT 1) WHERE created_by=?').bind(userId),
     db.prepare('DELETE FROM teases WHERE from_user=?1 OR to_user=?1').bind(userId),
+    // Was die Person beim Anstupsen selbst geschrieben hat, liegt bei den anderen
+    db.prepare('DELETE FROM notifications WHERE author=?').bind(userId),
+    db.prepare('DELETE FROM held_notifications WHERE author=?').bind(userId),
     db.prepare('DELETE FROM suggestion_votes WHERE user_id=?1 OR suggestion_id IN (SELECT id FROM suggestions WHERE created_by=?1)').bind(userId),
     db.prepare('DELETE FROM suggestions WHERE created_by=?').bind(userId),
     // Offene Codes und die Zähler der letzten Stunden tragen die Adresse
@@ -494,13 +499,16 @@ const gesamtSerie = (tage, jetzt) => serie(tage, heute('Europe/Berlin', new Date
 export async function heuteFuer(db, userId, jetzt = Date.now()) {
   // Alles in einem Gang: meine Gruppen, ihre Leute, ihre Challenges und die Einträge der Challenges, die noch nicht lange vorbei sind.
   const meineGruppen = 'SELECT group_id FROM members WHERE user_id=?1';
-  const [gruppen, alleLeute, alleChallenges, eintraege, ichZeile, meineTage] = await zusammen(db,
+  const [gruppen, alleLeute, alleChallenges, eintraege, ichZeile, meineTage, stupser] = await zusammen(db,
     db.prepare('SELECT g.id, g.name, g.image_key, g.timezone, g.invite_code, g.invite_by, g.edit_by, g.period, g.period_days, g.period_anchor, m.role FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?1 ORDER BY m.position IS NULL, m.position, m.joined_at').bind(userId),
     db.prepare(`SELECT m.group_id, u.id, u.name, m.joined_at FROM users u JOIN members m ON m.user_id=u.id WHERE m.group_id IN (${meineGruppen}) ORDER BY m.joined_at`).bind(userId),
     db.prepare(`SELECT * FROM challenges WHERE group_id IN (${meineGruppen}) ORDER BY start_day, created_at`).bind(userId),
     db.prepare(`SELECT challenge_id, user_id, day, slip, note, photo_key, created_at FROM checkins WHERE challenge_id IN (SELECT id FROM challenges WHERE group_id IN (${meineGruppen}) AND date(start_day, '+' || days || ' days')>=?2) ORDER BY created_at`).bind(userId, plus(heute('UTC', new Date(jetzt)), -3)),
     db.prepare('SELECT name FROM users WHERE id=?1').bind(userId),
-    db.prepare('SELECT DISTINCT day FROM checkins WHERE user_id=?1 AND slip=0').bind(userId));
+    db.prepare('SELECT DISTINCT day FROM checkins WHERE user_id=?1 AND slip=0').bind(userId),
+    db.prepare('SELECT challenge_id, to_user, day FROM teases WHERE from_user=?1 AND day>=?2').bind(userId, plus(heute('UTC', new Date(jetzt)), -3)));
+  // Wen ich schon angestupst habe. Das erfahre nur ich, nicht die Gruppe
+  const gestupst = new Set(stupser.map(s => s.challenge_id + ' ' + s.to_user + ' ' + s.day));
   const challenges = [];
   for (const g of gruppen) {
     const tag = heute(g.timezone, new Date(jetzt));
@@ -522,7 +530,7 @@ export async function heuteFuer(db, userId, jetzt = Date.now()) {
       challenges.push({
         id: c.id, group: { id: g.id, name: g.name }, title: c.title, unit: c.unit, kind: c.kind, color: c.color, day: nr ?? 0, days: c.days, target: ziel(c, tag) ?? 0, label: nenne(c, ziel(c, tag) ?? 0), reportDay: mTag, waiting: wartet,
         needsPhoto: c.needsPhoto, needsText: c.needsText, teasing: c.teasing, done: wartet || wer.has(userId), streak: serie(meineTage, mTag),
-        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), slip: !!wer.get(p.id)?.slip, at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, days: verlauf(p) })),
+        members: leute.map(p => ({ id: p.id, name: p.name, me: p.id === userId, done: wer.has(p.id), slip: !!wer.get(p.id)?.slip, at: wer.get(p.id)?.created_at ?? null, note: wer.get(p.id)?.note ?? '', photo: wer.get(p.id)?.photo_key ?? null, teased: gestupst.has(c.id + ' ' + p.id + ' ' + mTag), days: verlauf(p) })),
       });
     }
     // Was in der Gruppe läuft oder geplant ist, mit erstem und letztem Tag. Daraus liest die Oberfläche, ob ein Zeitraum schon belegt ist und ab wann nichts mehr ansteht.
