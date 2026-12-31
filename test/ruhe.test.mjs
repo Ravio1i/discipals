@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { hash } from '../src/anmeldung.js';
 import * as k from '../src/kern.js';
-import { nachAbhaken, stupse, abend, morgens, abonniere, stelle, schalter } from '../src/push.js';
+import { nachAbhaken, stupse, erinnere, morgens, abonniere, stelle, schalter, lage, FERTIG, TAGSUEBER } from '../src/push.js';
 import { neueDb, person } from './d1.mjs';
 
 const GERAET = n => `https://fcm.googleapis.com/fcm/send/${n}`, am = (tag, uhr) => Date.parse(`${tag}T${uhr}:00+01:00`);
@@ -27,7 +27,7 @@ test('am Tag geht die Meldung sofort raus, um 21:59 noch, um 22:00 nicht mehr', 
   assert.equal(gesendet.length, 2);
   assert.equal(await hake('ben', am('2026-12-02', '22:00')), 0);
   assert.equal(gesendet.length, 2);
-  assert.deepEqual(wartet(), ['lio']);
+  assert.deepEqual(wartet(), ['lio', 'mira']);
 });
 
 test('was nach Mitternacht anfällt, kommt um 7 Uhr als eine Meldung je Person', async () => {
@@ -35,13 +35,13 @@ test('was nach Mitternacht anfällt, kommt um 7 Uhr als eine Meldung je Person',
   await hake('mira', am('2026-12-03', '00:30'));
   await hake('ben', am('2026-12-03', '06:10'));
   assert.equal(gesendet.length, 0);
-  assert.deepEqual(wartet(), ['ben', 'lio', 'lio']);
+  assert.deepEqual(wartet(), ['ben', 'lio', 'lio', 'mira']);
   assert.deepEqual(await morgens(db, { ...opt, jetzt: am('2026-12-03', '06:59') }), { sent: 0, devices: 0 });
-  // Ben hat inzwischen selbst abgehakt: für ihn hat es sich erledigt
-  assert.deepEqual(await morgens(db, { ...opt, jetzt: am('2026-12-03', '07:00') }), { sent: 1, devices: 1 });
-  assert.deepEqual(gesendet, [GERAET('lio')]);
+  // Ben hat inzwischen selbst abgehakt: Das „Wo bist du?“ hat sich erledigt. Mira war schon fertig und erfährt von Ben.
+  assert.deepEqual(await morgens(db, { ...opt, jetzt: am('2026-12-03', '07:00') }), { sent: 2, devices: 2 });
+  assert.deepEqual([...gesendet].sort(), [GERAET('lio'), GERAET('mira')]);
   const z = liegt();
-  assert.deepEqual(z.map(x => x.user_id), ['lio']);
+  assert.deepEqual(z.map(x => x.user_id), ['lio', 'mira']);
   assert.match(z[0].body, /Mira.* Und eine weitere Meldung aus der Nacht\.$/);
   assert.deepEqual(wartet(), []);
   // Ein zweiter Lauf schickt nichts doppelt
@@ -68,8 +68,8 @@ test('auch ein Stups wartet in der Nacht bis 7 Uhr', async () => {
 
 test('drei Schalter: jeder stellt nur seine Art von Meldung ab', async () => {
   const { db, opt, c, gesendet, hake } = await aufbau();
-  assert.deepEqual(await schalter(db, 'lio'), { checkin: true, tease: true, evening: true });
-  assert.deepEqual(await stelle(db, 'lio', { checkin: false }), { checkin: false, tease: true, evening: true });
+  assert.deepEqual(await schalter(db, 'lio'), { checkin: true, tease: true, evening: true, hours: [20] });
+  assert.deepEqual(await stelle(db, 'lio', { checkin: false }), { checkin: false, tease: true, evening: true, hours: [20] });
   await hake('mira', am('2026-12-02', '12:00'));
   assert.deepEqual(gesendet, [GERAET('ben')]);
   // Anstupsen ist für Lio noch an, für Ben aus. Wer stupst, merkt keinen Unterschied.
@@ -80,7 +80,7 @@ test('drei Schalter: jeder stellt nur seine Art von Meldung ab', async () => {
   assert.deepEqual(gesendet, [GERAET('lio')]);
   // Abend: Lio hat ihn noch an, Ben schaltet ihn ab
   await stelle(db, 'ben', { evening: false }); gesendet.length = 0;
-  assert.equal((await abend(db, { ...opt, jetzt: am('2026-12-02', '20:05') })).reminded, 1);
+  assert.equal((await erinnere(db, { ...opt, jetzt: am('2026-12-02', '20:05') })).reminded, 1);
   assert.deepEqual(gesendet, [GERAET('lio')]);
   await assert.rejects(stelle(db, 'lio', { tease: 'nein' }), { code: 'field_invalid' });
 });
@@ -90,9 +90,9 @@ test('die Schalter hängen am Konto: lesen und stellen über /api/push/settings'
   await person(db, 'lio', 'Lio');
   await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await hash('lio'), 'lio', Date.now() + 6e4).run();
   const ruf = (methode, body, keks = '__Host-s=lio') => worker.fetch(new Request(ORT + '/api/push/settings', { method: methode, body: body && JSON.stringify(body), headers: { origin: ORT, cookie: keks, ...(body ? { 'content-type': 'application/json' } : {}) } }), { DB: db });
-  assert.deepEqual(await (await ruf('GET')).json(), { checkin: true, tease: true, evening: true });
-  assert.deepEqual(await (await ruf('PUT', { evening: false })).json(), { checkin: true, tease: true, evening: false });
-  assert.deepEqual(await (await ruf('GET')).json(), { checkin: true, tease: true, evening: false });
+  assert.deepEqual(await (await ruf('GET')).json(), { checkin: true, tease: true, evening: true, hours: [20] });
+  assert.deepEqual(await (await ruf('PUT', { evening: false })).json(), { checkin: true, tease: true, evening: false, hours: [20] });
+  assert.deepEqual(await (await ruf('GET')).json(), { checkin: true, tease: true, evening: false, hours: [20] });
   assert.equal((await ruf('PUT', { checkin: 1 })).status, 422);
   assert.equal((await ruf('GET', null, '')).status, 401);
 });
@@ -151,4 +151,55 @@ test('abholen nimmt dieselbe Uhr wie das Ablegen', async () => {
   assert.equal(await holt('12:31'), 0);
   // Ohne Uhr aus dem Test gilt die echte Zeit: die Meldung von damals ist längst zu alt
   assert.equal(await holt(), 0);
+});
+
+test('wer schon fertig ist, erfährt nachts Abgehaktes um 7 Uhr', async () => {
+  const { db, opt, hake, liegt, wartet } = await aufbau();
+  await hake('mira', am('2026-12-03', '00:30'));
+  await hake('ben', am('2026-12-03', '00:40'));
+  assert.deepEqual(wartet(), ['ben', 'lio', 'lio', 'mira']);
+  // Ben war nach Mira dran: „Wo bist du?“ passt nicht mehr. Mira war fertig und erfährt von Ben.
+  await morgens(db, { ...opt, jetzt: am('2026-12-03', '07:00') });
+  assert.deepEqual(liegt().map(z => z.user_id), ['lio', 'mira']);
+  const text = liegt()[1].body;
+  assert.ok(FERTIG.some(s => s.replace('{wer}', 'Ben').replace('{was}', '24 Liegestütze') === text), text);
+});
+
+test('eigene Uhrzeiten: jede Person wird genau zu ihren Stunden erinnert, solange etwas offen ist', async () => {
+  const { db, opt, c, gesendet, liegt } = await aufbau(), um = async (uhr, tag = '2026-12-02') => { gesendet.length = 0; await erinnere(db, { ...opt, jetzt: am(tag, uhr) }); return [...gesendet].sort(); };
+  await stelle(db, 'lio', { hours: [20, 8, 13] });
+  await stelle(db, 'mira', { hours: [13] });
+  assert.deepEqual(await um('08:00'), [GERAET('lio')]);
+  assert.ok(TAGSUEBER.some(s => s.replace('{was}', '24 Liegestütze') === liegt()[0].body), 'morgens nicht „Der Tag ist fast rum“');
+  assert.deepEqual(await um('08:30'), [], 'ein zweiter Lauf in derselben Stunde erinnert nicht noch einmal');
+  assert.deepEqual(await um('09:00'), []);
+  assert.deepEqual(await um('13:00'), [GERAET('lio'), GERAET('mira')]);
+  await k.hakeAb(db, 'lio', c.id, {}, am('2026-12-02', '14:00'));
+  assert.deepEqual(await um('20:00'), [GERAET('ben')], 'Lio ist fertig, Mira will nur mittags, Ben hat nichts geändert');
+  assert.deepEqual(await um('08:00', '2026-12-03'), [GERAET('lio')], 'am nächsten Tag wieder');
+});
+
+test('eigene Uhrzeiten: ein bis drei verschiedene volle Stunden außerhalb der Nachtruhe, sonst ändert sich nichts', async () => {
+  const { db } = await aufbau();
+  assert.deepEqual((await stelle(db, 'lio', { hours: [21, 7] })).hours, [7, 21]);
+  for (const hours of [[], [6], [22], [8, 8], [7, 8, 9, 10], [8.5], ['8'], '8', null, 8])
+    await assert.rejects(stelle(db, 'lio', { evening: false, hours }), { code: 'field_invalid' }, JSON.stringify(hours));
+  assert.deepEqual(await schalter(db, 'lio'), { checkin: true, tease: true, evening: true, hours: [7, 21] });
+});
+
+test('die Zeit der Gruppe zählt, auch am Tag der Zeitumstellung', async () => {
+  const { db, opt } = await aufbau();
+  await db.prepare("UPDATE challenges SET start_day='2027-03-20', days=20").run();
+  // 28. März 2027: In Berlin springt die Uhr von 2 auf 3 Uhr, 20 Uhr ist danach 18 Uhr UTC
+  assert.equal((await erinnere(db, { ...opt, jetzt: Date.parse('2027-03-27T19:00:00Z') })).reminded, 3);
+  assert.equal((await erinnere(db, { ...opt, jetzt: Date.parse('2027-03-28T18:00:00Z') })).reminded, 3);
+  assert.equal((await erinnere(db, { ...opt, jetzt: Date.parse('2027-03-28T19:00:00Z') })).reminded, 0);
+});
+
+test('die App erfährt, ob überhaupt eine Erinnerung ankommt', async () => {
+  const { db } = await aufbau();
+  assert.deepEqual(await lage(db, 'lio'), { devices: 1, evening: true, hours: [20] });
+  await db.prepare("DELETE FROM push_subscriptions WHERE user_id='lio'").run();
+  await stelle(db, 'lio', { evening: false });
+  assert.deepEqual(await lage(db, 'lio'), { devices: 0, evening: false, hours: [20] });
 });

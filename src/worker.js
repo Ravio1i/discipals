@@ -128,7 +128,7 @@ export async function api(req, env, ctx) {
     if (m === 'POST') return json(await push.abonniere(db, ich, await koerper(req)));
     if (m === 'DELETE') return json(await push.kuendige(db, ich, await koerper(req)));
   }
-  if (pathname === '/api/today' && m === 'GET') return json(await heuteFuer(db, ich));
+  if (pathname === '/api/today' && m === 'GET') { const [h, reminders] = await Promise.all([heuteFuer(db, ich), push.lage(db, ich)]); return json({ ...h, reminders }); }
   if (pathname === '/api/calendar' && m === 'GET') return json(await kalender(db, ich));
   if (pathname === '/api/groups' && m === 'POST') return json(await neueGruppe(db, ich, await koerper(req)), 201);
   if (pathname === '/api/me/groups' && m === 'PUT') return json(await sortiere(db, ich, await koerper(req)));
@@ -242,7 +242,7 @@ export default {
   // Stündlich: Erinnerung am Abend für alle, die noch fehlen, und am Morgen das, was über Nacht gewartet hat
   async scheduled(_ereignis, env, ctx) {
     const opt = { hole: env.HOLE || fetch, absender: env.APP_ORIGIN || 'https://discipals.app' };
-    ctx.waitUntil(push.abend(env.DB, opt).catch(e => console.error('Abend:', e.message)));
+    ctx.waitUntil(push.erinnere(env.DB, opt).catch(e => console.error('Erinnerung:', e.message)));
     ctx.waitUntil(push.morgens(env.DB, opt).catch(e => console.error('Morgen:', e.message)));
   },
   async fetch(req, env, ctx) {

@@ -83,32 +83,86 @@ test('das erste Foto je Gruppe sagt vorher, wer es sieht', () => {
   assert.ok(!/=> wahl\.click\(\)\);/.test(js.replace(auf, '')) && !/wahl \? wahl\.click\(\)/.test(js), 'kein Weg zur Kamera an der Frage vorbei');
 });
 
-test('Mitteilungen: drei Schalter im Profil, eine Frage unter dem Ring, ein Tipp führt zu Heute', () => {
+test('Mitteilungen: drei Schalter im Profil, ein Hinweis auf Heute, ein Tipp führt zu Heute', () => {
   const js = lies('app.js'), sw = lies('sw.js');
   // Drei Arten, je ein Schalter, gespeichert am Konto
   assert.match(js, /const PUSH_ARTEN = \[\['checkin', [^\]]+\], \['tease', [^\]]+\], \['evening', [^\]]+\]\];/);
   assert.match(js, /ruf\('PUT', '\/api\/push\/settings', \{ \[art\]: ja \}\)/);
-  // Die Frage kommt nur einmal, nur nach dem eigenen Abhaken und nur, solange das System noch nicht gefragt hat
-  const frage = js.slice(js.indexOf('function pushFrage('), js.indexOf('// Anmeldewege im Profil'));
-  assert.match(frage, /Notification\.permission !== 'default' \|\| hakt \|\| !cs\.some\(c => c\.done && !c\.waiting\)\) return \[\];/);
-  // Solange die Anfrage läuft, ist das Abhaken nur vorab zu sehen: hakt zählt sie, danach kommt das Angebot
+  const frage = js.slice(js.indexOf('function pushFrage('), js.indexOf('// Auf den Startbildschirm'));
+  // Solange die Anfrage läuft, ist das Abhaken nur vorab zu sehen: hakt zählt sie, danach kommt das Angebot für den Startbildschirm
   const hake = js.slice(js.indexOf('let hakt = 0;'), js.indexOf('// Verkleinert das Bild'));
   assert.match(hake, /if \(echt\) hakt\+\+;\n  await tu\(\(\) => ruf\('PUT', [^\n]+\.finally\(\(\) => \{ hakt--; \}\)/);
-  assert.match(hake, /if \(!hakt && !meldung && !document\.querySelector\('\.pushfrage'\) && pushFrage\(stand\.challenges\)\.length\) zeige\(\);/);
   // Die drei Schalter gehören zum Konto: Sie hängen nicht daran, ob dieses Gerät Mitteilungen kann oder an hat
-  const profil = js.slice(js.indexOf('async function erinnerungen()'), js.indexOf('// Nach dem ersten eigenen Abhaken'));
+  const profil = js.slice(js.indexOf('async function erinnerungen()'), js.indexOf('// Solange bei dieser Person'));
   assert.match(profil, /const wahl = await ruf\('GET', '\/api\/push\/settings'\)/);
   assert.doesNotMatch(profil, /if \(!kannPush\(\)\) return/);
   assert.match(profil, /'Auf diesem Gerät'/); assert.match(profil, /'Auf allen Geräten'/);
-  assert.match(frage, /'Einschalten'/); assert.match(frage, /'Nicht jetzt'/);
-  assert.equal(frage.match(/merk\(\);/g).length, 2, 'beide Antworten merken sich, dass gefragt wurde');
+  assert.match(frage, /'Einschalten'/); assert.match(frage, /'Später'/);
   // Die Frage des Systems löst allein pushAn aus, und das nur im Knopf
   assert.equal(frage.match(/pushAn\(\)/g).length, 1);
   assert.doesNotMatch(frage.slice(0, frage.indexOf("knopf('link', 'Einschalten'")), /requestPermission|pushAn\(/);
-  assert.equal(js.match(/\.\.\.pushFrage\(cs\)/g).length, 2, 'unter dem großen Ring und unter dem Tagesring');
+  assert.equal(js.match(/\.\.\.pushFrage\(cs\)/g).length, 2, 'über dem großen Ring und unter dem Tagesring');
   // Tipp auf die Mitteilung: offenes Fenster springt zu Heute, sonst geht eines dort auf
   assert.match(sw, /openWindow\('\/#heute'\)/);
   assert.match(js, /e\.data\?\.geh !== 'heute'\) return; e\.ports\[0\]\?\.postMessage\('da'\)/);
+});
+
+// Wer keine Erinnerungen an hat, soll es immer wieder hören
+test('ohne Erinnerungen kommt der Hinweis auf Heute jeden Tag wieder, bis eine ankommt', () => {
+  const js = lies('app.js'), fehlt = new Function(js.slice(js.indexOf('function erinnerungFehlt('), js.indexOf('const PUSH_TEXT')) + 'return erinnerungFehlt;')();
+  const nie = { devices: 0, evening: true }, an = { devices: 1, evening: true };
+  assert.equal(fehlt(nie, true, 'default', false), 'aus');
+  assert.equal(fehlt(nie, true, 'granted', false), 'aus', 'erlaubt, aber abgeschaltet');
+  assert.equal(fehlt(nie, true, 'denied', false), 'gesperrt');
+  assert.equal(fehlt(nie, false, '', true), 'iphone', 'im Safari-Tab erst auf den Home-Bildschirm');
+  assert.equal(fehlt(nie, false, '', false), null, 'dieser Browser kann es nicht, da hilft kein Hinweis');
+  assert.equal(fehlt(an, true, 'default', false), null, 'ein anderes Gerät meldet schon');
+  assert.equal(fehlt({ devices: 1, evening: false }, true, 'granted', false), 'schalter');
+  assert.equal(fehlt(undefined, true, 'default', false), null, 'alte Kopie ohne Netz');
+  // Weggetippt ist er nur für den Tag
+  const tage = {}, bau = (heute, wer = 'a') => {
+    const knoepfe = {}, k = () => ({ append() {}, setAttribute() {}, remove() {}, querySelectorAll: () => [] });
+    const z = new Function('localStorage', 'ich', 'stand', 'kannPush', 'Notification', 'installWeg', 'navigator', 'el', 'knopf', 'Date', 'PUSH_TEXT', js.slice(js.indexOf("const PUSH_SPAETER"), js.indexOf('const PUSH_TEXT')) + js.slice(js.indexOf('const tagHier ='), js.indexOf('// Auf den Startbildschirm')) + 'return pushFrage;')(
+      { getItem: x => tage[x] ?? null, setItem: (x, w) => { tage[x] = w; } }, { id: wer }, { reminders: nie }, () => true, { permission: 'default' }, () => 'sonst', {}, k, (_, t, __, tun) => { knoepfe[t] = tun; }, class { toLocaleDateString() { return heute; } }, {})([{}]);
+    return { da: z.length, knoepfe };
+  };
+  const heute = bau('2026-12-31'); assert.equal(heute.da, 1);
+  assert.equal(bau('2026-12-31').da, 1, 'ohne Antwort bleibt er');
+  heute.knoepfe['Später'](); assert.equal(bau('2026-12-31').da, 0); assert.equal(bau('2026-12-31', 'b').da, 1, 'eine andere Person am selben Gerät sieht ihn'); assert.equal(bau('2027-01-01').da, 1);
+});
+
+test('eigene Erinnerung im Profil: ein bis drei Uhrzeiten, der Wechsel der Anzahl behält, was schon gewählt ist', () => {
+  const js = lies('app.js'), { zeitenAuf, zeitenText, ZEITEN } = new Function(js.slice(js.indexOf('const ZEITEN ='), js.indexOf('function zeitenWahl(')) + 'return { zeitenAuf, zeitenText, ZEITEN };')();
+  assert.deepEqual([ZEITEN[0], ZEITEN.at(-1)], [7, 21], 'nie in der Nachtruhe');
+  assert.deepEqual(zeitenAuf([20], 2), [12, 20]); assert.deepEqual(zeitenAuf([20], 3), [8, 12, 20]);
+  assert.deepEqual(zeitenAuf([8, 12], 3), [8, 12, 20]); assert.deepEqual(zeitenAuf([8, 12, 20], 1), [20]);
+  assert.equal(zeitenText([20]), 'um 20 Uhr'); assert.equal(zeitenText([8, 12, 20]), 'um 8, 12 und 20 Uhr');
+});
+
+test('eigene Erinnerung im Profil: eine Uhrzeit ändern speichert sie, ohne Netz springt sie zurück, der Fokus bleibt da', async () => {
+  const js = lies('app.js'), rufe = [], gesagt = [];
+  let netz = true, fokus = null;
+  const el = tag => {
+    const e = { tag, dataset: {}, kinder: [], an: {}, setAttribute() {}, append(...k) { e.kinder.push(...k); }, replaceChildren(...k) { e.kinder = k; }, addEventListener(n, f) { e.an[n] = f; }, focus() { fokus = e; } };
+    if (tag === 'select') Object.defineProperty(e, 'value', { get: () => e.neu ?? String(e.kinder.find(o => o.selected).value), set: w => { e.neu = w; } });
+    const alle = () => e.kinder.flatMap(k => [k, ...k.alle()]);
+    e.alle = alle; e.querySelectorAll = () => alle().filter(k => k.tag === 'select' || k.tag === 'button');
+    e.querySelector = s => { const [, n, w] = s.match(/^\[data-(\w)="(\d+)"\]$/); return alle().find(k => String(k.dataset[n]) === w); };
+    return e;
+  };
+  const knopf = (_, text, __, tun) => { const b = el('button'); b.tun = tun; return b; };
+  const ruf = async (m, pfad, body) => { rufe.push([m, pfad, body]); if (!netz) throw new Error('Kein Netz.'); return { hours: body.hours }; };
+  const z = new Function('el', 'knopf', 'ruf', 'merkeLage', js.slice(js.indexOf('const ZEITEN ='), js.indexOf('async function erinnerungen()')) + 'return zeitenWahl;')(el, knopf, ruf, () => {})([8, 12, 20], x => gesagt.push(x.message));
+  const wahl = () => z.querySelectorAll().filter(k => k.tag === 'select'), stunden = () => wahl().map(s => +s.value);
+  const stell = async (i, h) => { const s = wahl()[i]; s.value = String(h); await s.an.change(); };
+  // 8 wird 15 und rutscht damit hinter die 12
+  await stell(0, 15);
+  assert.deepEqual(rufe, [['PUT', '/api/push/settings', { hours: [12, 15, 20] }]]);
+  assert.deepEqual(stunden(), [12, 15, 20]); assert.equal(fokus, wahl()[1]);
+  netz = false; await stell(1, 9);
+  assert.deepEqual(stunden(), [12, 15, 20]); assert.equal(fokus, wahl()[1]); assert.equal(gesagt.at(-1), 'Kein Netz.');
+  netz = true; await z.querySelector('[data-n="1"]').tun();
+  assert.deepEqual(stunden(), [20]); assert.equal(fokus, z.querySelector('[data-n="1"]'));
 });
 
 test('Tipp auf die Mitteilung: ein Fenster, das nicht antwortet, wird zu Heute geschickt', async () => {
@@ -381,7 +435,7 @@ test('Startbildschirm: Karte erst nach dem ersten Abhaken, einmal, nie installie
   assert.match(karte, /'So geht es', null, \(\) => \{ schliess\(\); installieren\(\); \}\), knopf\('link', 'Nicht jetzt', null, schliess\)/, 'beide Knöpfe schließen für immer');
   assert.match(karte, /const schliess = \(\) => \{ try \{ localStorage\.setItem\(INSTALL_ZU, '1'\); \} catch \(_\) \{\} z\.remove\(\); \};/);
   assert.match(karte, /'Leg es auf den Startbildschirm\./);
-  assert.equal(js.match(/\.\.\.pushFrage\(cs\), \.\.\.installKarte\(cs\)/g).length, 2, 'unter dem großen Ring und unter dem Tagesring');
+  assert.equal(js.match(/\.\.\.installKarte\(cs\)/g).length, 2, 'unter dem großen Ring und unter dem Tagesring');
   assert.match(js, /if \(!hakt && !meldung && !document\.querySelector\('\.pushfrage'\) && installKarte\(stand\.challenges\)\.length\) zeige\(\);/);
   // An der Tür und auf der Besucherseite steht nichts davon
   for (const [von, bis] of [['function willkommen()', '// Impressum und Datenschutz sind'], ['async function anmelden()', '// Rechts oben: angemeldet']]) assert.doesNotMatch(js.slice(js.indexOf(von), js.indexOf(bis)), /install/i);

@@ -212,8 +212,12 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .reihe .wort{color:var(--leise)}
 .reihe .hin:empty{display:none}
 .reihe .hin{color:var(--ink);margin-top:4px}
-.pushfrage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 20px;margin:10px 0 0;text-align:center}
-.pushfrage p{flex:1 1 100%;margin:0;color:var(--leise)}
+.zeitwahl{padding:2px 0 10px}
+.zeitwahl .wann{display:flex;gap:6px}
+.zeitwahl select{flex:1 1 0;min-width:0;height:44px;border:0;border-radius:22px;background:var(--bg);color:var(--ink);font:400 16px Sora,system-ui,sans-serif;padding:0 12px}
+.pushfrage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 24px;margin:14px 0 18px;padding:14px 16px 4px;border:1.5px solid var(--linie);border-radius:22px;background:var(--fl);text-align:center}
+.pushfrage p{flex:1 1 100%;margin:0;color:var(--ink);font-size:14px;text-wrap:balance}
+.pushfrage p:last-child{padding-bottom:10px}
 .pushfrage .link{min-height:44px}
 .schritte{margin:0 0 12px;padding-left:22px;font-size:16px;line-height:1.5}.schritte li{margin:0 0 6px}
 .leer.innen{margin:0 0 12px;padding:0;background:none}
