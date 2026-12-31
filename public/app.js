@@ -62,7 +62,8 @@ async function ruf(methode, pfad, body) {
   try { r = await fetch(pfad, { method: methode, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
   catch (_) { throw Object.assign(new Error(methode === 'GET' ? 'Kein Netz.' : 'Kein Netz. Nichts wurde geändert.'), { netz: true }); }
   const o = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(o.error?.message || 'Das hat nicht geklappt.'), { status: r.status, code: o.error?.code });
+  // Unser Server sagt immer, was los ist. Fehlt der Satz, kam die Antwort von woanders. Dann hilft die Nummer beim Suchen.
+  if (!r.ok) throw Object.assign(new Error(o.error?.message || `Das hat nicht geklappt (Fehler ${r.status}).`), { status: r.status, code: o.error?.code });
   return o;
 }
 // Der letzte Stand bleibt als Kopie auf dem Gerät, damit die App ohne Netz nicht wie abgemeldet aussieht.
@@ -606,6 +607,8 @@ function tageWahl(g, f, neu) {
   kasten.append(kopf, gitter, el('p', 'wort', n ? (n === 1 ? '1 Tag' : `${n} Tage`) : f.von ? 'Jetzt den letzten Tag antippen' : 'Ersten Tag antippen'));
   return kasten;
 }
+// Ganze Zahl aus einem Feld. „10.000“ meint zehntausend: Ein Zahlenfeld des Browsers macht daraus still 10, deshalb liest die App selbst.
+const ganzeZahl = t => { const s = String(t ?? '').trim(); return /^(\d+|\d{1,3}([.,\s’']\d{3})+)$/.test(s) ? +s.replace(/\D/g, '') : NaN; };
 // Aus einem Eintrag der Sammlung werden die Angaben im Formular. Alles bleibt änderbar.
 const ausPool = p => ({ ziel: null, title: p.title, kind: p.kind || 'streak', startAmount: p.startAmount ? String(p.startAmount) : '', step: p.step ? String(p.step) : '', unit: p.unit || '', needsPhoto: !!p.needsPhoto, needsText: false });
 // Neue Challenge in Schritten: die eigene Challenge mit Art und Einzelheiten (auf Wunsch aus der Liste „Inspiration“ vorgefüllt), dann der Zeitraum.
@@ -642,10 +645,12 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       // Das Ziel als Wahl und als Satz zum Ausfüllen: nur abhaken, jeden Tag dieselbe Zahl oder jeden Tag mehr
       x.ziel = x.ziel || (x.startAmount ? (+x.step ? 'mehr' : 'fest') : 'ohne');
       const ziele = el('div', 'chips gleich'), satz = el('div', 'zielsatz'), schau = el('p', 'wort schau');
-      const zahlFeld = (wert, name, mehr2) => { const i = el('input', 'kurzfeld'); Object.assign(i, { type: 'number', value: wert, min: 1, inputMode: 'numeric', required: true, ...mehr2 }); i.setAttribute('aria-label', name); return i; };
+      const zahlFeld = (wert, name, mehr2) => { const i = el('input', 'kurzfeld'); Object.assign(i, { type: 'text', value: wert, inputMode: 'numeric', autocomplete: 'off', required: true, placeholder: mehr2.placeholder || '' }); i.setAttribute('aria-label', name);
+        const pruefe = () => { const n = ganzeZahl(i.value); i.setCustomValidity(!i.value.trim() || (n >= 1 && n <= mehr2.max) ? '' : `Eine ganze Zahl von 1 bis ${mehr2.max.toLocaleString('de-DE')}`); };
+        i.addEventListener('input', pruefe); pruefe(); return i; };
       let menge = null, schritt = null, einheit = null;
       const vorschau = () => {
-        const a = +menge?.value, k = x.ziel === 'mehr' ? +schritt?.value || 0 : 0, was = einheit?.value.trim() || titel.value.trim() || '…';
+        const a = ganzeZahl(menge?.value), k = x.ziel === 'mehr' ? ganzeZahl(schritt?.value) || 0 : 0, was = einheit?.value.trim() || titel.value.trim() || '…';
         schau.textContent = !a ? '' : k ? `Tag 1: ${a}, Tag 2: ${a + k}, Tag 3: ${a + 2 * k} … Tag 30: ${a + 29 * k} ${was}` : `Jeden Tag ${a} ${was}`;
       };
       const zeigZiel = () => {
@@ -657,7 +662,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
         einheit = el('input', 'wasfeld'); Object.assign(einheit, { type: 'text', value: alt.e, maxLength: 20, placeholder: 'was? z. B. Minuten' }); einheit.setAttribute('aria-label', 'Einheit');
         const z1 = el('div', 'zeile1'); z1.append(el('span', '', x.ziel === 'mehr' ? 'Start mit' : 'Jeden Tag'), menge, einheit);
         satz.replaceChildren(z1);
-        if (x.ziel === 'mehr') { schritt = zahlFeld(+alt.k ? alt.k : '1', 'Jeden Tag mehr', { max: 100000 }); const z2 = el('div', 'zeile1'); z2.append(el('span', '', 'und jeden Tag'), schritt, el('span', '', 'mehr')); satz.append(z2); }
+        if (x.ziel === 'mehr') { schritt = zahlFeld(ganzeZahl(alt.k) ? alt.k : '1', 'Jeden Tag mehr', { max: 100000 }); const z2 = el('div', 'zeile1'); z2.append(el('span', '', 'und jeden Tag'), schritt, el('span', '', 'mehr')); satz.append(z2); }
         for (const f of [menge, schritt, einheit]) f?.addEventListener('input', vorschau);
         vorschau();
       };
@@ -666,7 +671,7 @@ function neueChallenge(g, lieber = null, vorab = null, danach = null, bearb = nu
       zeigZiel();
       const [fl, foto] = schalter('Braucht ein Foto', x.needsPhoto), [tl, braucht] = schalter('Braucht einen Text', x.needsText), [nl, necken] = schalter('Anstupsen erlaubt', x.teasing);
       mehr.append(fl, tl);
-      const lies = e.lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : menge.value, step: x.ziel === 'mehr' ? schritt.value : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, needsText: braucht.checked, teasing: necken.checked });
+      const lies = e.lies = () => Object.assign(x, { title: titel.value, startAmount: x.ziel === 'ohne' ? '' : ganzeZahl(menge.value) || '', step: x.ziel === 'mehr' ? ganzeZahl(schritt.value) || '' : '', unit: x.ziel === 'ohne' ? '' : einheit.value, needsPhoto: foto.checked, needsText: braucht.checked, teasing: necken.checked });
       const zeigArt = () => { arten.replaceChildren(wahlKnopf('Etwas tun', 'Jeden Tag abhaken', x.kind === 'streak', () => { x.kind = 'streak'; zeigArt(); }), wahlKnopf('Etwas lassen', 'Am Tag danach bestätigen', x.kind === 'anti', () => { x.kind = 'anti'; zeigArt(); })); mehr.hidden = x.kind === 'anti'; };
       zeigArt();
       const weiter = el('button', 'haken', bearb ? 'Speichern' : 'Weiter'), reihe = el('div', 'tun'), fehler = el('p', 'meldung'); weiter.type = 'submit';

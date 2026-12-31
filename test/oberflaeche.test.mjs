@@ -431,3 +431,20 @@ test('Text-Pflicht: Schalter neben dem fürs Foto, und jeder Weg zum Abhaken fra
   assert.equal(direkt.length, 3, direkt.join('\n'));
   assert.equal(js.match(/=> fotoAuf\(/g), null);
 });
+
+test('Ziel einer Challenge: „10.000“ heißt zehntausend und nicht zehn', () => {
+  const js = lies('app.js'), ganzeZahl = new Function(`${js.match(/^const ganzeZahl = .*$/m)[0]} return ganzeZahl;`)();
+  for (const t of ['10000', '10.000', '10,000', '10 000', ' 10.000 ', 10000]) assert.equal(ganzeZahl(t), 10000, String(t));
+  assert.equal(ganzeZahl('1.000.000'), 1000000);
+  for (const t of ['', null, '1.5', '10.00', '1.0000', '-5', '1e4', 'viele']) assert.ok(Number.isNaN(ganzeZahl(t)), String(t));
+  // Ein Zahlenfeld des Browsers liest „10.000“ als 10
+  assert.doesNotMatch(js, /type: 'number'/);
+  assert.match(js, /startAmount: x\.ziel === 'ohne' \? '' : ganzeZahl\(menge\.value\)/);
+  assert.match(js, /step: x\.ziel === 'mehr' \? ganzeZahl\(schritt\.value\)/);
+});
+
+test('Antwortet nicht unser Server, steht die Nummer des Fehlers dabei', async () => {
+  const js = lies('app.js'), ruf = antwort => new Function('fetch', `${js.slice(js.indexOf('async function ruf('), js.indexOf('// Der letzte Stand bleibt als Kopie'))} return ruf;`)(async () => antwort);
+  await assert.rejects(ruf(new Response('<html>', { status: 502 }))('POST', '/x', {}), e => e.message === 'Das hat nicht geklappt (Fehler 502).' && e.status === 502);
+  await assert.rejects(ruf(Response.json({ error: { code: 'c', message: 'Unser Satz.' } }, { status: 409 }))('POST', '/x', {}), e => e.message === 'Unser Satz.' && e.code === 'c');
+});
