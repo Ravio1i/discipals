@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { hash } from '../src/anmeldung.js';
 import * as k from '../src/kern.js';
-import { nachAbhaken, stupse, erinnere, morgens, abonniere, stelle, schalter, lage, FERTIG, TAGSUEBER } from '../src/push.js';
+import { abholen, nachAbhaken, stupse, erinnere, morgens, abonniere, stelle, schalter, lage, FERTIG, TAGSUEBER } from '../src/push.js';
 import { neueDb, person } from './d1.mjs';
 
 const GERAET = n => `https://fcm.googleapis.com/fcm/send/${n}`, am = (tag, uhr) => Date.parse(`${tag}T${uhr}:00+01:00`);
@@ -225,4 +225,25 @@ test('wer nachts etwas schreibt und dann aus der Gruppe genommen wird, dessen Te
   assert.deepEqual(wartet(), ['mira']);
   await k.entferne(db, 'lio', g.id, 'ben');
   assert.deepEqual(wartet(), []);
+});
+
+test('selbst geschriebene Texte: keiner fehlt beim Abholen, keiner bleibt liegen', async () => {
+  const { db, opt, c, liegt, wartet } = await aufbau(), mittag = am('2026-12-02', '12:00');
+  // Sechs Texte und sechs Meldungen der App in einer halben Stunde: alle Texte kommen, von der App höchstens fünf
+  for (let i = 0; i < 6; i++) for (const autor of ['ben', null]) await db.prepare('INSERT INTO notifications(id, user_id, group_id, title, body, created_at, author) VALUES(?,?,?,?,?,?,?)').bind(`${autor}${i}`, 'mira', 'g', 't', autor ? 'Text' : 'App', mittag + i, autor).run();
+  const { all } = await abholen(db, 'mira', mittag + 6e4);
+  assert.deepEqual([all.filter(m => m.body === 'Text').length, all.filter(m => m.body === 'App').length], [6, 5]);
+  // Der stündliche Lauf räumt auch ohne neue Meldung auf
+  await morgens(db, { ...opt, jetzt: am('2026-12-03', '13:00') });
+  assert.deepEqual(liegt(), []);
+  // Verschwindet das Konto, während der Stups noch unterwegs ist, wird der Text weder abgelegt noch aufgehoben
+  for (const uhrzeit of ['12:00', '01:00']) {
+    const stapel = db.batch;
+    db.batch = async l => { db.batch = stapel; db.roh.prepare("DELETE FROM users WHERE id='ben'").run(); return stapel(l); };
+    await stupse(db, 'ben', c.id, { userId: 'mira', text: 'Noch schnell' }, { ...opt, jetzt: am('2026-12-04', uhrzeit) });
+    assert.deepEqual([liegt(), wartet()], [[], []]);
+    db.roh.prepare("INSERT INTO users(id, name, created_at) VALUES('ben','Ben',1)").run();
+    db.roh.prepare("INSERT INTO members(group_id, user_id, joined_at) SELECT id, 'ben', 1 FROM groups").run();
+    db.roh.prepare('DELETE FROM teases').run();
+  }
 });

@@ -115,9 +115,10 @@ export async function kuendige(db, userId, eingabe) {
   await db.prepare('DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?').bind(userId, String(eingabe?.endpoint ?? '')).run();
   return { on: false };
 }
-// Was das Gerät nach dem Wecken anzeigt: die Meldungen der letzten halben Stunde
+// Was das Gerät nach dem Wecken anzeigt: die Meldungen der letzten halben Stunde, höchstens fünf der App und jeden selbst geschriebenen Text
 export async function abholen(db, userId, jetzt = Date.now()) {
-  const { results } = await db.prepare('SELECT id, title, body FROM notifications WHERE user_id=? AND created_at>? ORDER BY created_at DESC LIMIT 5').bind(userId, jetzt - HOLBAR_MINUTEN * 6e4).all();
+  const { results } = await db.prepare(`SELECT id, title, body FROM notifications WHERE user_id=?1 AND created_at>?2 AND (author IS NOT NULL
+    OR id IN (SELECT id FROM notifications WHERE user_id=?1 AND created_at>?2 AND author IS NULL ORDER BY created_at DESC LIMIT 5)) ORDER BY created_at DESC`).bind(userId, jetzt - HOLBAR_MINUTEN * 6e4).all();
   return { all: results };
 }
 
@@ -130,17 +131,18 @@ async function wecke(endpoint, keys, absender, hole, jetzt) {
 }
 // Legt die Meldungen ab und weckt die Geräte der Empfänger. Ein Gerät, das es nicht mehr gibt, fliegt raus.
 // Mit zone gilt die Nachtruhe: dann wartet die Meldung bis 7 Uhr (siehe morgens).
+// Einen selbst geschriebenen Text legt sie nur ab, solange es das Konto noch gibt: Sonst bliebe er liegen, wenn es genau dazwischen gelöscht wird.
 // dazu sind Anweisungen, die im selben Schritt wie das Ablegen gelten müssen (ganz oder gar nicht).
 async function melde(db, alle, { hole = fetch, absender, jetzt = Date.now(), zone = null, dazu = [] }) {
   if (zone && ruht(zone, jetzt)) {
-    if (alle.length) await db.batch(alle.map(m => db.prepare('INSERT INTO held_notifications(id, user_id, group_id, challenge_id, art, title, body, created_at, author) VALUES(?,?,?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.challengeId, m.art, m.title, m.body, jetzt, m.author ?? null)));
+    if (alle.length) await db.batch(alle.map(m => db.prepare('INSERT INTO held_notifications(id, user_id, group_id, challenge_id, art, title, body, created_at, author) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE ?9 IS NULL OR EXISTS(SELECT 1 FROM users WHERE id=?9)').bind(zufall(), m.userId, m.groupId, m.challengeId, m.art, m.title, m.body, jetzt, m.author ?? null)));
     return 0;
   }
   const meldungen = alle;
   if (!meldungen.length) { if (dazu.length) await db.batch(dazu); return 0; }
   await db.batch([
     db.prepare('DELETE FROM notifications WHERE created_at<?').bind(jetzt - 864e5),
-    ...meldungen.map(m => db.prepare('INSERT INTO notifications(id, user_id, group_id, title, body, created_at, author) VALUES(?,?,?,?,?,?,?)').bind(zufall(), m.userId, m.groupId, m.title, m.body, jetzt, m.author ?? null)),
+    ...meldungen.map(m => db.prepare('INSERT INTO notifications(id, user_id, group_id, title, body, created_at, author) SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE ?7 IS NULL OR EXISTS(SELECT 1 FROM users WHERE id=?7)').bind(zufall(), m.userId, m.groupId, m.title, m.body, jetzt, m.author ?? null)),
     ...dazu,
   ]);
   const keys = await schluessel(db);
@@ -249,6 +251,8 @@ export async function morgens(db, opt = {}) {
     devices += await melde(db, meldungen, { ...opt, jetzt, dazu });
     sent += meldungen.length;
   }
+  // Zugestelltes nach einem Tag, auch wenn gerade nichts Neues kommt
+  await db.prepare('DELETE FROM notifications WHERE created_at<?').bind(jetzt - 864e5).run();
   // Meldungen einer Gruppe, die es nicht mehr gibt
   await db.prepare('DELETE FROM held_notifications WHERE created_at<?').bind(jetzt - 2 * 864e5).run();
   return { sent, devices };

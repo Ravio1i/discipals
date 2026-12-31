@@ -14,7 +14,8 @@ Der Text ist freiwillig und höchstens 120 Zeichen lang, ohne ihn kommt wie bish
 
 - Es bleibt bei einem Stups je Person, Challenge und Tag. Ein Chat entsteht so nicht.
 - An der Meldung steht, wer den Text geschrieben hat. Löscht die Person ihr Konto, geht er sofort mit.
-- Wartet ein eigener Text wegen der Nachtruhe, kommt er um 7 Uhr als eigene Meldung und nicht versteckt in „und 2 weitere Meldungen“.
+- Wer nach Mitternacht schreibt, dessen Text kommt um 7 Uhr als eigene Meldung und nicht versteckt in „und 2 weitere Meldungen“.
+- Zwischen 22 Uhr und Mitternacht Geschriebenes kommt wie jeder Stups nicht mehr an: Um 7 Uhr ist der Tag vorbei, um den es ging.
 - Wer keine Mitteilungen eingeschaltet hat, liest den Text nirgends.
 - Die App prüft nicht, was jemand schreibt. Wer nicht angestupst werden will, schaltet es im Profil ab.
 
