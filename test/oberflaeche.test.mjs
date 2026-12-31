@@ -237,8 +237,9 @@ test('Dialoge im Profil: späte Antworten öffnen nichts mehr und überschreiben
 test('am Handy sind alle Ringe kleiner, der Haken bleibt gut zu treffen', () => {
   const css = lies('app.css'), handy = css.slice(css.indexOf('@media (max-width:859px){'), css.indexOf('/* Bewegung nur, wenn sie erwünscht ist.'));
   const breite = regel => parseInt(handy.split(regel + '{width:')[1], 10);
-  for (const ring of ['.ring:not(.mini):not(.schau)', '.ring.pring:not(.mini):not(.schau)', '.tagesring']) assert.ok(breite(ring) <= 220, ring);
+  for (const ring of ['.ring:not(.mini):not(.schau)', '.ring.pring:not(.mini):not(.schau)']) assert.ok(breite(ring) <= 220, ring);
   assert.ok(breite('.abhak') >= 48, 'Haken');
+  assert.match(css, /\n\.tagesring\{width:64px/, 'der Tagesring steht klein neben der Überschrift');
 });
 
 test('die Einladung zeigt Gruppe, Leute, Challenge und die Regel, ein alter Link sagt es', () => {
@@ -251,7 +252,7 @@ test('die Einladung zeigt Gruppe, Leute, Challenge und die Regel, ein alter Link
   assert.match(bild, /el\('div', 'name', v\.name\)/);
   assert.match(bild, /v\.members === 1 \? '1 Person' : `\$\{v\.members\} Leute`/);
   assert.match(bild, /`„\$\{c\.title\}“, Tag \$\{c\.day\} von \$\{c\.days\}`/);
-  assert.match(bild, /'Jeden Tag ein Punkt, wer fehlt, hat ein Loch\.'/);
+  assert.match(bild, /'Jeden Tag ein Punkt, wer fehlt, hat eine Lücke\.'/);
   assert.match(bild, /r\.classList\.add\('mini'/, 'der Ring ist klein');
   assert.match(js, /v\?\.weg \? 'Dieser Einladungslink gilt nicht mehr\. Lass dir einen neuen schicken\.'/);
   assert.match(js, /if \(v\?\.weg\) \{ teile\.push\(kasten\); return void setze\(\.\.\.teile\); \}/, 'ohne Knopf zum Anmelden oder Beitreten');
@@ -520,4 +521,72 @@ test('Kommentar: Das Feld jeder Challenge ist unverwechselbar, Getipptes wandert
   assert.equal(merkmal(a.kinder[0]), merkmal(kommentar(c('a', 'neu')).kinder[0]));
   b.senden({ preventDefault() {} });
   assert.deepEqual(gesendet, [['b', 'von B']]);
+});
+
+// Issue 58: Heute zeigt pro Challenge ein Brett mit den letzten sieben Tagen aller Leute
+const brettTeile = () => {
+  const app = lies('app.js'), el = (tag, klasse = '', text = '') => ({ tag, klasse, textContent: text, kinder: [], attr: {}, style: { setProperty() {} }, append(...k) { this.kinder.push(...k); }, setAttribute(n, w) { this.attr[n] = w; } });
+  const code = app.slice(app.indexOf('function tagesstand('), app.indexOf('// Von Heute in die Gruppe')) + app.match(/^const tagArt = .*$/m)[0] + '\n' + app.match(/^const tagPlus = .*$/m)[0] + '\n' + app.slice(app.indexOf('const WOCHENTAG = '), app.indexOf('// Eine Challenge als Karte')) + app.match(/^const rang = .*$/m)[0];
+  return new Function('el', `${code}; return { tagesstand, brettTage, brettLeute, brett, rang };`)(el);
+};
+const leute = (...l) => l.map(([name, days, done, slip]) => ({ name, days, done: !!done, slip: !!slip, me: name === 'Test' }));
+test('Brett: sieben Tage bis zum gemeldeten Tag, erst ich, dann wer fehlt, mit den richtigen Wochentagen', () => {
+  const { brett, brettTage, brettLeute } = brettTeile();
+  // 1. November 2026 ist ein Sonntag, die Challenge begann am 20. Oktober: über Monatsende und Zeitumstellung (25. Oktober)
+  const c = { day: 13, days: 31, reportDay: '2026-11-01', members: leute(['Alma', '1111111111111', 1], ['Bo', '1111111101110', 0], ['Test', '----111111x10', 0]) };
+  assert.deepEqual(brettTage(c), [6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(brettLeute(c).map(p => p.name), ['Test', 'Bo', 'Alma']);
+  const [kopf, ich, bo, alma] = brett(c).kinder;
+  assert.deepEqual(kopf.kinder.slice(1).map(k => k.textContent), ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']);
+  assert.deepEqual(ich.kinder.slice(1).map(k => k.klasse), ['p an', 'p an', 'p an', 'p an', 'p riss', 'p an', 'p heute']);
+  assert.equal(bo.kinder[3].klasse, 'p aus', 'verpasst ist hohl'); assert.equal(alma.kinder[7].klasse, 'p heute an');
+  assert.equal(ich.attr['aria-label'], 'Du: Mo geschafft, Di geschafft, Mi geschafft, Do geschafft, Fr Ausnahme, Sa geschafft, So noch offen');
+  // Am dritten Tag gibt es davor nichts zu zeigen
+  assert.deepEqual(brettTage({ day: 3 }), [null, null, null, null, 0, 1, 2]);
+  // Etwas nachgetragen oder später dazugekommen
+  assert.equal(brett({ day: 2, reportDay: '2026-11-02', members: leute(['Test', '-0', 0]) }).kinder[1].kinder[6].klasse, 'p vor');
+});
+test('Brett: große Gruppen zeigen sechs Leute und sagen, wie viele fehlen', () => {
+  const { brett } = brettTeile(), viele = leute(...Array.from({ length: 9 }, (_, i) => [i === 8 ? 'Test' : 'P' + i, '1', 1]));
+  const b = brett({ day: 1, reportDay: '2026-11-01', members: viele });
+  assert.equal(b.kinder.length, 8); assert.equal(b.kinder[1].kinder[0].textContent, 'Du'); assert.equal(b.kinder.at(-1).textContent, 'und 3 weitere');
+});
+test('Heute sagt in einer Zeile, was offen ist, und stellt Offenes nach vorn', () => {
+  const { tagesstand, rang } = brettTeile(), c = (done, ...m) => ({ done, members: leute(...m) });
+  const offen = c(false, ['Test', '0', 0], ['Bo', '0', 0]), fertig = c(true, ['Test', '1', 1], ['Bo', '0', 0]), alle = c(true, ['Test', '1', 1], ['Bo', '1', 1]), wartet = { ...c(true, ['Test', '', 0]), waiting: true };
+  assert.equal(tagesstand([offen, offen, alle]), 'Noch 2 offen');
+  assert.equal(tagesstand([fertig, alle, wartet]), 'Du bist fertig');
+  assert.equal(tagesstand([alle, wartet]), 'Alle sind fertig');
+  assert.equal(tagesstand([c(true, ['Test', '1', 1])]), 'Du bist fertig', 'allein gibt es kein alle');
+  assert.equal(tagesstand([wartet]), 'Heute ist nichts offen');
+  const anti = { ...offen, kind: 'anti' };
+  assert.deepEqual([wartet, fertig, offen, anti].sort((a, b) => rang(a) - rang(b)), [anti, offen, fertig, wartet]);
+});
+test('Bretter lassen sich einklappen: gemerkt je Challenge, auch ohne Speicher, und der Stand bleibt sichtbar', () => {
+  const app = lies('app.js'), code = app.slice(app.indexOf("const BRETT_ZU = "), app.indexOf('// Eine Challenge als Karte'));
+  const lauf = localStorage => new Function('localStorage', 'knopf', 'zeige', 'brett', `${code}; return brettTeil;`)(localStorage,
+    (klasse, text, bild, tun) => ({ textContent: text, tun, attr: {}, setAttribute(n, w) { this.attr[n] = w; } }), () => {}, () => 'BRETT');
+  const c = id => ({ id, title: 'Lesen', members: leute(['Test', '1', 1], ['Bo', '0', 0]) }), wert = {}, speicher = { getItem: k => wert[k] ?? null, setItem: (k, w) => { wert[k] = w; } };
+  const teil = lauf(speicher), [b, brett] = teil(c('a'));
+  assert.equal(brett, 'BRETT', 'von Anfang an offen'); assert.equal(b.textContent, '1 von 2 fertig'); assert.equal(b.attr['aria-expanded'], 'true');
+  b.tun();
+  assert.equal(teil(c('a')).length, 1); assert.equal(teil(c('a'))[0].textContent, '1 von 2 fertig'); assert.equal(teil(c('a'))[0].attr['aria-expanded'], 'false');
+  assert.equal(teil(c('b')).length, 2, 'die anderen bleiben offen');
+  assert.equal(lauf(speicher)(c('a')).length, 1, 'gilt auch nach dem Neuladen');
+  teil(c('a'))[0].tun(); assert.equal(teil(c('a')).length, 2); assert.equal(lauf(speicher)(c('a')).length, 2);
+  assert.equal(lauf({ getItem: () => '{kaputt' })(c('a')).length, 2);
+  const gesperrt = lauf({ getItem() { throw new Error(); }, setItem() { throw new Error(); } }); gesperrt(c('a'))[0].tun(); assert.equal(gesperrt(c('a')).length, 1);
+});
+test('Karte auf Heute: haben alle gemeldet, bekommt sie ihre Farbe, auch mit eigener Ausnahme', () => {
+  const app = lies('app.js'), ausdruck = app.match(/li = el\('li', (`czeile .*)\);$/m)[1], alleFertig = app.match(/^const alleFertig = .*$/m)[0];
+  const klasse = c => new Function('c', 'ich', 'farbe', `${alleFertig}; return ${ausdruck};`)(c, c.members.find(p => p.me), () => 'f0');
+  const c = (...m) => ({ done: true, members: leute(...m) });
+  assert.equal(klasse(c(['Test', 'x', 1, 1], ['Bo', '1', 1])), 'czeile f0 riss alle');
+  assert.equal(klasse(c(['Test', 'x', 1, 1], ['Bo', '0', 0])), 'czeile f0 riss');
+  assert.equal(klasse(c(['Test', '1', 1], ['Bo', '1', 1])), 'czeile f0 alle');
+  assert.equal(klasse({ ...c(['Test', '1', 1], ['Bo', '1', 1]), waiting: true }), 'czeile f0 wartet');
+});
+test('kein Text der App spricht mehr von Löchern', () => {
+  const texte = lies('app.js').split('\n').map(z => z.replace(/^\s*\/\/.*$/, '')).join('\n');
+  assert.doesNotMatch(texte, /\bL(?:och|öcher)\b/);
 });
