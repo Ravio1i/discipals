@@ -692,3 +692,8 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .gpille .klein{background:transparent;padding-right:6px}
 .gpille .rund.flach.stift{width:38px;height:38px;background:transparent;color:var(--auf);border-radius:0 19px 19px 0;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--auf) 22%,transparent)}
 .gpille .rund.flach.stift[aria-pressed=true]{background:color-mix(in srgb,var(--auf) 16%,transparent);color:var(--auf)}
+/* Smileys beim Anstupsen: zwei Reihen zu sieben, jeder gut zu treffen */
+.smileys{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.smiley{height:44px;padding:0;border:0;border-radius:14px;background:transparent;font-size:24px;line-height:1}
+.smiley:hover{background:var(--bg)}
+.smiley:active{transform:scale(.9)}

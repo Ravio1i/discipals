@@ -5,6 +5,8 @@ import worker from '../src/worker.js';
 import { hash, SITZUNG_TAGE } from '../src/anmeldung.js';
 import { FRISCH_MINUTEN } from '../src/wege.js';
 import * as k from '../src/kern.js';
+import { stupse } from '../src/push.js';
+import { plus } from '../src/tage.js';
 import { neueDb, person } from './d1.mjs';
 
 const ORT = 'https://dev.discipals.app';
@@ -101,4 +103,20 @@ test('Konto löschen trifft nur das Konto, das die App gezeigt hat', async () =>
   assert.equal(zahl('users'), 3);
   assert.equal((await loesche('lio')).status, 200);
   assert.equal(zahl('users'), 2);
+});
+
+test('ein selbst geschriebener Stups geht mit dem Konto, auch wenn er noch bei jemand anderem liegt', async () => {
+  const { db, ruf } = await aufbau();
+  const g = await k.neueGruppe(db, 'lio', { name: 'Die Jungs' });
+  for (const w of ['mira', 'ben']) await k.beitreten(db, w, { code: g.inviteCode });
+  const c = await k.starteChallenge(db, 'lio', g.id, { template: 'liegestuetze', startAmount: 10, step: 0, startDay: plus(heute(), -1), days: 10 });
+  const am = stunde => Date.parse(`${heute()}T${stunde}:00:00Z`), opt = { hole: async () => new Response(null, { status: 201 }), absender: ORT };
+  // Einer liegt schon bereit (mittags), einer wartet wegen der Nachtruhe
+  await stupse(db, 'lio', c.id, { userId: 'ben', text: 'Von Lio' }, { ...opt, jetzt: am('12') });
+  await stupse(db, 'mira', c.id, { userId: 'ben', text: 'Von Mira' }, { ...opt, jetzt: am('12') });
+  await stupse(db, 'lio', c.id, { userId: 'mira', text: 'Nachts von Lio' }, { ...opt, jetzt: am('02') });
+  const alle = () => ['notifications', 'held_notifications'].flatMap(t => db.roh.prepare(`SELECT body FROM ${t}`).all().map(z => z.body.match(/: (.*) \(/)[1])).sort();
+  assert.deepEqual(alle(), ['Nachts von Lio', 'Von Lio', 'Von Mira']);
+  assert.equal((await ruf('lio', 'DELETE', '/api/me')).status, 200);
+  assert.deepEqual(alle(), ['Von Mira']);
 });

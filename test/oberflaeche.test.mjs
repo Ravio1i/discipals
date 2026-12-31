@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { MAX_STUPS } from '../src/push.js';
 
 const lies = name => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8');
 
@@ -297,7 +298,7 @@ test('Der Entwurf einer neuen Challenge übersteht das Schließen, bis er angele
 test('Jeder Dialog hat einen Namen, der Fenstertitel nennt die Seite, der Fokus geht nach dem Wechsel auf die Seite', () => {
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const auf = app.match(/.*d\.showModal\(\);/g);
-  assert.equal(auf.length, 7);
+  assert.equal(auf.length, 8);
   for (const z of auf) assert.ok(/benenne\(d\); d\.showModal\(\)/.test(z) || /document\.body\.append\(d\); d\.showModal\(\);/.test(z) && app.includes("h.id = 'blatt-titel'; d.setAttribute('aria-labelledby', h.id);"), z);
   assert.match(app, /d\.replaceChildren\(\.\.\.teile\);\n    benenne\(d\);/);
   const titel = new Function('name', 'return ' + app.match(/const seitenTitel = name => (.*);/)[1]);
@@ -474,6 +475,23 @@ test('Antwortet nicht unser Server, steht die Nummer des Fehlers dabei', async (
   const js = lies('app.js'), ruf = antwort => new Function('fetch', `${js.slice(js.indexOf('async function ruf('), js.indexOf('// Der letzte Stand bleibt als Kopie'))} return ruf;`)(async () => antwort);
   await assert.rejects(ruf(new Response('<html>', { status: 502 }))('POST', '/x', {}), e => e.message === 'Das hat nicht geklappt (Fehler 502).' && e.status === 502);
   await assert.rejects(ruf(Response.json({ error: { code: 'c', message: 'Unser Satz.' } }, { status: 409 }))('POST', '/x', {}), e => e.message === 'Unser Satz.' && e.code === 'c');
+});
+
+test('Anstupsen: Bausteine und Smileys landen sauber im Text und passen immer hinein', () => {
+  const js = lies('app.js'), teil = js.slice(js.indexOf('const BAUSTEINE ='), js.indexOf('// Anstupsen: Wer selbst'));
+  const { setzeEin, nimmRaus, BAUSTEINE, BAUSTEINE_ANTI, SMILEYS, STUPS_MAX } = new Function(teil + 'return { setzeEin, nimmRaus, BAUSTEINE, BAUSTEINE_ANTI, SMILEYS, STUPS_MAX };')();
+  assert.equal(STUPS_MAX, MAX_STUPS, 'App und Server haben dieselbe Grenze');
+  assert.deepEqual(setzeEin('', 0, 0, '💪'), { text: '💪', stelle: 2 });
+  assert.equal(setzeEin('Wo bleibst du?', 14, 14, '👀').text, 'Wo bleibst du? 👀');
+  assert.equal(setzeEin('Hallo 👀', 8, 8, '💪').text, 'Hallo 👀💪');
+  assert.equal(setzeEin('Hallo du', 5, 5, '💪').text, 'Hallo 💪 du');
+  assert.equal(setzeEin('Hallo du', 6, 8, 'Test').text, 'Hallo Test');
+  assert.deepEqual(setzeEin('x'.repeat(119), 119, 119, '💪'), { text: 'x'.repeat(119), stelle: 119 }, 'was nicht passt, wird nicht halb eingefügt');
+  assert.equal(nimmRaus('Na? Wo bleibst du? 💪', 'Wo bleibst du?'), 'Na? 💪');
+  for (const t of [...BAUSTEINE, ...BAUSTEINE_ANTI]) { assert.ok(t.length <= STUPS_MAX); assert.doesNotMatch(t, /[—–]/); }
+  assert.equal(new Set(SMILEYS).size, 14);
+  // Ein abgelehnter Stups gilt nicht als angekommen, sonst glaubt man, der Text sei da
+  assert.doesNotMatch(js, /x\.status !== 429/);
 });
 
 test('Gruppe: Alle Challenges eines Zeitraums stehen untereinander, ohne Umschalten', () => {
