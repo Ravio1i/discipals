@@ -107,7 +107,7 @@ test('Mitteilungen: drei Schalter im Profil, ein Hinweis auf Heute, ein Tipp fü
   assert.match(js, /e\.data\?\.geh !== 'heute'\) return; e\.ports\[0\]\?\.postMessage\('da'\)/);
 });
 
-// Luka: Die App soll immer wieder sagen, dass keine Erinnerungen an sind
+// Wer keine Erinnerungen an hat, soll es immer wieder hören
 test('ohne Erinnerungen kommt der Hinweis auf Heute jeden Tag wieder, bis eine ankommt', () => {
   const js = lies('app.js'), fehlt = new Function(js.slice(js.indexOf('function erinnerungFehlt('), js.indexOf('const PUSH_TEXT')) + 'return erinnerungFehlt;')();
   const nie = { devices: 0, evening: true }, an = { devices: 1, evening: true };

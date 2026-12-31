@@ -1381,20 +1381,22 @@ function zeitenWahl(anfang, sag) {
   const male = () => {
     const oft = el('div', 'chips gleich'), wann = el('div', 'wann');
     oft.setAttribute('role', 'group'); oft.setAttribute('aria-label', 'Wie oft am Tag');
-    for (const n of [1, 2, 3]) { const b = knopf('chip', `${n}-mal`, null, () => stelleUm(zeitenAuf(zeiten, n), n)); b.dataset.n = n; b.setAttribute('aria-pressed', String(zeiten.length === n)); oft.append(b); }
+    for (const n of [1, 2, 3]) { const b = knopf('chip', `${n}-mal`, null, () => stelleUm(zeitenAuf(zeiten, n), () => `[data-n="${n}"]`)); b.dataset.n = n; b.setAttribute('aria-pressed', String(zeiten.length === n)); oft.append(b); }
     zeiten.forEach((h, i) => {
-      const s = el('select'); s.setAttribute('aria-label', zeiten.length > 1 ? `${i + 1}. Uhrzeit` : 'Uhrzeit');
+      const s = el('select'); s.dataset.h = h; s.setAttribute('aria-label', zeiten.length > 1 ? `${i + 1}. Uhrzeit` : 'Uhrzeit');
       for (const x of ZEITEN) { const o = el('option', '', `${x} Uhr`); o.value = x; o.selected = x === h; o.disabled = x !== h && zeiten.includes(x); s.append(o); }
-      s.addEventListener('change', () => stelleUm(zeiten.map((alt, j) => j === i ? +s.value : alt).sort((a, b) => a - b)));
+      s.addEventListener('change', () => stelleUm(zeiten.map((alt, j) => j === i ? +s.value : alt).sort((a, b) => a - b), gut => `[data-h="${gut ? s.value : h}"]`));
       wann.append(s);
     });
     z.replaceChildren(oft, wann);
   };
   // Erst wenn der Server die Zeiten hat, stehen sie auch hier. Sonst springt die Wahl zurück.
-  const stelleUm = async (neu, n) => {
+  // Danach sind die Knöpfe neu gebaut: fokus nennt den, auf dem man gerade war.
+  const stelleUm = async (neu, fokus) => {
+    let gut = false;
     z.querySelectorAll('button,select').forEach(x => { x.disabled = true; });
-    try { zeiten = (await ruf('PUT', '/api/push/settings', { hours: neu })).hours; merkeLage({ hours: zeiten }); sag({ message: '' }); } catch (x) { sag(x); }
-    male(); if (n) z.querySelector(`[data-n="${n}"]`).focus();
+    try { zeiten = (await ruf('PUT', '/api/push/settings', { hours: neu })).hours; merkeLage({ hours: zeiten }); gut = true; sag({ message: '' }); } catch (x) { sag(x); }
+    male(); z.querySelector(fokus(gut)).focus();
   };
   male();
   return z;
