@@ -1,4 +1,4 @@
-// Web Push und Anstupsen. Hakt jemand ab, bekommen alle, die heute noch fehlen, einen frechen Spruch.
+// Web Push und Anstupsen. Hakt jemand ab, erfährt es die ganze Gruppe: Wer heute noch fehlt, bekommt einen frechen Spruch, wer schon fertig ist, einen netten.
 // Der Push hat keinen Inhalt: Namen und Texte laufen nie über den Push-Dienst, das Gerät holt sie sich selbst ab.
 import { Fehler, zufall } from './kern.js';
 import { heute, plus, tagNr, ziel, meldeTag, nenne } from './tage.js';
@@ -20,36 +20,66 @@ export const SPRUECHE = [
   'Kurze Durchsage: {wer} hat {was} geschafft. Du noch nicht.',
   '{wer} fragt, ob du heute noch vorhast, {was} zu machen.',
 ];
+// Für alle, die selbst schon geantwortet haben. Bei „Etwas lassen“ kann das auch eine Ausnahme sein, deshalb kein Vergleich („auch“).
+export const FERTIG = [
+  '{wer} ist jetzt durch mit {was}. Applaus, bitte.',
+  '{wer} hat abgeliefert: {was}.',
+  '{was}: {wer} hat es hinter sich.',
+  '{wer} hat {was} geschafft. Die Gruppe füllt sich.',
+];
 export const STUPSER = [
   '{wer} stupst dich an: {was} wartet.',
   '{wer} will wissen, wo du bleibst. {was}, heute noch?',
   '{wer} hat nachgezählt: bei {was} fehlst nur noch du. Fast.',
   '{wer} sagt: Ausreden zählen nicht. {was}!',
 ];
-// Am Abend an alle, die noch fehlen. {was} ist das, was heute noch offen ist.
+// Die eigene Erinnerung vor dem Abend. {was} ist das, was heute noch offen ist.
+export const TAGSUEBER = [
+  'Heute noch offen: {was}.',
+  'Kurz erinnert: {was}.',
+  'Noch ist Zeit für {was}. Später wird die Ausrede nur besser.',
+  '{was} wartet. Danach hast du Ruhe vor mir.',
+];
+// Dieselbe Erinnerung am Abend
 export const ABEND = [
   'Der Tag ist fast rum. Dir fehlt noch: {was}.',
   'Noch bis Mitternacht: {was}. Die anderen schauen schon.',
   'Letzte Runde für heute: {was}.',
   'Kurz vor knapp: {was}. Deine Serie wackelt.',
 ];
-export const ABEND_STUNDE = 20;
+export const ABEND_AB = 18;
 // Nachtruhe: von 22 bis 7 Uhr (Zeit der Gruppe) geht nichts raus
 export const RUHE_AB = 22, RUHE_BIS = 7;
 const stundeIn = (zone, jetzt) => +new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(jetzt));
 const ruht = (zone, jetzt) => { const h = stundeIn(zone, jetzt); return h >= RUHE_AB || h < RUHE_BIS; };
+// Zu welchen Stunden sich jemand erinnern lassen kann: außerhalb der Nachtruhe, höchstens dreimal am Tag
+export const MAX_ZEITEN = 3;
+const stunden = text => String(text || '').split(',').filter(Boolean).map(Number);
+function pruefeStunden(liste) {
+  const gut = Array.isArray(liste) && liste.length >= 1 && liste.length <= MAX_ZEITEN && new Set(liste).size === liste.length
+    && liste.every(h => Number.isInteger(h) && h >= RUHE_BIS && h < RUHE_AB);
+  if (!gut) throw new Fehler(422, 'field_invalid', 'Die Uhrzeiten passen nicht.');
+  return [...liste].sort((a, b) => a - b).join(',');
+}
 // Die drei Schalter im Profil
 const SCHALTER = { checkin: 'push_checkin', tease: 'push_tease', evening: 'push_evening' };
 export async function schalter(db, userId) {
-  const z = await db.prepare('SELECT push_checkin, push_tease, push_evening FROM users WHERE id=?').bind(userId).first();
-  return { checkin: !!z?.push_checkin, tease: !!z?.push_tease, evening: !!z?.push_evening };
+  const z = await db.prepare('SELECT push_checkin, push_tease, push_evening, reminder_hours FROM users WHERE id=?').bind(userId).first();
+  return { checkin: !!z?.push_checkin, tease: !!z?.push_tease, evening: !!z?.push_evening, hours: stunden(z?.reminder_hours) };
+}
+// Für den Hinweis in der App: Kommt bei dieser Person überhaupt eine Erinnerung an? Es zählt jedes Gerät, nicht nur dieses.
+export async function lage(db, userId) {
+  const z = await db.prepare('SELECT push_evening, reminder_hours, (SELECT COUNT(*) FROM push_subscriptions WHERE user_id=users.id) AS geraete FROM users WHERE id=?').bind(userId).first();
+  return { devices: z?.geraete ?? 0, evening: !!z?.push_evening, hours: stunden(z?.reminder_hours) };
 }
 export async function stelle(db, userId, eingabe) {
+  const zeiten = eingabe?.hours === undefined ? null : pruefeStunden(eingabe.hours);
   for (const [name, spalte] of Object.entries(SCHALTER)) {
     if (eingabe?.[name] === undefined) continue;
     if (typeof eingabe[name] !== 'boolean') throw new Fehler(422, 'field_invalid', 'Der Schalter passt nicht.');
     await db.prepare(`UPDATE users SET ${spalte}=? WHERE id=?`).bind(eingabe[name] ? 1 : 0, userId).run();
   }
+  if (zeiten) await db.prepare('UPDATE users SET reminder_hours=? WHERE id=?').bind(zeiten, userId).run();
   return schalter(db, userId);
 }
 const fuelle = (liste, wer, was, wuerfel) => liste[Math.floor(wuerfel() * liste.length) % liste.length].replace('{wer}', wer).replace('{was}', was);
@@ -127,14 +157,14 @@ async function melde(db, alle, { hole = fetch, absender, jetzt = Date.now(), zon
   return n;
 }
 
-// Nach dem ersten Abhaken des Tages: alle in der Gruppe, die heute noch fehlen, bekommen einen Spruch
+// Nach dem ersten Abhaken des Tages: Alle anderen in der Gruppe erfahren es, auch wer selbst schon fertig ist
 export async function nachAbhaken(db, userId, challengeId, opt = {}) {
   const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random;
   const c = await db.prepare('SELECT c.*, g.timezone, g.name AS gruppe FROM challenges c JOIN groups g ON g.id=c.group_id WHERE c.id=?').bind(challengeId).first();
   if (!c || !c.teasing) return 0;
   const tag = meldeTag(c, heute(c.timezone, new Date(jetzt))), wer = await db.prepare('SELECT name FROM users WHERE id=?').bind(userId).first('name');
-  const { results } = await db.prepare('SELECT m.user_id FROM members m JOIN users u ON u.id=m.user_id AND u.push_checkin=1 WHERE m.group_id=? AND m.user_id<>? AND NOT EXISTS (SELECT 1 FROM checkins k WHERE k.challenge_id=? AND k.user_id=m.user_id AND k.day=?)').bind(c.group_id, userId, challengeId, tag).all();
-  return melde(db, results.map(z => ({ userId: z.user_id, groupId: c.group_id, challengeId, art: 'checkin', title: c.gruppe, body: fuelle(SPRUECHE, wer, wasText(lies(c), tag), wuerfel) })), { ...opt, jetzt, zone: c.timezone });
+  const { results } = await db.prepare('SELECT m.user_id, EXISTS (SELECT 1 FROM checkins k WHERE k.challenge_id=?1 AND k.user_id=m.user_id AND k.day=?2) AS fertig FROM members m JOIN users u ON u.id=m.user_id AND u.push_checkin=1 WHERE m.group_id=?3 AND m.user_id<>?4').bind(challengeId, tag, c.group_id, userId).all();
+  return melde(db, results.map(z => ({ userId: z.user_id, groupId: c.group_id, challengeId, art: z.fertig ? 'fertig' : 'checkin', title: c.gruppe, body: fuelle(z.fertig ? FERTIG : SPRUECHE, wer, wasText(lies(c), tag), wuerfel) })), { ...opt, jetzt, zone: c.timezone });
 }
 
 // Jemanden anstupsen, der heute noch fehlt. Einmal pro Person, Challenge und Tag.
@@ -155,24 +185,30 @@ export async function stupse(db, userId, challengeId, eingabe, opt = {}) {
   return { teased: true, text: body, devices: will ? await melde(db, [{ userId: ziel_, groupId: c.group_id, challengeId, art: 'tease', title: c.gruppe, body }], { ...opt, jetzt, zone: c.timezone }) : 0 };
 }
 
-// Läuft stündlich. In jeder Gruppe, in der es gerade 20 Uhr ist, bekommen alle, denen heute noch etwas fehlt, eine Erinnerung:
-// eine pro Person und Gruppe, einmal am Tag, nur für Challenges mit Anstupsen.
-export async function abend(db, opt = {}) {
+// Läuft stündlich. Wer sich für diese Stunde (Zeit der Gruppe) eine Erinnerung gestellt hat und wem heute noch etwas fehlt,
+// bekommt sie: eine pro Person, Gruppe und gewählter Stunde, nur für Challenges mit Anstupsen.
+export async function erinnere(db, opt = {}) {
   const jetzt = opt.jetzt ?? Date.now(), wuerfel = opt.wuerfel ?? Math.random, meldungen = [];
-  const gruppen = (await db.prepare('SELECT id, name, timezone FROM groups').all()).results;
-  for (const g of gruppen) {
-    if (stundeIn(g.timezone, jetzt) !== ABEND_STUNDE) continue;
+  const alle = (await db.prepare('SELECT g.id, g.name, g.timezone, m.user_id, u.reminder_hours FROM groups g JOIN members m ON m.group_id=g.id JOIN users u ON u.id=m.user_id AND u.push_evening=1').all()).results;
+  const gruppen = new Map();
+  for (const z of alle) {
+    const stunde = stundeIn(z.timezone, jetzt);
+    if (!stunden(z.reminder_hours).includes(stunde)) continue;
+    if (!gruppen.has(z.id)) gruppen.set(z.id, { id: z.id, name: z.name, timezone: z.timezone, stunde, leute: [] });
+    gruppen.get(z.id).leute.push(z.user_id);
+  }
+  for (const g of gruppen.values()) {
     const tag = heute(g.timezone, new Date(jetzt));
     const cs = (await db.prepare('SELECT * FROM challenges WHERE group_id=? AND teasing=1 AND start_day<=? ORDER BY start_day, created_at').bind(g.id, tag).all()).results.filter(c => tagNr(lies(c), meldeTag(c, tag)) !== null);
     if (!cs.length) continue;
-    if ((await db.prepare('INSERT OR IGNORE INTO evening_reminders VALUES(?,?)').bind(g.id, tag).run()).meta.changes !== 1) continue;
-    const leute = (await db.prepare('SELECT m.user_id FROM members m JOIN users u ON u.id=m.user_id AND u.push_evening=1 WHERE m.group_id=?').bind(g.id).all()).results;
+    // Je Gruppe und Stunde läuft das nur einmal. In der Spalte day steht deshalb Tag und Stunde.
+    if ((await db.prepare('INSERT OR IGNORE INTO evening_reminders VALUES(?,?)').bind(g.id, `${tag} ${String(g.stunde).padStart(2, '0')}`).run()).meta.changes !== 1) continue;
     const da = new Set((await db.prepare('SELECT challenge_id, user_id, day FROM checkins WHERE group_id=? AND day>=?').bind(g.id, plus(tag, -1)).all()).results.map(e => e.challenge_id + '|' + e.user_id + '|' + e.day));
-    for (const { user_id } of leute) {
+    for (const user_id of g.leute) {
       const offen = cs.filter(c => !da.has(c.id + '|' + user_id + '|' + meldeTag(c, tag))).map(c => wasText(lies(c), tag));
       if (!offen.length) continue;
       const was = offen.length === 1 ? offen[0] : offen.slice(0, -1).join(', ') + ' und ' + offen.at(-1);
-      meldungen.push({ userId: user_id, groupId: g.id, title: g.name, body: fuelle(ABEND, '', was, wuerfel) });
+      meldungen.push({ userId: user_id, groupId: g.id, title: g.name, body: fuelle(g.stunde >= ABEND_AB ? ABEND : TAGSUEBER, '', was, wuerfel) });
     }
   }
   await db.prepare('DELETE FROM evening_reminders WHERE day<?').bind(heute('UTC', new Date(jetzt - 7 * 864e5))).run();
@@ -180,7 +216,7 @@ export async function abend(db, opt = {}) {
 }
 
 // Läuft stündlich. Ist die Nachtruhe einer Gruppe vorbei, geht alles, was gewartet hat, als eine Meldung je Person raus.
-// Was den Tag davor betraf oder sich erledigt hat (inzwischen abgehakt), fällt weg. Ebenso, was jemand inzwischen
+// Was den Tag davor betraf oder sich erledigt hat (ein „Wo bist du?“ an jemanden, der inzwischen abgehakt hat), fällt weg. Ebenso, was jemand inzwischen
 // im Profil ausgeschaltet hat, und alles für Leute, die nicht mehr in der Gruppe sind.
 export async function morgens(db, opt = {}) {
   const jetzt = opt.jetzt ?? Date.now();
@@ -189,7 +225,7 @@ export async function morgens(db, opt = {}) {
   for (const g of gruppen) {
     if (ruht(g.timezone, jetzt)) continue;
     const tag = heute(g.timezone, new Date(jetzt)), meldungen = [];
-    const { results } = await db.prepare(`SELECT h.id, h.user_id, h.body, h.created_at, c.id AS cid, c.kind, c.teasing, m.user_id AS dabei,
+    const { results } = await db.prepare(`SELECT h.id, h.user_id, h.body, h.created_at, c.id AS cid, c.kind, c.teasing, h.art, m.user_id AS dabei,
       CASE h.art WHEN 'tease' THEN u.push_tease ELSE u.push_checkin END AS will
       FROM held_notifications h LEFT JOIN challenges c ON c.id=h.challenge_id
       LEFT JOIN members m ON m.group_id=h.group_id AND m.user_id=h.user_id LEFT JOIN users u ON u.id=h.user_id
@@ -197,7 +233,7 @@ export async function morgens(db, opt = {}) {
     const je = new Map();
     for (const h of results) {
       if (!h.cid || !h.teasing || !h.dabei || !h.will || heute(g.timezone, new Date(h.created_at)) !== tag) continue;
-      if (await db.prepare('SELECT 1 AS da FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(h.cid, h.user_id, meldeTag(h, tag)).first('da')) continue;
+      if (h.art !== 'fertig' && await db.prepare('SELECT 1 AS da FROM checkins WHERE challenge_id=? AND user_id=? AND day=?').bind(h.cid, h.user_id, meldeTag(h, tag)).first('da')) continue;
       je.set(h.user_id, [...(je.get(h.user_id) || []), h.body]);
     }
     for (const [userId, texte] of je) {

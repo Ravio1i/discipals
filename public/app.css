@@ -212,6 +212,9 @@ button.pmehr{text-decoration:underline;text-decoration-color:var(--linie);text-u
 .reihe .wort{color:var(--leise)}
 .reihe .hin:empty{display:none}
 .reihe .hin{color:var(--ink);margin-top:4px}
+.zeitwahl{padding:2px 0 10px}
+.zeitwahl .wann{display:flex;gap:6px}
+.zeitwahl select{flex:1 1 0;min-width:0;height:44px;border:0;border-radius:22px;background:var(--bg);color:var(--ink);font:400 16px Sora,system-ui,sans-serif;padding:0 12px}
 .pushfrage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 20px;margin:10px 0 0;text-align:center}
 .pushfrage p{flex:1 1 100%;margin:0;color:var(--leise)}
 .pushfrage .link{min-height:44px}

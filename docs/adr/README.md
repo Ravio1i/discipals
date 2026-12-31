@@ -20,3 +20,4 @@ Short, one page per decision. The ADRs themselves are in German. New ADR: copy `
 | [0014](0014-coderabbit-prueft-pull-requests.md) | CodeRabbit comments on pull requests but decides nothing | Accepted |  |
 | [0015](0015-konto-loeschen.md) | Deleting an account removes all of the person's entries and photos | Proposed | [#11](https://github.com/trashures/discipals/issues/11) |
 | [0016](0016-vorschau-der-einladung.md) | The invitation link shows the group before sign-in, but no person | Proposed | [#54](https://github.com/trashures/discipals/issues/54) |
+| [0017](0017-eigene-erinnerungszeiten.md) | Everyone sets their own reminder times, and the whole group hears about a check-in | Proposed |  |

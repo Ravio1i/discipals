@@ -118,7 +118,7 @@ let frisch = null;
 const letzter = (p, z) => { if (p.days) p.days = p.days.slice(0, -1) + z; };
 // Was gerade zu sehen ist, kann aus einem älteren Stand stammen. Geändert wird deshalb immer die Challenge im aktuellen Stand.
 const aktuell = c => stand.challenges.find(x => x.id === c.id) || c;
-// hakt zählt die Anfragen, die noch laufen: Solange ist das Abhaken nur vorab zu sehen und nicht bestätigt (siehe pushFrage)
+// hakt zählt die Anfragen, die noch laufen: Solange ist das Abhaken nur vorab zu sehen und nicht bestätigt (siehe installKarte)
 let hakt = 0;
 // Die Serie über alles wächst vorab nur im klaren Fall: der erste Haken für heute. Alles andere zeigt der Server gleich danach
 const erstesHeute = c => { const t = stand.groups.find(g => g.id === c.group.id)?.today; return !!t && c.reportDay === t && !stand.challenges.some(x => x.id !== c.id && x.reportDay === t && x.members.some(p => p.me && p.done && !p.slip)); };
@@ -131,7 +131,6 @@ const hakeAb = async (alt, note) => {
     ich.done = true; ich.slip = false; if (note != null) ich.note = note; c.done = true; letzter(ich, '1');
   });
   // Bleibt die Seite stehen, weil der Server den vorab gezeigten Stand bestätigt, fehlt das Angebot noch
-  if (!hakt && !meldung && !document.querySelector('.pushfrage') && pushFrage(stand.challenges).length) zeige();
   if (!hakt && !meldung && !document.querySelector('.pushfrage') && installKarte(stand.challenges).length) zeige();
 };
 // Verkleinert das Bild auf dem Gerät (längste Seite 1280 px) und macht ein JPEG daraus. Dabei fallen auch Ort und Kameradaten weg.
@@ -823,7 +822,7 @@ function heute() {
       kasten.append(knopf('haken', 'Beitreten', 'haken', () => tu(async () => { if (eigen) await merkeName(eigen.value); await ruf('POST', '/api/join', { code: beitritt }); history.replaceState(null, '', '/#heute'); })));
     }
     teile.push(kasten);
-  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...gross(cs[0]), ...pushFrage(cs), ...installKarte(cs), merke); }
+  } else if (cs.length === 1) { const merke = el('div', 'merkliste'); merke.append(...hinweise); teile.push(gruss(), ...pushFrage(cs), ...gross(cs[0]), ...installKarte(cs), merke); }
   else if (cs.length) teile.push(gruss(false), ...meinTag(cs, hinweise));
   else {
     teile.push(gruss());
@@ -1362,11 +1361,44 @@ function blatt(titel, inhalt, zu = 'Fertig') {
 }
 // Ein Dialog, der erst laden muss, geht nur noch auf, wenn das Profil derselben Person offen ist
 const nochHier = () => { const wer = ich?.id; return () => location.hash === '#profil' && ich?.id === wer; };
-// Erinnerungen: oben dieses Gerät, darunter drei Schalter für das Konto (was überhaupt gemeldet wird)
-const PUSH_ARTEN = [['checkin', 'Wenn jemand abhakt und du noch fehlst'], ['tease', 'Wenn dich jemand anstupst'], ['evening', 'Abends um 20 Uhr, wenn noch etwas offen ist']];
+// Erinnerungen: oben dieses Gerät, darunter drei Schalter und die Uhrzeiten für das Konto (was überhaupt gemeldet wird und wann)
+const PUSH_ARTEN = [['checkin', 'Wenn jemand abhakt'], ['tease', 'Wenn dich jemand anstupst'], ['evening', 'Wenn bei dir noch etwas offen ist']];
 const pushIstAn = async () => kannPush() && Notification.permission === 'granted' && !!await pushAbo().catch(() => null);
 // Ob dieses Gerät meldet, weiß nur der Browser. Die Seite wartet nicht darauf, das Wort kommt nach.
 const zeigePush = async () => { const wort = (await pushIstAn()) ? 'An' : 'Aus', an = seite.querySelector('.push-an'); if (an) an.textContent = wort; };
+// Wie oft und wann die eigene Erinnerung kommt: ein bis drei Uhrzeiten, volle Stunden außerhalb der Nachtruhe
+const ZEITEN = Array.from({ length: 15 }, (_, i) => i + 7), ZEIT_VORSCHLAG = [20, 12, 8, 17];
+// Mehr Zeiten: die nächste freie aus dem Vorschlag dazu. Weniger: die späteste bleibt am längsten.
+const zeitenAuf = (alt, n) => {
+  const neu = [...alt].sort((a, b) => a - b).slice(-n);
+  for (const h of ZEIT_VORSCHLAG) if (neu.length < n && !neu.includes(h)) neu.push(h);
+  return neu.sort((a, b) => a - b);
+};
+const zeitenText = l => `um ${l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' : ''}${l.at(-1)} Uhr`;
+function zeitenWahl(anfang, sag) {
+  let zeiten = anfang;
+  const z = el('div', 'zeitwahl');
+  const male = () => {
+    const oft = el('div', 'chips gleich'), wann = el('div', 'wann');
+    oft.setAttribute('role', 'group'); oft.setAttribute('aria-label', 'Wie oft am Tag');
+    for (const n of [1, 2, 3]) { const b = knopf('chip', `${n}-mal`, null, () => stelleUm(zeitenAuf(zeiten, n), n)); b.dataset.n = n; b.setAttribute('aria-pressed', String(zeiten.length === n)); oft.append(b); }
+    zeiten.forEach((h, i) => {
+      const s = el('select'); s.setAttribute('aria-label', zeiten.length > 1 ? `${i + 1}. Uhrzeit` : 'Uhrzeit');
+      for (const x of ZEITEN) { const o = el('option', '', `${x} Uhr`); o.value = x; o.selected = x === h; o.disabled = x !== h && zeiten.includes(x); s.append(o); }
+      s.addEventListener('change', () => stelleUm(zeiten.map((alt, j) => j === i ? +s.value : alt).sort((a, b) => a - b)));
+      wann.append(s);
+    });
+    z.replaceChildren(oft, wann);
+  };
+  // Erst wenn der Server die Zeiten hat, stehen sie auch hier. Sonst springt die Wahl zurück.
+  const stelleUm = async (neu, n) => {
+    z.querySelectorAll('button,select').forEach(x => { x.disabled = true; });
+    try { zeiten = (await ruf('PUT', '/api/push/settings', { hours: neu })).hours; merkeLage({ hours: zeiten }); sag({ message: '' }); } catch (x) { sag(x); }
+    male(); if (n) z.querySelector(`[data-n="${n}"]`).focus();
+  };
+  male();
+  return z;
+}
 async function erinnerungen() {
   const hier = nochHier(), an = await pushIstAn(), hin = el('p', 'hinweis'), kasten = el('div');
   hin.setAttribute('role', 'status');
@@ -1378,29 +1410,57 @@ async function erinnerungen() {
     k.addEventListener('change', async () => { hin.textContent = ''; k.disabled = true; try { await setzen(k.checked); } catch (x) { k.checked = !k.checked; sag(x); } k.disabled = false; });
     return l;
   };
-  kasten.append(kannPush() ? zeile('Auf diesem Gerät', an, async ja => { await (ja ? pushAn() : pushAus()); await zeigePush(); })
+  kasten.append(kannPush() ? zeile('Auf diesem Gerät', an, async ja => { await (ja ? pushAn() : pushAus()); await zeigePush(); await lade(); })
     : el('p', 'wort hell', 'Auf diesem Gerät geht das nicht. Am iPhone erst über „Teilen“ zum Home-Bildschirm hinzufügen.'));
   // Diese Schalter gehören zum Konto: Sie stehen auch da, wenn dieses Gerät nichts meldet
   const wahl = await ruf('GET', '/api/push/settings').catch(() => null);
-  if (wahl) kasten.append(el('h3', 'titel', 'Auf allen Geräten'), ...PUSH_ARTEN.map(([art, text]) => zeile(text, wahl[art], ja => ruf('PUT', '/api/push/settings', { [art]: ja }))));
+  if (wahl) {
+    const zeiten = zeitenWahl(wahl.hours, sag);
+    zeiten.hidden = !wahl.evening;
+    kasten.append(el('h3', 'titel', 'Auf allen Geräten'), ...PUSH_ARTEN.map(([art, text]) => zeile(text, wahl[art], async ja => { await ruf('PUT', '/api/push/settings', { [art]: ja }); if (art === 'evening') { zeiten.hidden = !ja; merkeLage({ evening: ja }); } })), zeiten);
+  }
   kasten.append(hin, el('p', 'hinweis', 'Von 22 bis 7 Uhr ist Ruhe.'));
   if (hier()) blatt('Erinnerungen', kasten);
 }
-// Nach dem ersten eigenen Abhaken: einmal anbieten, unter dem Ring. Erst der Tipp auf „Einschalten“ löst die Frage des Systems aus.
-const PUSH_GEFRAGT = 'push-gefragt';
+// Solange bei dieser Person keine Erinnerung ankommt, sagt Heute das bei jedem Öffnen, bei einer Challenge über dem Ring, damit es nicht unter einer langen Liste verschwindet. „Später“ gilt nur bis zum nächsten Tag.
+// Es zählt das Konto: Wer am Handy erinnert wird, hört davon am Mac nichts. Erst der Tipp auf „Einschalten“ löst die Frage des Systems aus.
+const PUSH_SPAETER = 'push-spaeter';
+const merkeLage = neu => { if (stand?.reminders) stand.reminders = { ...stand.reminders, ...neu }; };
+// Was fehlt: aus (Gerät anmelden), gesperrt (vom System), iphone (erst auf den Home-Bildschirm), schalter (im Profil aus) oder null
+function erinnerungFehlt(lage, kann, recht, iphone) {
+  if (!lage) return null;
+  if (lage.devices > 0) return lage.evening ? null : 'schalter';
+  return kann ? recht === 'denied' ? 'gesperrt' : 'aus' : iphone ? 'iphone' : null;
+}
+const PUSH_TEXT = {
+  aus: 'Du hast keine Erinnerungen an. Schalt sie ein, damit deine Serie nicht reißt.',
+  schalter: 'Du hast keine Erinnerungen an. Schalt sie ein, damit deine Serie nicht reißt.',
+  gesperrt: 'Erinnerungen sind hier gesperrt. Erlaube Discipals Mitteilungen in den Einstellungen deines Geräts.',
+  iphone: 'Du hast keine Erinnerungen an. Am iPhone gehen sie erst vom Home-Bildschirm aus.',
+};
+const tagHier = () => new Date().toLocaleDateString('sv-SE');
 function pushFrage(cs) {
-  let gefragt = true;
-  try { gefragt = !!localStorage.getItem(PUSH_GEFRAGT); } catch (_) {}
-  if (gefragt || !ich || !kannPush() || Notification.permission !== 'default' || hakt || !cs.some(c => c.done && !c.waiting)) return [];
-  const z = el('div', 'pushfrage'), wort = el('p', '', 'Sollen wir dir Bescheid sagen, wenn die anderen abhaken?');
-  const merk = () => { try { localStorage.setItem(PUSH_GEFRAGT, '1'); } catch (_) {} };
+  let spaeter = null;
+  try { spaeter = localStorage.getItem(PUSH_SPAETER); } catch (_) {}
+  if (!ich || !cs.length || spaeter === tagHier()) return [];
+  const was = erinnerungFehlt(stand.reminders, kannPush(), kannPush() ? Notification.permission : '', installWeg(false, navigator.userAgent, navigator.maxTouchPoints) === 'iphone');
+  if (!was) return [];
+  const z = el('div', 'pushfrage'), wort = el('p', '', PUSH_TEXT[was]);
   wort.setAttribute('role', 'status');
-  z.append(wort, knopf('link', 'Einschalten', null, async () => {
-    merk();
-    try { await pushAn(); wort.textContent = 'Mitteilungen sind an. Ändern kannst du das im Profil.'; }
-    catch (x) { wort.textContent = x.message; }
-    z.querySelectorAll('button').forEach(b => b.remove());
-  }), knopf('link', 'Nicht jetzt', null, () => { merk(); z.remove(); }));
+  z.append(wort);
+  if (was === 'iphone') z.append(knopf('link', 'So geht es', null, installieren));
+  else if (was !== 'gesperrt') z.append(knopf('link', 'Einschalten', null, async () => {
+    const { evening, hours } = stand.reminders;
+    z.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try {
+      if (was === 'aus') await pushAn();
+      if (!evening) await ruf('PUT', '/api/push/settings', { evening: true });
+      merkeLage({ devices: 1, evening: true });
+      wort.textContent = `Erinnerungen sind an, ${zeitenText(hours)}. Ändern kannst du das im Profil.`;
+      z.querySelectorAll('button').forEach(b => b.remove());
+    } catch (x) { wort.textContent = x.message; z.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+  }));
+  z.append(knopf('link', 'Später', null, () => { try { localStorage.setItem(PUSH_SPAETER, tagHier()); } catch (_) {} z.remove(); }));
   return [z];
 }
 // Auf den Startbildschirm: nie an der Tür, einmal nach dem ersten eigenen Abhaken, und immer im Profil (#57, #67)
@@ -1429,7 +1489,7 @@ async function installieren() {
 function installKarte(cs) {
   let zu = true;
   try { zu = !!localStorage.getItem(INSTALL_ZU); } catch (_) {}
-  // Zwei Angebote auf einmal sind eines zu viel: Die Frage nach den Mitteilungen geht vor
+  // Zwei Angebote auf einmal sind eines zu viel: Der Hinweis auf die Erinnerungen geht vor
   if (!ich || hakt || !installZeigen(installiert(), zu, cs.some(c => c.done && !c.waiting)) || pushFrage(cs).length) return [];
   const z = el('div', 'pushfrage installkarte'), wort = el('p', '', 'Leg es auf den Startbildschirm. Dann ist Discipals einen Tipp entfernt.');
   const schliess = () => { try { localStorage.setItem(INSTALL_ZU, '1'); } catch (_) {} z.remove(); };

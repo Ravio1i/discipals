@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { hash } from '../src/anmeldung.js';
-import { SPRUECHE, STUPSER } from '../src/push.js';
+import { SPRUECHE, STUPSER, FERTIG, TAGSUEBER } from '../src/push.js';
 import { neueDb, person } from './d1.mjs';
 
 const ORT = 'https://dev.discipals.app', GERAET = n => `https://fcm.googleapis.com/fcm/send/${n}`;
@@ -26,19 +26,22 @@ const code = async r => [r.status, (await r.json()).error?.code];
 const texte = async (ruf, wer) => (await (await ruf(wer, 'GET', '/api/push/next')).json()).all.map(m => [m.title, m.body]);
 const passt = (liste, text, wer) => liste.some(s => s.replace('{wer}', wer).replace('{was}', '24 Liegestütze') === text);
 
-test('abhaken weckt alle, die heute noch fehlen, mit einem Spruch', async () => {
-  const { ruf, c, gesendet } = await aufbau();
+test('abhaken weckt alle anderen: wer noch fehlt mit einem Spruch, wer schon fertig ist mit einem eigenen Text', async () => {
+  const { db, ruf, c, gesendet } = await aufbau();
   await ruf('mira', 'PUT', `/api/challenges/${c.id}/checkin`, {});
   assert.deepEqual(gesendet.map(s => s.adresse).sort(), [GERAET('ben'), GERAET('lio')]);
   assert.deepEqual(await texte(ruf, 'mira'), []);
   const [[titel, text]] = await texte(ruf, 'lio');
   assert.equal(titel, 'Die Jungs');
   assert.ok(passt(SPRUECHE, text, 'Mira'), text);
-  // Ben hakt ab: nur noch Lio fehlt. Den Kommentar zu ändern weckt niemanden.
-  gesendet.length = 0;
+  // Ben hakt ab: Mira ist schon fertig und erfährt es trotzdem, ohne „Wo bist du?“. Den Kommentar zu ändern weckt niemanden.
+  gesendet.length = 0; db.roh.prepare('DELETE FROM notifications').run();
   await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, {});
   await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, { note: 'geschafft' });
-  assert.deepEqual(gesendet.map(s => s.adresse), [GERAET('lio')]);
+  assert.deepEqual(gesendet.map(s => s.adresse).sort(), [GERAET('lio'), GERAET('mira')]);
+  const [[, fertig]] = await texte(ruf, 'mira'), [[, fehlt]] = await texte(ruf, 'lio');
+  assert.ok(passt(FERTIG, fertig, 'Ben'), fertig);
+  assert.ok(passt(SPRUECHE, fehlt, 'Ben'), fehlt);
 });
 
 test('der Push hat keinen Inhalt und ist für den Push-Dienst signiert', async () => {
@@ -102,7 +105,7 @@ test('nur echte Push-Dienste werden als Ziel angenommen, kündigen entfernt das 
 });
 
 test('kein Spruch enthält einen Gedankenstrich', () => {
-  for (const s of [...SPRUECHE, ...STUPSER]) assert.equal(/[—–]/.test(s), false, s);
+  for (const s of [...SPRUECHE, ...STUPSER, ...FERTIG, ...TAGSUEBER]) assert.equal(/[—–]/.test(s), false, s);
 });
 
 test('am Abend um acht bekommt jede Person, der noch etwas fehlt, genau eine Erinnerung', async () => {
@@ -115,14 +118,14 @@ test('am Abend um acht bekommt jede Person, der noch etwas fehlt, genau eine Eri
   await ruf('mira', 'PUT', `/api/challenges/${leise}/checkin`, {});
   await ruf('ben', 'PUT', `/api/challenges/${c.id}/checkin`, {});
   db.roh.prepare('DELETE FROM notifications').run(); gesendet.length = 0;
-  const { abend } = await import('../src/push.js');
+  const { erinnere } = await import('../src/push.js');
   // Ein Zeitpunkt am heutigen Berliner Tag zur gewünschten Berliner Stunde, egal ob Sommer- oder Winterzeit
   const berlin = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t));
   const tagJetzt = berlin(Date.now()).slice(0, 10);
   const um = stunde => { for (let t = Date.now() - 864e5; ; t += 3e5) if (berlin(t) === `${tagJetzt}, ${String(stunde).padStart(2, '0')}`) return t; };
   const opt = { hole: env.HOLE, absender: ORT };
-  assert.equal((await abend(db, { ...opt, jetzt: um(19) })).reminded, 0);
-  assert.equal((await abend(db, { ...opt, jetzt: um(20) })).reminded, 2);
+  assert.equal((await erinnere(db, { ...opt, jetzt: um(19) })).reminded, 0);
+  assert.equal((await erinnere(db, { ...opt, jetzt: um(20) })).reminded, 2);
   assert.deepEqual(gesendet.map(s => s.adresse).sort(), [GERAET('ben'), GERAET('lio')]);
   const zeilen = db.roh.prepare('SELECT user_id, title, body FROM notifications ORDER BY user_id').all();
   assert.deepEqual(zeilen.map(z => [z.user_id, z.title]), [['ben', 'Die Jungs'], ['lio', 'Die Jungs']]);
@@ -130,7 +133,7 @@ test('am Abend um acht bekommt jede Person, der noch etwas fehlt, genau eine Eri
   assert.ok(ABEND.some(s => s.replace('{was}', '24 Liegestütze und Kalt duschen') === zeilen[1].body), zeilen[1].body);
   assert.equal(zeilen.some(z => z.body.includes('Leise')), false);
   // Ein zweiter Lauf in derselben Stunde erinnert nicht noch einmal
-  assert.equal((await abend(db, { ...opt, jetzt: um(20) + 6e5 })).reminded, 0);
+  assert.equal((await erinnere(db, { ...opt, jetzt: um(20) + 6e5 })).reminded, 0);
   for (const s of ABEND) assert.equal(/[—–]/.test(s), false);
   // Der Cron-Einstieg läuft durch, ohne zu werfen
   const warten = [];
@@ -139,17 +142,17 @@ test('am Abend um acht bekommt jede Person, der noch etwas fehlt, genau eine Eri
 });
 
 test('Anti-Challenge: die Erinnerung am Abend fragt nach gestern und lässt in Ruhe, wer schon geantwortet hat', async () => {
-  const k = await import('../src/kern.js'), { abend } = await import('../src/push.js'), { neueDb, person } = await import('./d1.mjs');
+  const k = await import('../src/kern.js'), { erinnere } = await import('../src/push.js'), { neueDb, person } = await import('./d1.mjs');
   const db = neueDb(), am = (tag, uhr) => Date.parse(`${tag}T${uhr}:00+01:00`);
   await person(db, 'lio', 'Lio'); await person(db, 'mira', 'Mira'); await person(db, 'ben', 'Ben');
   const g = await k.neueGruppe(db, 'lio', { name: 'Die Jungs' }, am('2026-12-01', '09:00'));
   await k.beitreten(db, 'mira', { code: g.inviteCode }, am('2026-12-01', '09:00')); await k.beitreten(db, 'ben', { code: g.inviteCode }, am('2026-12-01', '09:00'));
   const c = await k.starteChallenge(db, 'lio', g.id, { template: 'kein-fleisch', startDay: '2026-12-01', days: 5 }, am('2026-12-01', '09:00'));
   // Am ersten Abend gibt es noch nichts zu bestätigen
-  assert.equal((await abend(db, { jetzt: am('2026-12-01', '20:10') })).reminded, 0);
+  assert.equal((await erinnere(db, { jetzt: am('2026-12-01', '20:10') })).reminded, 0);
   await k.hakeAb(db, 'lio', c.id, {}, am('2026-12-02', '08:00'));
   await k.hakeAb(db, 'mira', c.id, { slip: true, note: 'Grillabend' }, am('2026-12-02', '08:00'));
-  assert.equal((await abend(db, { jetzt: am('2026-12-02', '20:10') })).reminded, 1);
+  assert.equal((await erinnere(db, { jetzt: am('2026-12-02', '20:10') })).reminded, 1);
   const z = db.roh.prepare('SELECT user_id, body FROM notifications').all();
   assert.deepEqual(z.map(x => x.user_id), ['ben']);
   assert.ok(z[0].body.includes('„Kein Fleisch“ für gestern'), z[0].body);
