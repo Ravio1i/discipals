@@ -350,6 +350,8 @@ function gruss(mitLage = true) {
   if (streak) kasten.append(el('span', 'sticker', `${mz(streak, 'Tag', 'Tage')} in Folge`));
   return kasten;
 }
+// Stehen mehrere Challenges auf der Seite, sagt der Knopf dazu, welche er meint. Danach findet setze() auch den Fokus wieder.
+const mitName = (b, c) => { b.setAttribute('aria-label', `${b.textContent}: ${c.title}`); return b; };
 // Eine Challenge: links der Ring mit Haken, rechts (am Handy darunter) die Leute und die Punktkarte
 function gross(c, ueber = c.group.name) {
   const ich = c.members.find(p => p.me), sagt = el('p', 'sagt'), sag = t => { sagt.textContent = t; };
@@ -371,13 +373,13 @@ function gross(c, ueber = c.group.name) {
   if (c.waiting) links.append(el('p', 'hinweis mittig', 'Läuft seit heute. Morgen bestätigst du, ob du den ersten Tag geschafft hast.'));
   else if (anti && !c.done) {
     const tun = el('div', 'tun mittig');
-    tun.append(el('span', 'frag', 'Gestern geschafft? Tipp auf den Haken.'), knopf('leicht', 'Ausnahme', 'kreuz', () => frageAusnahme(c)));
+    tun.append(el('span', 'frag', 'Gestern geschafft? Tipp auf den Haken.'), mitName(knopf('leicht', 'Ausnahme', 'kreuz', () => frageAusnahme(c)), c));
     links.append(tun);
   } else if (c.done) {
     const tun = el('div', 'tun mittig');
-    if (!ich?.slip) tun.append(knopf('leicht', 'Kommentar', 'wort', () => { schreibt = schreibt === c.id ? null : c.id; zeige(); if (schreibt) setTimeout(() => seite.querySelector('.zeile input')?.focus(), 0); }));
+    if (!ich?.slip) tun.append(mitName(knopf('leicht', 'Kommentar', 'wort', () => { schreibt = schreibt === c.id ? null : c.id; zeige(); if (schreibt) setTimeout(() => seite.querySelector('.zeile input')?.focus(), 0); }), c));
     if (!anti) tun.append(fotoKnopf(c, 'leicht', 'Foto'));
-    tun.append(knopf('link', 'Rückgängig', null, () => nimmZurueck(c)));
+    tun.append(mitName(knopf('link', 'Rückgängig', null, () => nimmZurueck(c)), c));
     links.append(tun);
     if (schreibt === c.id) links.append(kommentar(c));
   }
@@ -962,6 +964,31 @@ async function verwaltung(g, z) {
   teile.push(raus);
   return teile;
 }
+// Alle Challenges eines Zeitraums stehen untereinander, jede in ihrer Farbe: erst was läuft, dann was kommt, dann was vorbei ist.
+// Eine allein bekommt die große Bühne, mehrere stehen dichter, damit die Seite kurz bleibt.
+const FOLGE = ['running', 'upcoming', 'done'];
+function alleChallenges(g, r) {
+  const cs = [...r.challenges].sort((a, b) => FOLGE.indexOf(a.state) - FOLGE.indexOf(b.state));
+  return cs.map(c => {
+    const voll = stand.challenges.find(x => x.id === c.id), teil = el('section', voll ? `wechsel ton ${farbe(c)}${cs.length > 1 ? ' dicht' : ''}` : `rkarte ${farbe(c)}${c.state === 'done' ? ' matt' : ''}`);
+    teil.setAttribute('aria-label', c.title); teil.dataset.challenge = c.id;
+    if (voll) {
+      teil.append(...gross(voll, c.title));
+      // Der Stift sitzt direkt am Namen der Challenge: umbenennen, verändern, und im Dialog unten löschen. Nur für die, die es dürfen.
+      const name = teil.querySelector('.vor.mittig');
+      if (r.can.edit && name) { const huelle = el('span', 'cname', name.textContent); name.replaceChildren(huelle); huelle.append(cstift(g, c)); }
+      return teil;
+    }
+    // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
+    const text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
+    klein.classList.add('mini');
+    const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
+    text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `${c.startDay === r.start && c.endDay === r.end ? '' : spanne(c.startDay, c.endDay) + ', '}${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
+    teil.append(klein, text);
+    if (r.can.edit) teil.append(c.state === 'upcoming' ? cstift(g, c) : mitName(knopf('link', 'Löschen', null, () => frageLoeschen(c)), c));
+    return teil;
+  });
+}
 // Die Runde der Gruppe: ein Zeitraum mit seinen Challenges, zum Blättern. Was läuft, hat den großen Ring zum Abhaken,
 // was kommt oder vorbei ist, einen kleinen. Ein leerer Zeitraum lädt zum Planen ein.
 async function runde(g, z) {
@@ -983,68 +1010,7 @@ async function runde(g, z) {
   }
   teile.push(klapp);
   if (z.auf === 'kalender') teile.push(await monat(g, z)); else if (z.auf === 'fotos') teile.push(...await fotoWand(g));
-  // Mehrere Challenges im Zeitraum: eine ist zu sehen, gewechselt wird per Tipp auf den Namen, mit den Pfeiltasten oder per Wischen.
-  // Jede hat ihre Farbe, und beim Wechsel schiebt sich die neue von der Seite herein, damit man den Wechsel auch merkt.
-  const cs = r.challenges, c = cs.find(x => x.id === z.wahl) || cs.find(x => stand.challenges.some(v => v.id === x.id && !v.done)) || cs[0], buehne = el('div', 'wechsel');
-  const nr = cs.indexOf(c), zu = i => { if (i < 0 || i >= cs.length || i === nr) return false; z.von = { farbe: farbe(c), richtung: i > nr ? 'r' : 'l' }; z.wahl = cs[i].id; bewege(); zeige(); return true; };
-  if (c) {
-    // Die gezeigte Challenge bleibt stehen, auch wenn sie gerade abgehakt wurde
-    z.wahl = c.id;
-    buehne.classList.add('ton', farbe(c));
-    if (bewegt && z.von) { const schleier = el('span', `schleier ${z.von.farbe}`); schleier.setAttribute('aria-hidden', 'true'); buehne.classList.add('von-' + z.von.richtung); buehne.append(schleier); }
-    z.von = null;
-  }
-  if (cs.length > 1) {
-    const namen = el('div', 'wahl rollt reiter'); namen.setAttribute('role', 'tablist'); namen.setAttribute('aria-label', 'Challenges in diesem Zeitraum');
-    cs.forEach((x, i) => {
-      const offen = stand.challenges.some(v => v.id === x.id && !v.done), b = knopf(`klein hell ${farbe(x)}` + (offen ? ' offen' : stand.challenges.some(v => v.id === x.id) ? ' durch' : ''), x.title, null, () => zu(i));
-      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(x === c)); b.setAttribute('aria-pressed', String(x === c)); b.tabIndex = x === c ? 0 : -1; if (x === c) b.dataset.gewaehlt = '1';
-      namen.append(b);
-    });
-    namen.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); z.fokus = true; zu(nr + (e.key === 'ArrowRight' ? 1 : -1)); } });
-    teile.push(namen);
-    // Am Rand schaut die Farbe der Nachbarn hervor: Da geht es weiter
-    for (const [i, wo] of [[nr - 1, 'l'], [nr + 1, 'r']]) if (cs[i]) { const n = el('span', `nachbar ${wo} ${farbe(cs[i])}`); n.setAttribute('aria-hidden', 'true'); buehne.append(n); }
-    // Wischen: Die Karte geht mit dem Finger mit. Senkrechtes Rollen hat Vorrang, und ganz am Bildschirmrand gehört die Geste dem Browser (Zurück).
-    let x0 = null, y0 = 0, quer = null;
-    const lass = () => { x0 = null; buehne.classList.remove('zieht'); buehne.style.removeProperty('translate'); buehne.style.removeProperty('opacity'); };
-    buehne.addEventListener('touchstart', e => {
-      const t = e.touches[0], rollt = e.target.closest?.('.rollt,.kreise,.punkte');
-      if (e.touches.length > 1 || t.clientX < 24 || t.clientX > innerWidth - 24 || (rollt && rollt.scrollWidth > rollt.clientWidth)) return void (x0 = null);
-      x0 = t.clientX; y0 = t.clientY; quer = null;
-    }, { passive: true });
-    buehne.addEventListener('touchmove', e => {
-      if (x0 === null) return;
-      const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
-      if (quer === null && Math.abs(dx) + Math.abs(dy) > 10) { quer = Math.abs(dx) > 1.3 * Math.abs(dy); if (quer) buehne.classList.add('zieht'); }
-      if (!quer) return;
-      // Ohne Nachbarn in der Richtung gibt die Karte nur wenig nach
-      const weit = cs[nr + (dx < 0 ? 1 : -1)] ? dx : dx / 10;
-      buehne.style.setProperty('translate', `${weit.toFixed(0)}px 0`); buehne.style.setProperty('opacity', String(Math.max(.35, 1 - Math.abs(weit) / 320)));
-    }, { passive: true });
-    buehne.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, weiter = quer && Math.abs(dx) > 56; lass(); if (weiter) zu(nr + (dx < 0 ? 1 : -1)); }, { passive: true });
-    buehne.addEventListener('touchcancel', lass, { passive: true });
-  }
-  if (c) {
-    const voll = stand.challenges.find(x => x.id === c.id);
-    if (voll) {
-      buehne.append(...gross(voll, c.title));
-      // Der Stift sitzt direkt am Namen der Challenge: umbenennen, verändern, und im Dialog unten löschen. Nur für die, die es dürfen.
-      const name = buehne.querySelector('.vor.mittig');
-      if (r.can.edit && name) { const huelle = el('span', 'cname', name.textContent); name.replaceChildren(huelle); huelle.append(cstift(g, c)); }
-    }
-    else {
-      // Kommt noch oder ist vorbei: kleiner Ring mit meinem Verlauf
-      const li = el('div', 'rkarte' + (c.state === 'done' ? ' matt' : '')), text = el('div', 'text'), klein = ring({ days: c.days, day: c.state === 'upcoming' ? 0 : c.days + 1 }, { done: false, days: c.mine });
-      klein.classList.add('mini');
-      const geschafft = [...c.mine].filter(x => x === '1').length, meine = [...c.mine].filter(x => x !== '-').length;
-      text.append(el('div', 'name', c.title), el('div', 'wort', c.state === 'upcoming' ? `${c.startDay === r.start && c.endDay === r.end ? '' : spanne(c.startDay, c.endDay) + ', '}${mz(c.days, 'Tag', 'Tage')}${c.needsPhoto ? ', mit Foto' : ''}` : `${kurz(c.startDay)} bis ${kurz(c.endDay)}. Du hast ${geschafft} von ${mz(meine, 'Tag', 'Tagen')} geschafft.`));
-      li.append(klein, text);
-      if (r.can.edit) li.append(c.state === 'upcoming' ? cstift(g, c) : knopf('link', 'Löschen', null, () => frageLoeschen(c)));
-      buehne.append(li);
-    }
-    teile.push(buehne);
-  }
+  teile.push(...alleChallenges(g, r));
   // Planen und vorschlagen geht für jetzt und die nächsten zwölf Zeiträume
   const n = z.versatz || 0, wort = ganzerMonat(r) ? monatName(r.start) : 'diesen Zeitraum', ideen = r.suggestions || [];
   if (ideen.length) teile.push(vorschlaege(r));
@@ -1173,7 +1139,10 @@ async function gruppen() {
   // Wechseln und anlegen stehen immer ganz oben. An der gewählten Gruppe sitzt immer der Stift zu Leuten und Einstellungen.
   // Lange halten und ziehen ordnet die Gruppen um.
   const z = zustand[g.id] ||= { tab: 'runde', wer: 'ich', monat: null, tag: null, laden: false, auf: null }, meins = zeigNr;
-  const fertig = () => { if (aufGruppen() && meins === zeigNr) { setze(...teile); if (z.fokus) { z.fokus = false; seite.querySelector('[data-gewaehlt]')?.focus(); } } };
+  const fertig = () => { if (aufGruppen() && meins === zeigNr) { setze(...teile);
+    // Von Heute aus geht es genau zu dieser Challenge, auch wenn sie weiter unten steht
+    if (z.wahl && z.tab === 'runde') { const da = [...seite.querySelectorAll('[data-challenge]')]; if (da.length > 1) da.find(x => x.dataset.challenge === z.wahl)?.scrollIntoView({ block: 'start' }); z.wahl = null; }
+  } };
   // Die Adresse folgt der Seite, ohne einen Schritt im Verlauf. Nur in die Einstellungen führt ein echter Schritt: Zurück verlässt sie wieder
   if (!neuAuf && aufGruppen() && location.hash !== gruppenHash(g.id, z.tab === 'leute')) history.replaceState(null, '', gruppenHash(g.id, z.tab === 'leute'));
   const optionen = () => { neuAuf = false; if (z.tab === 'leute') return zeige(); liesOrt = true; location.hash = gruppenHash(g.id, true); };
@@ -1724,7 +1693,7 @@ function kontoKnopf() {
   else { konto.className = 'konto'; konto.href = '#anmelden'; konto.textContent = 'Anmelden'; konto.removeAttribute('aria-label'); }
   hier === 'profil' && echt ? konto.setAttribute('aria-current', 'page') : konto.removeAttribute('aria-current');
 }
-// Setzt den Inhalt der Seite. Bewegung zum Einstieg gibt es nur, wenn vorher bewege() gerufen wurde (Seite geladen, gewechselt, gewischt).
+// Setzt den Inhalt der Seite. Bewegung zum Einstieg gibt es nur, wenn vorher bewege() gerufen wurde (Seite geladen, gewechselt).
 // Sonst steht das Neue still da, und Fokus, Getipptes und seitlich Gerolltes bleiben, wo sie waren.
 let bewegt = true;
 const bewege = () => { bewegt = true; };

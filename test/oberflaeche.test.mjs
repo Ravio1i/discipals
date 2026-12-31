@@ -474,3 +474,21 @@ test('Antwortet nicht unser Server, steht die Nummer des Fehlers dabei', async (
   await assert.rejects(ruf(new Response('<html>', { status: 502 }))('POST', '/x', {}), e => e.message === 'Das hat nicht geklappt (Fehler 502).' && e.status === 502);
   await assert.rejects(ruf(Response.json({ error: { code: 'c', message: 'Unser Satz.' } }, { status: 409 }))('POST', '/x', {}), e => e.message === 'Unser Satz.' && e.code === 'c');
 });
+
+test('Gruppe: Alle Challenges eines Zeitraums stehen untereinander, ohne Umschalten', () => {
+  const app = lies('app.js'), stueck = app.slice(app.indexOf('const FOLGE = ['), app.indexOf('// Die Runde der Gruppe: ein Zeitraum'));
+  // Gerade so viel Seite, wie die Funktion braucht
+  const el = (tag, klasse = '', text = '') => ({ tag, klasse, textContent: text, dataset: {}, kinder: [], attr: {}, append(...k) { this.kinder.push(...k); }, setAttribute(n, w) { this.attr[n] = w; }, querySelector: () => null, classList: { add() {} } });
+  const alle = new Function('stand', 'el', 'farbe', 'gross', 'ring', 'kurz', 'spanne', 'mz', 'cstift', 'knopf', 'mitName', 'frageLoeschen', `${stueck} return alleChallenges;`)(
+    { challenges: [{ id: 'l1' }, { id: 'l2' }] }, el, () => 'f1', c => [el('div', 'gross ' + c.id)], () => el('div'), t => t, (a, b) => `${a} bis ${b}`, (n, e, v) => `${n} ${n === 1 ? e : v}`, () => el('button', 'stift'), (k, t) => el('button', k, t), b => b, () => {});
+  const c = (id, state) => ({ id, state, title: id, days: 31, startDay: 'a', endDay: 'b', mine: '' }), r = (...challenges) => ({ start: 'a', end: 'b', can: { edit: true }, challenges });
+  const kommend = alle({}, r(c('k1', 'upcoming'), c('k2', 'upcoming')));
+  assert.deepEqual(kommend.map(x => x.attr['aria-label']), ['k1', 'k2'], 'beide zugleich');
+  assert.ok(kommend.every(x => x.klasse.startsWith('rkarte') && x.kinder.some(k => k.klasse === 'stift')));
+  // Was läuft, steht vorn und behält seine Reihenfolge
+  const gemischt = alle({}, r(c('v', 'done'), c('l1', 'running'), c('k', 'upcoming'), c('l2', 'running')));
+  assert.deepEqual(gemischt.map(x => x.dataset.challenge), ['l1', 'l2', 'k', 'v']);
+  assert.ok(gemischt.slice(0, 2).every(x => /\bdicht\b/.test(x.klasse) && x.kinder[0].klasse.startsWith('gross')), 'jede laufende mit Ring');
+  assert.doesNotMatch(alle({}, r(c('l1', 'running')))[0].klasse, /dicht/, 'eine allein bekommt die große Bühne');
+  assert.doesNotMatch(app, /role', 'tab/);
+});
