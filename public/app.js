@@ -1429,7 +1429,7 @@ async function erinnerungen() {
   kasten.append(hin, el('p', 'hinweis', 'Von 22 bis 7 Uhr ist Ruhe.'));
   if (hier()) blatt('Erinnerungen', kasten);
 }
-// Solange bei dieser Person keine Erinnerung ankommt, sagt Heute das bei jedem Öffnen, bei einer Challenge über dem Ring, damit es nicht unter einer langen Liste verschwindet. „Später“ gilt nur bis zum nächsten Tag.
+// Solange bei dieser Person keine Erinnerung ankommt, sagt Heute das bei jedem Öffnen, bei einer Challenge über dem Ring, damit es nicht unter einer langen Liste verschwindet. „Später“ gilt nur für diese Person und nur bis zum nächsten Tag.
 // Es zählt das Konto: Wer am Handy erinnert wird, hört davon am Mac nichts. Erst der Tipp auf „Einschalten“ löst die Frage des Systems aus.
 const PUSH_SPAETER = 'push-spaeter';
 const merkeLage = neu => { if (stand?.reminders) stand.reminders = { ...stand.reminders, ...neu }; };
@@ -1445,11 +1445,11 @@ const PUSH_TEXT = {
   gesperrt: 'Erinnerungen sind hier gesperrt. Erlaube Discipals Mitteilungen in den Einstellungen deines Geräts.',
   iphone: 'Du hast keine Erinnerungen an. Am iPhone gehen sie erst vom Home-Bildschirm aus.',
 };
-const tagHier = () => new Date().toLocaleDateString('sv-SE');
+const tagHier = () => new Date().toLocaleDateString('sv-SE'), spaeterMarke = () => `${ich.id} ${tagHier()}`;
 function pushFrage(cs) {
   let spaeter = null;
   try { spaeter = localStorage.getItem(PUSH_SPAETER); } catch (_) {}
-  if (!ich || !cs.length || spaeter === tagHier()) return [];
+  if (!ich || !cs.length || spaeter === spaeterMarke()) return [];
   const was = erinnerungFehlt(stand.reminders, kannPush(), kannPush() ? Notification.permission : '', installWeg(false, navigator.userAgent, navigator.maxTouchPoints) === 'iphone');
   if (!was) return [];
   const z = el('div', 'pushfrage'), wort = el('p', '', PUSH_TEXT[was]);
@@ -1467,7 +1467,7 @@ function pushFrage(cs) {
       z.querySelectorAll('button').forEach(b => b.remove());
     } catch (x) { wort.textContent = x.message; z.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
   }));
-  z.append(knopf('link', 'Später', null, () => { try { localStorage.setItem(PUSH_SPAETER, tagHier()); } catch (_) {} z.remove(); }));
+  z.append(knopf('link', 'Später', null, () => { try { localStorage.setItem(PUSH_SPAETER, spaeterMarke()); } catch (_) {} z.remove(); }));
   return [z];
 }
 // Auf den Startbildschirm: nie an der Tür, einmal nach dem ersten eigenen Abhaken, und immer im Profil (#57, #67)

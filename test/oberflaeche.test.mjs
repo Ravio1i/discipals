@@ -120,15 +120,15 @@ test('ohne Erinnerungen kommt der Hinweis auf Heute jeden Tag wieder, bis eine a
   assert.equal(fehlt({ devices: 1, evening: false }, true, 'granted', false), 'schalter');
   assert.equal(fehlt(undefined, true, 'default', false), null, 'alte Kopie ohne Netz');
   // Weggetippt ist er nur für den Tag
-  const tage = {}, bau = heute => {
+  const tage = {}, bau = (heute, wer = 'a') => {
     const knoepfe = {}, k = () => ({ append() {}, setAttribute() {}, remove() {}, querySelectorAll: () => [] });
-    const z = new Function('localStorage', 'ich', 'stand', 'kannPush', 'Notification', 'installWeg', 'navigator', 'el', 'knopf', 'tagHier', 'PUSH_TEXT', js.slice(js.indexOf("const PUSH_SPAETER"), js.indexOf('const PUSH_TEXT')) + js.slice(js.indexOf('function pushFrage('), js.indexOf('// Auf den Startbildschirm')) + 'return pushFrage;')(
-      { getItem: x => tage[x] ?? null, setItem: (x, w) => { tage[x] = w; } }, { id: 'a' }, { reminders: nie }, () => true, { permission: 'default' }, () => 'sonst', {}, k, (_, t, __, tun) => { knoepfe[t] = tun; }, () => heute, {})([{}]);
+    const z = new Function('localStorage', 'ich', 'stand', 'kannPush', 'Notification', 'installWeg', 'navigator', 'el', 'knopf', 'spaeterMarke', 'PUSH_TEXT', js.slice(js.indexOf("const PUSH_SPAETER"), js.indexOf('const PUSH_TEXT')) + js.slice(js.indexOf('function pushFrage('), js.indexOf('// Auf den Startbildschirm')) + 'return pushFrage;')(
+      { getItem: x => tage[x] ?? null, setItem: (x, w) => { tage[x] = w; } }, { id: wer }, { reminders: nie }, () => true, { permission: 'default' }, () => 'sonst', {}, k, (_, t, __, tun) => { knoepfe[t] = tun; }, () => `${wer} ${heute}`, {})([{}]);
     return { da: z.length, knoepfe };
   };
   const heute = bau('2026-12-31'); assert.equal(heute.da, 1);
   assert.equal(bau('2026-12-31').da, 1, 'ohne Antwort bleibt er');
-  heute.knoepfe['Später'](); assert.equal(bau('2026-12-31').da, 0); assert.equal(bau('2027-01-01').da, 1);
+  heute.knoepfe['Später'](); assert.equal(bau('2026-12-31').da, 0); assert.equal(bau('2026-12-31', 'b').da, 1, 'eine andere Person am selben Gerät sieht ihn'); assert.equal(bau('2027-01-01').da, 1);
 });
 
 test('eigene Erinnerung im Profil: ein bis drei Uhrzeiten, der Wechsel der Anzahl behält, was schon gewählt ist', () => {
@@ -137,6 +137,32 @@ test('eigene Erinnerung im Profil: ein bis drei Uhrzeiten, der Wechsel der Anzah
   assert.deepEqual(zeitenAuf([20], 2), [12, 20]); assert.deepEqual(zeitenAuf([20], 3), [8, 12, 20]);
   assert.deepEqual(zeitenAuf([8, 12], 3), [8, 12, 20]); assert.deepEqual(zeitenAuf([8, 12, 20], 1), [20]);
   assert.equal(zeitenText([20]), 'um 20 Uhr'); assert.equal(zeitenText([8, 12, 20]), 'um 8, 12 und 20 Uhr');
+});
+
+test('eigene Erinnerung im Profil: eine Uhrzeit ändern speichert sie, ohne Netz springt sie zurück, der Fokus bleibt da', async () => {
+  const js = lies('app.js'), rufe = [], gesagt = [];
+  let netz = true, fokus = null;
+  const el = tag => {
+    const e = { tag, dataset: {}, kinder: [], an: {}, setAttribute() {}, append(...k) { e.kinder.push(...k); }, replaceChildren(...k) { e.kinder = k; }, addEventListener(n, f) { e.an[n] = f; }, focus() { fokus = e; } };
+    if (tag === 'select') Object.defineProperty(e, 'value', { get: () => e.neu ?? String(e.kinder.find(o => o.selected).value), set: w => { e.neu = w; } });
+    const alle = () => e.kinder.flatMap(k => [k, ...k.alle()]);
+    e.alle = alle; e.querySelectorAll = () => alle().filter(k => k.tag === 'select' || k.tag === 'button');
+    e.querySelector = s => { const [, n, w] = s.match(/^\[data-(\w)="(\d+)"\]$/); return alle().find(k => String(k.dataset[n]) === w); };
+    return e;
+  };
+  const knopf = (_, text, __, tun) => { const b = el('button'); b.tun = tun; return b; };
+  const ruf = async (m, pfad, body) => { rufe.push([m, pfad, body]); if (!netz) throw new Error('Kein Netz.'); return { hours: body.hours }; };
+  const z = new Function('el', 'knopf', 'ruf', 'merkeLage', js.slice(js.indexOf('const ZEITEN ='), js.indexOf('async function erinnerungen()')) + 'return zeitenWahl;')(el, knopf, ruf, () => {})([8, 12, 20], x => gesagt.push(x.message));
+  const wahl = () => z.querySelectorAll().filter(k => k.tag === 'select'), stunden = () => wahl().map(s => +s.value);
+  const stell = async (i, h) => { const s = wahl()[i]; s.value = String(h); await s.an.change(); };
+  // 8 wird 15 und rutscht damit hinter die 12
+  await stell(0, 15);
+  assert.deepEqual(rufe, [['PUT', '/api/push/settings', { hours: [12, 15, 20] }]]);
+  assert.deepEqual(stunden(), [12, 15, 20]); assert.equal(fokus, wahl()[1]);
+  netz = false; await stell(1, 9);
+  assert.deepEqual(stunden(), [12, 15, 20]); assert.equal(fokus, wahl()[1]); assert.equal(gesagt.at(-1), 'Kein Netz.');
+  netz = true; await z.querySelector('[data-n="1"]').tun();
+  assert.deepEqual(stunden(), [20]); assert.equal(fokus, z.querySelector('[data-n="1"]'));
 });
 
 test('Tipp auf die Mitteilung: ein Fenster, das nicht antwortet, wird zu Heute geschickt', async () => {
