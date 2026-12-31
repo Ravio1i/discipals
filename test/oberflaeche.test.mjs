@@ -544,6 +544,15 @@ test('Heute sagt in einer Zeile, was offen ist, und stellt Offenes nach vorn', (
   const anti = { ...offen, kind: 'anti' };
   assert.deepEqual([wartet, fertig, offen, anti].sort((a, b) => rang(a) - rang(b)), [anti, offen, fertig, wartet]);
 });
+test('Karte auf Heute: haben alle gemeldet, bekommt sie ihre Farbe, auch mit eigener Ausnahme', () => {
+  const app = lies('app.js'), ausdruck = app.match(/li = el\('li', (`czeile .*)\);$/m)[1], alleFertig = app.match(/^const alleFertig = .*$/m)[0];
+  const klasse = c => new Function('c', 'ich', 'farbe', `${alleFertig}; return ${ausdruck};`)(c, c.members.find(p => p.me), () => 'f0');
+  const c = (...m) => ({ done: true, members: leute(...m) });
+  assert.equal(klasse(c(['Test', 'x', 1, 1], ['Bo', '1', 1])), 'czeile f0 riss alle');
+  assert.equal(klasse(c(['Test', 'x', 1, 1], ['Bo', '0', 0])), 'czeile f0 riss');
+  assert.equal(klasse(c(['Test', '1', 1], ['Bo', '1', 1])), 'czeile f0 alle');
+  assert.equal(klasse({ ...c(['Test', '1', 1], ['Bo', '1', 1]), waiting: true }), 'czeile f0 wartet');
+});
 test('kein Text der App spricht mehr von Löchern', () => {
   const texte = lies('app.js').split('\n').map(z => z.replace(/^\s*\/\/.*$/, '')).join('\n');
   assert.doesNotMatch(texte, /\bL(?:och|öcher)\b/);

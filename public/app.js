@@ -441,7 +441,7 @@ function brett(c) {
 }
 // Eine Challenge als Karte: der Kopf führt in die Gruppe, rechts wird abgehakt, darunter das Brett
 function karteHeute(c) {
-  const ich = c.members.find(p => p.me), anti = c.kind === 'anti', li = el('li', `czeile ${farbe(c)}` + (c.waiting ? ' wartet' : ich?.slip ? ' riss' : alleFertig(c) ? ' alle' : ''));
+  const ich = c.members.find(p => p.me), anti = c.kind === 'anti', li = el('li', `czeile ${farbe(c)}` + (c.waiting ? ' wartet' : (ich?.slip ? ' riss' : '') + (alleFertig(c) ? ' alle' : '')));
   const zu = el('button', 'zu'), text = el('span', 'text');
   zu.type = 'button'; zu.addEventListener('click', () => oeffne(c));
   text.append(el('span', 'was', c.label ?? (c.target > 0 ? `${c.target} ${c.unit || c.title}` : c.title)),
