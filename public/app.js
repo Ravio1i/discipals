@@ -253,7 +253,8 @@ const SMILEYS = ['💪', '🔥', '👀', '⏰', '🐌', '😴', '😏', '😂', 
 const STUPS_MAX = 120;
 // Setzt ein Stück an die Schreibstelle. Zwischen Wörtern und Smileys bleibt ein Leerzeichen, zwischen zwei Smileys nicht. Passt es nicht mehr, bleibt alles, wie es war
 function setzeEin(text, von, bis, stueck) {
-  const bild = /[\p{Extended_Pictographic}\u{FE0F}]$/u, vor = text.slice(0, von), nach = text.slice(bis);
+  // Nicht als eine Klasse in eckigen Klammern: Damit erkennt V8 14.6 (Node 26) am Ende des Textes keine Smileys
+  const bild = /(?:\p{Extended_Pictographic}|\u{FE0F})$/u, vor = text.slice(0, von), nach = text.slice(bis);
   const mitte = (vor && !/\s$/.test(vor) && !(bild.test(vor) && bild.test(stueck)) ? ' ' : '') + stueck + (nach && !/^\s/.test(nach) ? ' ' : '');
   const neu = vor + mitte + nach;
   return neu.length > STUPS_MAX ? { text, stelle: bis } : { text: neu, stelle: vor.length + mitte.length };
